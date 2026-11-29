@@ -306,23 +306,23 @@ export function TimelineBar({
   }, [activeScene?.duration, timelineZoom]);
 
   return (
-    <footer className="shrink min-h-0 max-h-[34dvh] md:max-h-[38dvh] overflow-y-auto studio-scroll bg-[#111622] border-t border-white/10 px-2.5 sm:px-4 py-1.5 space-y-1.5 z-20">
+    <footer className="shrink-0 max-h-[150px] lg:max-h-[28dvh] overflow-y-auto overflow-x-hidden studio-scroll bg-[#111622] border-t border-white/10 px-2 sm:px-3 py-1 space-y-1 z-20">
       {/* Top Row: Play Controls + Exact Playhead Time + Ruler Zoom + Tracks Toggle + Duration */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 sm:gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={onTogglePlayStory}
-            className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            className="h-6 sm:h-7 px-2 sm:px-2.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
           >
             {isPlaying ? (
               <>
-                <Pause className="w-3.5 h-3.5 fill-current" />
+                <Pause className="w-3 h-3 fill-current" />
                 <span>Pause</span>
               </>
             ) : (
               <>
-                <Play className="w-3.5 h-3.5 fill-current" />
+                <Play className="w-3 h-3 fill-current" />
                 <span>Play Movie</span>
               </>
             )}
@@ -332,31 +332,31 @@ export function TimelineBar({
             type="button"
             onClick={onStopPlayback}
             title="Stop and rewind to Scene 1"
-            className="h-7 w-7 sm:h-8 sm:w-8 rounded-lg bg-[#1A2130] hover:bg-[#232C3F] border border-white/10 text-slate-300 flex items-center justify-center cursor-pointer"
+            className="h-6 w-6 sm:h-7 sm:w-7 rounded-md bg-[#1A2130] hover:bg-[#232C3F] border border-white/10 text-slate-300 flex items-center justify-center cursor-pointer"
           >
-            <Square className="w-3.5 h-3.5 fill-current" />
+            <Square className="w-3 h-3 fill-current" />
           </button>
 
-          <span className="px-2 py-0.5 rounded bg-[#0B0F18] border border-white/8 text-[11px] font-mono-tabular text-rose-300 whitespace-nowrap">
+          <span className="px-1.5 py-0.5 rounded bg-[#0B0F18] border border-white/8 text-[10px] font-mono-tabular text-rose-300 whitespace-nowrap">
             {formatSec(storyElapsed)} <span className="text-slate-500">/</span>{' '}
             <span className="text-slate-300">{formatSec(totalDuration)}</span>
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-1.5">
           {tracksExpanded && (
-            <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#0B0F18] border border-white/8">
+            <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-[#0B0F18] border border-white/8">
               <button
                 type="button"
                 onClick={() => setTimelineZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
                 disabled={timelineZoom <= 1}
                 title="Zoom Out Timeline"
                 aria-label="Zoom Out Timeline"
-                className="w-6 h-6 rounded hover:bg-white/10 disabled:opacity-30 text-slate-300 flex items-center justify-center cursor-pointer"
+                className="w-5 h-5 rounded hover:bg-white/10 disabled:opacity-30 text-slate-300 flex items-center justify-center cursor-pointer"
               >
                 <ZoomOut className="w-3 h-3" />
               </button>
-              <span className="text-[10px] font-mono-tabular text-slate-300 px-1 min-w-[28px] text-center">
+              <span className="text-[10px] font-mono-tabular text-slate-300 px-0.5 min-w-[24px] text-center">
                 {timelineZoom.toFixed(1).replace(/\.0$/, '')}x
               </span>
               <button
@@ -365,7 +365,7 @@ export function TimelineBar({
                 disabled={timelineZoom >= 3}
                 title="Zoom In Timeline"
                 aria-label="Zoom In Timeline"
-                className="w-6 h-6 rounded hover:bg-white/10 disabled:opacity-30 text-slate-300 flex items-center justify-center cursor-pointer"
+                className="w-5 h-5 rounded hover:bg-white/10 disabled:opacity-30 text-slate-300 flex items-center justify-center cursor-pointer"
               >
                 <ZoomIn className="w-3 h-3" />
               </button>
@@ -375,9 +375,9 @@ export function TimelineBar({
           <button
             type="button"
             onClick={() => setTracksExpanded((v) => !v)}
-            className="h-7 px-2.5 rounded-lg bg-[#171E2E] hover:bg-[#1E273B] border border-white/10 text-[11px] font-medium text-slate-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="h-6 sm:h-7 px-2 rounded-md bg-[#171E2E] hover:bg-[#1E273B] border border-white/10 text-[10px] sm:text-[11px] font-medium text-slate-200 flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
-            <Layers className="w-3.5 h-3.5 text-amber-400" />
+            <Layers className="w-3 h-3 text-amber-400" />
             <span>Tracks</span>
             {tracksExpanded ? (
               <ChevronDown className="w-3 h-3 text-slate-400" />
@@ -387,8 +387,8 @@ export function TimelineBar({
           </button>
 
           {activeScene && (
-            <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#171E2E] border border-white/8">
-              <span className="text-[11px] text-slate-400 whitespace-nowrap hidden sm:inline">
+            <div className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#171E2E] border border-white/8">
+              <span className="text-[10px] text-slate-400 whitespace-nowrap hidden sm:inline">
                 Duration
               </span>
               <input
@@ -400,9 +400,9 @@ export function TimelineBar({
                 onChange={(e) =>
                   onUpdateSceneDuration(activeScene.id, Number(e.target.value))
                 }
-                className="w-14 sm:w-20 studio-range"
+                className="w-12 sm:w-16 studio-range"
               />
-              <span className="text-[11px] font-mono-tabular text-amber-400 w-6 text-right">
+              <span className="text-[10px] font-mono-tabular text-amber-400 w-5 text-right">
                 {activeScene.duration}s
               </span>
             </div>
@@ -433,22 +433,22 @@ export function TimelineBar({
         aria-valuemax={totalDuration}
         aria-valuenow={Number(storyElapsed.toFixed(1))}
         tabIndex={0}
-        className="relative w-full h-3 flex items-center cursor-pointer touch-none"
+        className="relative w-full h-2.5 flex items-center cursor-pointer touch-none"
       >
-        <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+        <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden">
           <div
             className="h-full bg-rose-500/80"
             style={{ width: `${progressPct}%` }}
           />
         </div>
         <div
-          className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-rose-500 border-2 border-white shadow"
+          className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-rose-500 border border-white shadow"
           style={{ left: `${progressPct}%` }}
         />
       </div>
 
-      {/* Scene Cards Track */}
-      <div className="flex items-center gap-2 overflow-x-auto studio-scroll pb-0.5">
+      {/* Compact Single-Line Scene Cards Track */}
+      <div className="flex items-center gap-1.5 overflow-x-auto studio-scroll">
         {scenes.map((scene, index) => {
           const isActive = scene.id === activeSceneId;
           const hasAudio =
@@ -465,85 +465,76 @@ export function TimelineBar({
                   onSelectScene(scene.id);
                 }
               }}
-              className={`shrink-0 min-w-[172px] max-w-[205px] rounded-xl p-2 border transition-colors cursor-pointer ${
+              className={`shrink-0 h-7 px-2 rounded-lg border flex items-center gap-1.5 transition-colors cursor-pointer ${
                 isActive
                   ? 'bg-[#1D2538] border-amber-500/75'
                   : 'bg-[#161C2B] border-white/8 hover:border-white/20'
               }`}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span
-                  className={`text-xs font-semibold truncate ${
-                    isActive ? 'text-amber-300' : 'text-slate-200'
-                  }`}
+              <span
+                className={`text-[11px] font-semibold truncate max-w-[90px] ${
+                  isActive ? 'text-amber-300' : 'text-slate-200'
+                }`}
+              >
+                {scene.title || `Scene ${index + 1}`}
+              </span>
+              <span className="text-[10px] font-mono-tabular text-amber-400/90">
+                {scene.duration}s
+              </span>
+              <span className="hidden md:inline text-[10px] text-slate-400 truncate max-w-[80px]">
+                {ENVIRONMENT_META[scene.environment].label}
+              </span>
+              {hasAudio && (
+                <Volume2 className="w-3 h-3 text-emerald-400 shrink-0" />
+              )}
+              <div className="flex items-center gap-0.5 shrink-0 pl-0.5 border-l border-white/10">
+                <button
+                  type="button"
+                  disabled={index === 0}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onReorderScene(scene.id, -1);
+                  }}
+                  title="Move scene left"
+                  className="p-0.5 rounded hover:bg-white/10 disabled:opacity-25 text-slate-400 hover:text-slate-200 cursor-pointer"
                 >
-                  {scene.title || `Scene ${index + 1}`}
-                </span>
-                <div className="flex items-center gap-0.5 shrink-0">
+                  <ChevronLeft className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={index === scenes.length - 1}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onReorderScene(scene.id, 1);
+                  }}
+                  title="Move scene right"
+                  className="p-0.5 rounded hover:bg-white/10 disabled:opacity-25 text-slate-400 hover:text-slate-200 cursor-pointer"
+                >
+                  <ChevronRight className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDuplicateScene(scene.id);
+                  }}
+                  title="Duplicate scene"
+                  className="p-0.5 rounded hover:bg-white/10 text-slate-400 hover:text-slate-200 cursor-pointer"
+                >
+                  <Copy className="w-2.5 h-2.5" />
+                </button>
+                {scenes.length > 1 && (
                   <button
                     type="button"
-                    disabled={index === 0}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onReorderScene(scene.id, -1);
+                      onDeleteScene(scene.id);
                     }}
-                    title="Move scene left"
-                    className="p-0.5 rounded hover:bg-white/10 disabled:opacity-25 text-slate-400 hover:text-slate-200 cursor-pointer"
+                    title="Delete scene"
+                    className="p-0.5 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 cursor-pointer"
                   >
-                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <Trash2 className="w-2.5 h-2.5" />
                   </button>
-                  <button
-                    type="button"
-                    disabled={index === scenes.length - 1}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onReorderScene(scene.id, 1);
-                    }}
-                    title="Move scene right"
-                    className="p-0.5 rounded hover:bg-white/10 disabled:opacity-25 text-slate-400 hover:text-slate-200 cursor-pointer"
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDuplicateScene(scene.id);
-                    }}
-                    title="Duplicate scene"
-                    className="p-0.5 rounded hover:bg-white/10 text-slate-400 hover:text-slate-200 cursor-pointer"
-                  >
-                    <Copy className="w-3 h-3" />
-                  </button>
-                  {scenes.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteScene(scene.id);
-                      }}
-                      title="Delete scene"
-                      className="p-0.5 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
-                <span className="font-mono-tabular text-amber-400/90">
-                  {scene.duration}s
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="truncate">
-                  {ENVIRONMENT_META[scene.environment].label}
-                </span>
-                {hasAudio && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <Volume2 className="w-3 h-3 text-emerald-400 shrink-0" />
-                  </>
                 )}
               </div>
             </div>
@@ -553,22 +544,22 @@ export function TimelineBar({
         <button
           type="button"
           onClick={onAddScene}
-          className="shrink-0 h-[52px] px-3.5 rounded-xl border border-dashed border-white/20 hover:border-amber-500/60 bg-[#151B29] hover:bg-[#1B2335] text-xs font-medium text-slate-300 hover:text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          className="shrink-0 h-7 px-2.5 rounded-lg border border-dashed border-white/20 hover:border-amber-500/60 bg-[#151B29] hover:bg-[#1B2335] text-[11px] font-medium text-slate-300 hover:text-amber-300 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-3.5 h-3.5" />
           <span>Add Scene</span>
         </button>
       </div>
 
-      {/* Multi-Layer Timeline Tracks for Active Scene (Zoomable Time Ruler + Sticky Labels) */}
+      {/* Multi-Layer Timeline Tracks for Active Scene (Scrolls cleanly inside compact footer) */}
       {tracksExpanded && activeScene && (
-        <div className="rounded-xl bg-[#0D121C] border border-white/10 max-h-[180px] overflow-auto studio-scroll flex">
+        <div className="rounded-lg bg-[#0D121C] border border-white/10 max-h-[82px] lg:max-h-[126px] overflow-auto studio-scroll flex">
           {/* Sticky Left Track Names Column */}
-          <div className="sticky left-0 z-30 w-[108px] sm:w-[138px] shrink-0 bg-[#101624] border-r border-white/10 divide-y divide-white/8">
-            <div className="h-6 px-2.5 flex items-center text-[10px] font-medium text-slate-300 bg-[#0B0F18] truncate">
+          <div className="sticky left-0 z-30 w-[96px] sm:w-[128px] shrink-0 bg-[#101624] border-r border-white/10 divide-y divide-white/8">
+            <div className="h-5 px-2 flex items-center text-[10px] font-medium text-slate-300 bg-[#0B0F18] truncate">
               {activeScene.title}
             </div>
-            <div className="px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-medium text-sky-300 min-h-[28px]">
+            <div className="px-2 py-1 flex items-center gap-1 text-[10px] font-medium text-sky-300 min-h-[24px]">
               <Users className="w-3 h-3 shrink-0" />
               <span className="truncate">Activities</span>
             </div>

@@ -47,7 +47,7 @@ export function TopHeader({
 
   return (
     <>
-      <header className="h-12 shrink-0 bg-[#111622] border-b border-white/10 px-2.5 sm:px-4 flex items-center justify-between gap-2 z-30">
+      <header className="h-10 sm:h-11 shrink-0 bg-[#111622] border-b border-white/10 px-2.5 sm:px-4 flex items-center justify-between gap-2 z-30">
         {/* Compact Non-Truncating Brand Title + Live Project Name */}
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">

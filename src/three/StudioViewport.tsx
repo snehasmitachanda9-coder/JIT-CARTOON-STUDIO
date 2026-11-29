@@ -12,10 +12,8 @@ import {
   ArrowUp,
   Maximize2,
   Move,
-  RotateCcw,
   RotateCw,
   Trash2,
-  Video,
 } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -222,13 +220,6 @@ type UnifiedRigEntry = (
   hasSmoothedRot: boolean;
 };
 
-const VIEWPORT_CAMERA_PRESETS: Array<{ id: string; label: string; pose: CameraPose }> = [
-  { id: 'front', label: 'Front', pose: { position: [0, 1.75, 5.4], target: [0, 1.15, 0] } },
-  { id: 'cinema', label: '3/4 Cinema', pose: { position: [4.2, 2.55, 5.1], target: [0, 1.15, -0.2] } },
-  { id: 'closeup', label: 'Close-Up', pose: { position: [0.25, 1.65, 2.95], target: [0, 1.3, 0] } },
-  { id: 'wide', label: 'Wide', pose: { position: [0, 2.6, 8.2], target: [0, 1.15, -0.5] } },
-];
-
 interface StudioViewportProps {
   environment: EnvironmentId;
   lighting: LightingMode;
@@ -257,7 +248,6 @@ interface StudioViewportProps {
     commit?: boolean
   ) => void;
   onViewportCameraPose?: (pose: CameraPose) => void;
-  onResetViewportCamera?: () => void;
   onUpdateMotionPathPoints: (
     actorId: string,
     points: Array<[number, number]>,
@@ -293,7 +283,6 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       onMoveActor,
       onTransformActor,
       onViewportCameraPose,
-      onResetViewportCamera,
       onUpdateMotionPathPoints,
       onAppendMotionWaypoint,
       onDeleteActor,
@@ -305,7 +294,6 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
     const canvasMountRef = useRef<HTMLDivElement>(null);
     const [contextLost, setContextLost] = useState(false);
     const [gizmoMode, setGizmoMode] = useState<TransformControlsMode>('translate');
-    const [activePresetId, setActivePresetId] = useState<string | null>(null);
 
     const exportOverrideRef = useRef<{ width: number; height: number } | null>(null);
     const exportActiveLocalRef = useRef(false);
@@ -2088,8 +2076,8 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       if (!outer) return;
 
       const recompute = () => {
-        const availW = Math.max(180, outer.clientWidth - 16);
-        const availH = Math.max(244, outer.clientHeight - 16);
+        const availW = Math.max(160, outer.clientWidth - 8);
+        const availH = Math.max(120, outer.clientHeight - 8);
         const targetRatio =
           aspectRatio === '16:9' ? 16 / 9 : aspectRatio === '9:16' ? 9 / 16 : 1;
 
@@ -2107,32 +2095,6 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       ro.observe(outer);
       return () => ro.disconnect();
     }, [aspectRatio]);
-
-    const handleTriggerPreset = (presetId: string, pose: CameraPose) => {
-      setActivePresetId(presetId);
-      const inst = threeRef.current;
-      if (inst) {
-        _camGoalPos.set(...pose.position);
-        _camGoalTarget.set(...pose.target);
-        inst.camTransitionActive = true;
-      }
-      onViewportCameraPose?.(pose);
-    };
-
-    const handleResetView = () => {
-      setActivePresetId(null);
-      if (onResetViewportCamera) {
-        onResetViewportCamera();
-      } else {
-        const def = ENVIRONMENT_META[environment].defaultCamera;
-        const inst = threeRef.current;
-        if (inst) {
-          _camGoalPos.set(...def.position);
-          _camGoalTarget.set(...def.target);
-          inst.camTransitionActive = true;
-        }
-      }
-    };
 
     const selectedActor = actors.find((a) => a.id === selectedActorId) || null;
     const showEditorOverlays = !isExporting;
@@ -2165,51 +2127,18 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
     return (
       <div
         ref={outerStageRef}
-        className="relative flex-1 min-h-[170px] sm:min-h-[240px] w-full flex items-center justify-center bg-[#080A0F] overflow-hidden select-none"
+        className="relative flex-1 min-h-0 w-full flex items-center justify-center bg-[#080A0F] overflow-hidden select-none"
       >
         <div
           ref={frameContainerRef}
           style={{ width: boxSize.width, height: boxSize.height }}
-          className={`relative rounded-xl overflow-hidden border shadow-2xl bg-[#0B0E14] ${
+          className={`relative rounded-xl overflow-hidden border shadow-2xl bg-[#0B0E14] transition-all duration-150 ${
             motionPathEditMode !== 'idle'
               ? 'border-amber-400 cursor-crosshair'
               : 'border-white/10'
           }`}
         >
           <div ref={canvasMountRef} className="w-full h-full" />
-
-          {/* Floating Camera Angle Preset Bar (hidden during video export) */}
-          {showEditorOverlays && (
-            <div className="absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#0B0E14]/90 border border-white/15 shadow-lg">
-              <span className="hidden sm:inline-flex items-center px-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                <Video className="w-3 h-3 mr-1 text-sky-400" />
-                Cam
-              </span>
-              {VIEWPORT_CAMERA_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => handleTriggerPreset(preset.id, preset.pose)}
-                  className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    activePresetId === preset.id
-                      ? 'bg-sky-500 text-slate-950 font-semibold'
-                      : 'text-slate-200 hover:bg-white/10'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={handleResetView}
-                title="Reset Camera View"
-                className="px-2 py-1 rounded-md text-[11px] font-medium text-amber-300 hover:bg-amber-500/15 flex items-center gap-1 cursor-pointer whitespace-nowrap"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span className="hidden sm:inline">Reset View</span>
-              </button>
-            </div>
-          )}
 
           {/* Floating Selected-Object Toolbar: Precision Panel + (Move / Rotate / Scale / Delete) */}
           {showGizmoBar && selectedActor && (
