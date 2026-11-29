@@ -5,7 +5,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Maximize2, Move, RotateCcw, RotateCw, Video } from 'lucide-react';
+import { Maximize2, Move, RotateCcw, RotateCw, Trash2, Video } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -168,6 +168,31 @@ function applyCrystalTextureSettings(scene: THREE.Scene, maxAnisotropy: number):
   });
 }
 
+function fitBackgroundTextureCover(
+  tex: THREE.Texture | null | undefined,
+  viewW: number,
+  viewH: number
+): void {
+  if (!tex || viewW <= 0 || viewH <= 0) return;
+  const img = tex.image as
+    | { width?: number; height?: number; videoWidth?: number; videoHeight?: number }
+    | undefined;
+  const imgW = img?.videoWidth || img?.width || 0;
+  const imgH = img?.videoHeight || img?.height || 0;
+  if (!imgW || !imgH) return;
+  const viewAspect = viewW / viewH;
+  const imgAspect = imgW / imgH;
+  tex.matrixAutoUpdate = false;
+  let sx = 1;
+  let sy = 1;
+  if (imgAspect > viewAspect) {
+    sx = viewAspect / imgAspect;
+  } else {
+    sy = imgAspect / viewAspect;
+  }
+  tex.matrix.setUvTransform((1 - sx) * 0.5, (1 - sy) * 0.5, sx, sy, 0, 0, 0);
+}
+
 type UnifiedRigEntry = (
   | { kindTag: 'character'; rig: CharacterRig; actor: SceneActor }
   | { kindTag: 'animal'; rig: AnimalRig; actor: SceneActor }
@@ -227,6 +252,7 @@ interface StudioViewportProps {
     options?: { commit?: boolean; exitEditMode?: boolean }
   ) => void;
   onAppendMotionWaypoint: (actorId: string, x: number, z: number) => void;
+  onDeleteActor?: (actorId: string) => void;
 }
 
 export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportProps>(
@@ -258,6 +284,7 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       onResetViewportCamera,
       onUpdateMotionPathPoints,
       onAppendMotionWaypoint,
+      onDeleteActor,
     },
     ref
   ) {
@@ -447,6 +474,7 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
         inst.renderer.setSize(targetW, targetH, false);
         inst.camera.aspect = targetW / targetH;
         inst.camera.updateProjectionMatrix();
+        fitBackgroundTextureCover(inst.bgMedia.tex, targetW, targetH);
         inst.renderer.render(inst.scene, inst.camera);
 
         const restoreViewportResolution = () => {
@@ -628,15 +656,12 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       const motionPathViz = new MotionPathVisualizer();
       scene.add(motionPathViz.group);
 
-      // Clean ground floor disc shown only when a custom background has "Show 3D Ground" enabled
-      const customGroundGeo = new THREE.CircleGeometry(16, 48);
+      // Transparent shadow catcher shown only when a custom background has ground shadows enabled
+      const customGroundGeo = new THREE.CircleGeometry(18, 48);
       customGroundGeo.rotateX(-Math.PI / 2);
-      const customGroundMat = new THREE.MeshStandardMaterial({
-        color: 0x334155,
-        roughness: 0.88,
-        metalness: 0.04,
-        transparent: true,
-        opacity: 0.58,
+      const customGroundMat = new THREE.ShadowMaterial({
+        color: 0x000000,
+        opacity: 0.36,
       });
       const customGroundMesh = new THREE.Mesh(customGroundGeo, customGroundMat);
       customGroundMesh.receiveShadow = true;
@@ -737,6 +762,7 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h, false);
+        fitBackgroundTextureCover(threeRef.current?.bgMedia.tex ?? null, w, h);
       };
       syncSizeRef.current = syncSize;
       syncSize();
@@ -1651,6 +1677,13 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
         videoTex.generateMipmaps = false;
         videoTex.anisotropy = inst.maxAnisotropy;
 
+        video.addEventListener('loadedmetadata', () => {
+          const el = frameContainerRef.current;
+          if (el) {
+            fitBackgroundTextureCover(videoTex, el.clientWidth, el.clientHeight);
+          }
+        });
+
         inst.bgMedia.video = video;
         inst.bgMedia.tex = videoTex;
         inst.scene.background = videoTex;
@@ -1666,6 +1699,10 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
           tex.magFilter = THREE.LinearFilter;
           tex.generateMipmaps = false;
           tex.anisotropy = inst.maxAnisotropy;
+          const el = frameContainerRef.current;
+          if (el) {
+            fitBackgroundTextureCover(tex, el.clientWidth, el.clientHeight);
+          }
           tex.needsUpdate = true;
           inst.bgMedia.tex = tex;
           inst.scene.background = tex;
@@ -1973,7 +2010,7 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
     return (
       <div
         ref={outerStageRef}
-        className="relative flex-1 min-h-[max(260px,42dvh)] w-full flex items-center justify-center bg-[#080A0F] overflow-hidden select-none"
+        className="relative flex-1 min-h-[170px] sm:min-h-[240px] w-full flex items-center justify-center bg-[#080A0F] overflow-hidden select-none"
       >
         <div
           ref={frameContainerRef}
@@ -2019,7 +2056,7 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
             </div>
           )}
 
-          {/* Floating 3D Transform Gizmo Mode Bar (Move / Rotate / Scale) */}
+          {/* Floating 3D Transform Gizmo Mode Bar (Move / Rotate / Scale / Delete) */}
           {showGizmoBar && (
             <div className="absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1 p-1 rounded-lg bg-[#0B0E14]/90 border border-white/15 shadow-lg">
               {(
@@ -2033,7 +2070,7 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
                   key={item.mode}
                   type="button"
                   onClick={() => setGizmoMode(item.mode)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer ${
+                  className={`px-2 sm:px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer ${
                     gizmoMode === item.mode
                       ? 'bg-amber-500 text-slate-950 font-semibold'
                       : 'text-slate-200 hover:bg-white/10'
@@ -2043,6 +2080,17 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
                   <span>{item.label}</span>
                 </button>
               ))}
+              {selectedActorId && onDeleteActor && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteActor(selectedActorId)}
+                  title="Delete selected item from stage"
+                  className="ml-0.5 px-2 sm:px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Delete</span>
+                </button>
+              )}
             </div>
           )}
 

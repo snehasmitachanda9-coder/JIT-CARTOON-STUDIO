@@ -2088,7 +2088,7 @@ export function InspectorPanel({
 
       return (
         <div className="space-y-5">
-          {/* Custom Background Photo/Video Upload */}
+          {/* Full-Stage Custom Background Photo/Video Replacement */}
           <section className="p-2.5 rounded-xl bg-[#161D2E] border border-sky-500/35 space-y-2.5">
             <input
               ref={sceneBgInputRef}
@@ -2101,31 +2101,41 @@ export function InspectorPanel({
                 e.target.value = '';
               }}
             />
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
                 <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
-                <span>Custom Background</span>
+                <span>Full-Stage Custom Background</span>
               </h2>
-              {customBg && (
-                <button
-                  type="button"
-                  onClick={() => onChangeCustomBackground(null)}
-                  className="text-[10px] font-medium text-rose-300 hover:text-rose-200 cursor-pointer"
-                >
-                  Clear
-                </button>
-              )}
             </div>
-            <button
-              type="button"
-              onClick={() => sceneBgInputRef.current?.click()}
-              className="w-full py-2 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Upload Custom Background (Image / Video)</span>
-            </button>
+            <p className="text-[10px] text-slate-400 leading-relaxed">
+              Replaces the entire 3D sky &amp; environment behind characters (auto-hides houses &amp; trees).
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => sceneBgInputRef.current?.click()}
+                className="flex-1 min-w-[140px] py-2 px-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Upload className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Upload Photo / Video</span>
+              </button>
+              <button
+                type="button"
+                disabled={!customBg}
+                onClick={() => onChangeCustomBackground(null)}
+                title="Reset / Remove Custom Background and restore 3D environment"
+                className={`py-2 px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1 shrink-0 transition-colors ${
+                  customBg
+                    ? 'bg-rose-600 hover:bg-rose-500 border-rose-400/50 text-white cursor-pointer'
+                    : 'bg-[#0E131F] border-white/10 text-slate-500 cursor-not-allowed opacity-60'
+                }`}
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>Reset / Remove</span>
+              </button>
+            </div>
             {customBg && (
-              <div className="space-y-2 pt-1 border-t border-white/10">
+              <div className="space-y-2 pt-1.5 border-t border-white/10">
                 <div className="text-[11px] text-sky-100 truncate">
                   Active ({customBg.mediaType}): {customBg.name}
                 </div>
@@ -2139,8 +2149,8 @@ export function InspectorPanel({
                   }`}
                 >
                   {customBg.showGround
-                    ? '3D Ground Floor: Visible (Click to Hide)'
-                    : '3D Ground Floor: Hidden (Click to Show)'}
+                    ? 'Ground Shadows: Visible (Tap to Hide)'
+                    : 'Ground Shadows: Hidden (Tap to Show)'}
                 </button>
               </div>
             )}
@@ -2632,7 +2642,7 @@ export function InspectorPanel({
             onClick={onCloseMobileSheet}
             aria-hidden="true"
           />
-          <div className="max-h-[72dvh] flex flex-col rounded-t-2xl bg-[#111622] border-t border-white/15 shadow-2xl overflow-hidden">
+          <div className="max-h-[72dvh] flex flex-col rounded-t-2xl bg-[#111622] border-t border-white/15 shadow-2xl overflow-hidden animate-slide-up">
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/10 bg-[#0E131D]">
               <span className="text-xs font-semibold text-amber-300 truncate">
                 {activeTab === 'cast' && modelControlsOpen && selectedActor

@@ -53,6 +53,7 @@ interface TimelineBarProps {
     startTime: number,
     endTime: number
   ) => void;
+  onDeleteActor?: (actorId: string) => void;
   onTogglePlayStory: () => void;
   onStopPlayback: () => void;
 }
@@ -212,6 +213,7 @@ export function TimelineBar({
   onUpdateSceneDuration,
   onUpdateActorTiming,
   onUpdateSceneCameraTiming,
+  onDeleteActor,
   onTogglePlayStory,
   onStopPlayback,
 }: TimelineBarProps) {
@@ -219,6 +221,10 @@ export function TimelineBar({
   const [tracksExpanded, setTracksExpanded] = useState(true);
 
   const activeScene = scenes.find((s) => s.id === activeSceneId) || scenes[0];
+  const selectedActor = useMemo(
+    () => activeScene?.actors.find((a) => a.id === selectedActorId) || null,
+    [activeScene?.actors, selectedActorId]
+  );
   const progressPct =
     totalDuration > 0 ? Math.min(100, (storyElapsed / totalDuration) * 100) : 0;
 
@@ -282,7 +288,7 @@ export function TimelineBar({
   };
 
   return (
-    <footer className="shrink min-h-0 max-h-[48dvh] overflow-y-auto studio-scroll bg-[#111622] border-t border-white/10 px-2.5 sm:px-5 py-2 space-y-2 z-20">
+    <footer className="shrink min-h-0 max-h-[38dvh] md:max-h-[44dvh] overflow-y-auto studio-scroll bg-[#111622] border-t border-white/10 px-2.5 sm:px-5 py-2 space-y-2 z-20">
       {/* Top Row: Play Controls + Playhead Time + Tracks Toggle + Duration Slider */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 sm:gap-2">
@@ -318,7 +324,21 @@ export function TimelineBar({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          {selectedActor && onDeleteActor && (
+            <button
+              type="button"
+              onClick={() => onDeleteActor(selectedActor.id)}
+              title={`Delete ${selectedActor.name}`}
+              className="h-7 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-sm"
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Delete</span>
+              <span className="hidden sm:inline max-w-[90px] truncate">
+                {selectedActor.name}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setTracksExpanded((v) => !v)}
@@ -571,21 +591,37 @@ export function TimelineBar({
                   const barLabel = `${actor.name} · ${actor.animation}${extras.length ? ` · ${extras.join(' ')}` : ''}`;
 
                   return (
-                    <div key={`act-${actor.id}`} className="relative h-6 w-full">
-                      <DraggableTrackBar
-                        start={aStart}
-                        end={aEnd}
-                        duration={activeScene.duration}
-                        label={barLabel}
-                        barClass="bg-sky-500/20 border-sky-400/55 text-sky-100 hover:bg-sky-500/30"
-                        selected={actor.id === selectedActorId}
-                        entrancePct={inPct}
-                        exitPct={outPct}
-                        onClick={() => onSelectActor(actor.id)}
-                        onChangeRange={(ns, ne) =>
-                          onUpdateActorTiming(actor.id, 'activity', ns, ne)
-                        }
-                      />
+                    <div key={`act-${actor.id}`} className="flex items-center gap-1 h-6 w-full pr-1">
+                      <div className="relative h-6 flex-1 min-w-0">
+                        <DraggableTrackBar
+                          start={aStart}
+                          end={aEnd}
+                          duration={activeScene.duration}
+                          label={barLabel}
+                          barClass="bg-sky-500/20 border-sky-400/55 text-sky-100 hover:bg-sky-500/30"
+                          selected={actor.id === selectedActorId}
+                          entrancePct={inPct}
+                          exitPct={outPct}
+                          onClick={() => onSelectActor(actor.id)}
+                          onChangeRange={(ns, ne) =>
+                            onUpdateActorTiming(actor.id, 'activity', ns, ne)
+                          }
+                        />
+                      </div>
+                      {actor.id === selectedActorId && onDeleteActor && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteActor(actor.id);
+                          }}
+                          title={`Delete ${actor.name}`}
+                          aria-label={`Delete ${actor.name}`}
+                          className="h-5 px-1.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-semibold flex items-center gap-0.5 shrink-0 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                   );
                 })}

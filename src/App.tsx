@@ -5,6 +5,7 @@ import {
   Mountain,
   Square as SquareIcon,
   Smartphone,
+  Trash2,
   Users,
   Wand2,
   WifiOff,
@@ -625,12 +626,32 @@ export default function App() {
     };
   }, []);
 
+  const autoFullscreenDoneRef = useRef(false);
+
   useEffect(() => {
     const onFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
+    const onFirstInteraction = () => {
+      if (autoFullscreenDoneRef.current) return;
+      autoFullscreenDoneRef.current = true;
+      window.removeEventListener('pointerdown', onFirstInteraction, true);
+      window.removeEventListener('keydown', onFirstInteraction, true);
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {
+          // Silently ignore when embedded iframe or browser policy blocks auto-fullscreen
+        });
+      }
+    };
+
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    window.addEventListener('pointerdown', onFirstInteraction, true);
+    window.addEventListener('keydown', onFirstInteraction, true);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('pointerdown', onFirstInteraction, true);
+      window.removeEventListener('keydown', onFirstInteraction, true);
+    };
   }, []);
 
   const handleToggleFullscreen = useCallback(() => {
@@ -1130,9 +1151,6 @@ export default function App() {
   const handleSelectActorFromTimeline = useCallback(
     (id: string) => {
       handleSelectActor(id);
-      if (typeof window !== 'undefined' && window.innerWidth < 768) {
-        setMobileSheetOpen(true);
-      }
     },
     [handleSelectActor]
   );
@@ -1624,6 +1642,26 @@ export default function App() {
     },
     [activeSceneId, commitScenes]
   );
+
+  useEffect(() => {
+    const onDeleteKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Delete' || !selectedActorId) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      handleDeleteActor(selectedActorId);
+    };
+    window.addEventListener('keydown', onDeleteKey);
+    return () => window.removeEventListener('keydown', onDeleteKey);
+  }, [handleDeleteActor, selectedActorId]);
 
   // Scene Strip Actions
   const handleAddScene = useCallback(() => {
@@ -2388,8 +2426,8 @@ export default function App() {
       )}
 
       {/* 2. Center Studio Workspace */}
-      <div className="flex-1 min-h-[calc(max(260px,42dvh)+2.5rem)] flex overflow-hidden relative">
-        <main className="flex-1 min-w-0 min-h-[calc(max(260px,42dvh)+2.5rem)] flex flex-col overflow-hidden">
+      <div className="flex-1 min-h-[210px] sm:min-h-[280px] flex overflow-hidden relative">
+        <main className="flex-1 min-w-0 min-h-[210px] sm:min-h-[280px] flex flex-col overflow-hidden">
           {/* Viewport Aspect Switcher Bar (16:9 / 9:16 / 1:1) */}
           <div className="h-10 shrink-0 bg-[#0E131D] border-b border-white/8 px-3 sm:px-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -2451,8 +2489,8 @@ export default function App() {
                 const sel = activeScene.actors.find((a) => a.id === selectedActorId);
                 if (!sel) return null;
                 return (
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="hidden sm:inline text-xs text-amber-300 font-medium truncate max-w-[110px]">
+                  <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+                    <span className="hidden sm:inline text-xs text-amber-300 font-medium truncate max-w-[100px]">
                       {sel.name}
                     </span>
                     <button
@@ -2466,7 +2504,7 @@ export default function App() {
                       }}
                       className="px-2 py-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[11px] font-medium text-sky-200 cursor-pointer whitespace-nowrap"
                     >
-                      Motion & Effects
+                      Motion &amp; Effects
                     </button>
                     <button
                       type="button"
@@ -2474,6 +2512,15 @@ export default function App() {
                       className="px-2 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-medium text-amber-300 cursor-pointer whitespace-nowrap"
                     >
                       Activity
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteActor(sel.id)}
+                      title={`Delete ${sel.name}`}
+                      className="px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Delete</span>
                     </button>
                   </div>
                 );
@@ -2510,6 +2557,7 @@ export default function App() {
             onResetViewportCamera={handleResetCameraPose}
             onUpdateMotionPathPoints={handleUpdateMotionPathPoints}
             onAppendMotionWaypoint={handleAppendMotionWaypoint}
+            onDeleteActor={handleDeleteActor}
           />
         </main>
 
@@ -2576,6 +2624,7 @@ export default function App() {
         onUpdateSceneDuration={handleUpdateSceneDuration}
         onUpdateActorTiming={handleUpdateActorTiming}
         onUpdateSceneCameraTiming={handleUpdateSceneCameraTiming}
+        onDeleteActor={handleDeleteActor}
         onTogglePlayStory={handleTogglePlayStory}
         onStopPlayback={handleStopPlayback}
       />

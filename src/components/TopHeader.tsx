@@ -47,57 +47,62 @@ export function TopHeader({
 
   return (
     <>
-      <header className="h-13 shrink-0 bg-[#111622] border-b border-white/10 px-2.5 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 z-30">
-        {/* Brand Title + Live Project Name */}
+      <header className="h-12 shrink-0 bg-[#111622] border-b border-white/10 px-2.5 sm:px-4 flex items-center justify-between gap-2 z-30">
+        {/* Compact Non-Truncating Brand Title + Live Project Name */}
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
+          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
             <Clapperboard className="w-4 h-4 text-amber-400" />
           </div>
-          <h1 className="font-display text-sm sm:text-lg font-semibold tracking-tight text-slate-100 truncate">
-            JIT 3D Cartoon Studio
+          <h1 className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
+            JIT Studio
           </h1>
           {projectName.trim() && (
-            <div className="hidden sm:flex items-center gap-1.5 min-w-0">
-              <span className="text-slate-600 text-sm">/</span>
-              <span className="px-2 py-0.5 rounded-md bg-[#1A2233] border border-white/10 text-xs font-medium text-amber-300 truncate max-w-[170px] lg:max-w-[240px]">
+            <div className="hidden md:flex items-center gap-1.5 min-w-0">
+              <span className="text-slate-600 text-xs">/</span>
+              <span className="px-2 py-0.5 rounded-md bg-[#1A2233] border border-white/10 text-xs font-medium text-amber-300 truncate max-w-[150px] lg:max-w-[230px]">
                 {projectName}
               </span>
             </div>
           )}
         </div>
 
-        {/* Center Save / New Project / Undo-Redo + Right Actions */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onSaveProject}
-            disabled={!hasCreatedProject}
-            title="Save Project (Ctrl+S)"
-            className="h-8 px-2 sm:px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-45 disabled:cursor-not-allowed border border-emerald-400/40 text-emerald-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <Save className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="hidden sm:inline">Save Project</span>
-          </button>
+        {/* Neatly Grouped Toolbar Controls: Project (Save/New) | History (Undo/Redo) | View & Export */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Group 1: Save & New */}
+          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#0B0F18] border border-white/8">
+            <button
+              type="button"
+              onClick={onSaveProject}
+              disabled={!hasCreatedProject}
+              title="Save Project (Ctrl+S)"
+              aria-label="Save Project"
+              className="h-7 px-2 sm:px-2.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-200 text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <Save className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="hidden lg:inline">Save</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onNewProject}
-            title="Create New or Resume Saved Project"
-            className="h-8 px-2 sm:px-2.5 rounded-lg bg-[#1A2130] hover:bg-[#232C3F] border border-sky-400/30 text-sky-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <FolderPlus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">+ New Project</span>
-          </button>
+            <button
+              type="button"
+              onClick={onNewProject}
+              title="New or Saved Projects"
+              aria-label="New Project"
+              className="h-7 px-2 sm:px-2.5 rounded-md hover:bg-[#1D2638] text-sky-300 text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">New</span>
+            </button>
+          </div>
 
-          {/* Undo / Redo */}
-          <div className="flex items-center gap-1 mr-0.5 sm:mr-1">
+          {/* Group 2: Undo / Redo */}
+          <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#0B0F18] border border-white/8">
             <button
               type="button"
               onClick={onUndo}
               disabled={!canUndo}
               title="Undo (Ctrl+Z)"
               aria-label="Undo"
-              className="h-8 w-8 rounded-lg bg-[#1A2130] hover:bg-[#232C3F] disabled:opacity-35 disabled:cursor-not-allowed border border-white/10 text-slate-200 flex items-center justify-center cursor-pointer"
+              className="h-7 w-7 rounded-md hover:bg-[#1D2638] disabled:opacity-35 disabled:cursor-not-allowed text-slate-200 flex items-center justify-center cursor-pointer"
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
@@ -107,18 +112,18 @@ export function TopHeader({
               disabled={!canRedo}
               title="Redo (Ctrl+Y)"
               aria-label="Redo"
-              className="h-8 w-8 rounded-lg bg-[#1A2130] hover:bg-[#232C3F] disabled:opacity-35 disabled:cursor-not-allowed border border-white/10 text-slate-200 flex items-center justify-center cursor-pointer"
+              className="h-7 w-7 rounded-md hover:bg-[#1D2638] disabled:opacity-35 disabled:cursor-not-allowed text-slate-200 flex items-center justify-center cursor-pointer"
             >
               <Redo2 className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          {/* PWA Install Button */}
+          {/* PWA Install Button (Desktop lg+) */}
           {!isInstalled && isInstallable && (
             <button
               type="button"
               onClick={() => void install()}
-              className="hidden sm:flex h-8 px-2.5 rounded-lg bg-[#1A2130] hover:bg-[#232C3F] border border-white/10 text-sky-300 text-xs font-medium items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="hidden xl:flex h-8 px-2.5 rounded-lg bg-[#1A2130] hover:bg-[#232C3F] border border-white/10 text-sky-300 text-xs font-medium items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Smartphone className="w-3.5 h-3.5" />
               <span>Install App</span>
@@ -128,29 +133,34 @@ export function TopHeader({
             <button
               type="button"
               onClick={() => setShowIOSGuide(true)}
-              className="hidden sm:flex h-8 px-2.5 rounded-lg bg-[#1A2130] hover:bg-[#232C3F] border border-white/10 text-sky-300 text-xs font-medium items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="hidden xl:flex h-8 px-2.5 rounded-lg bg-[#1A2130] hover:bg-[#232C3F] border border-white/10 text-sky-300 text-xs font-medium items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Smartphone className="w-3.5 h-3.5" />
               <span>Install</span>
             </button>
           )}
 
-          {/* Full Screen */}
+          {/* Fullscreen Toggle */}
           <button
             type="button"
             onClick={onToggleFullscreen}
-            title={isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
-            className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-[#1A2130] hover:bg-[#232C3F] border border-white/10 text-slate-200 text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+            className={`h-8 px-2 sm:px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              isFullscreen
+                ? 'bg-sky-500/15 border-sky-400/40 text-sky-200 hover:bg-sky-500/25'
+                : 'bg-[#1A2130] hover:bg-[#232C3F] border-white/10 text-slate-200'
+            }`}
           >
             {isFullscreen ? (
               <>
-                <Minimize2 className="w-3.5 h-3.5 text-slate-300" />
+                <Minimize2 className="w-3.5 h-3.5 text-sky-300" />
                 <span className="hidden md:inline">Exit Full</span>
               </>
             ) : (
               <>
                 <Maximize2 className="w-3.5 h-3.5 text-slate-300" />
-                <span className="hidden md:inline">Full Screen</span>
+                <span className="hidden md:inline">Fullscreen</span>
               </>
             )}
           </button>
@@ -160,10 +170,13 @@ export function TopHeader({
             type="button"
             onClick={onExportVideo}
             disabled={isExporting}
-            className="h-8 sm:h-9 px-3 sm:px-4 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-not-allowed text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="h-8 px-2.5 sm:px-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-not-allowed text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>{isExporting ? 'Exporting...' : 'Export Video'}</span>
+            <span className="hidden sm:inline">
+              {isExporting ? 'Exporting...' : 'Export'}
+            </span>
+            <span className="sm:hidden">{isExporting ? '...' : 'Export'}</span>
           </button>
         </div>
       </header>
