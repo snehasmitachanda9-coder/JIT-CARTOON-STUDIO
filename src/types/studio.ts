@@ -374,6 +374,7 @@ export interface SceneActor {
   customBlueprint?: CustomModelBlueprint;
   name: string;
   position: [number, number]; // [x, z]
+  elevation?: number; // Y offset above ground plane (defaults to 0 = ground-locked)
   rotationY: number;
   scale: number;
   animation: AnimationState;

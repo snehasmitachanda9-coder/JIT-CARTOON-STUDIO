@@ -3,9 +3,9 @@ import {
   Box,
   Monitor,
   Mountain,
+  Plus,
   Square as SquareIcon,
   Smartphone,
-  Trash2,
   Users,
   Wand2,
   WifiOff,
@@ -1409,7 +1409,7 @@ export default function App() {
   const handleTransformActor = useCallback(
     (
       actorId: string,
-      patch: { position?: [number, number]; rotationY?: number; scale?: number },
+      patch: { position?: [number, number]; elevation?: number; rotationY?: number; scale?: number },
       commit = false
     ) => {
       const clampX = (v: number) => Number(Math.max(-7.8, Math.min(7.8, v)).toFixed(2));
@@ -1429,13 +1429,17 @@ export default function App() {
                   return {
                     ...a,
                     position: nextPos,
+                    elevation:
+                      typeof patch.elevation === 'number'
+                        ? Number(Math.max(0, Math.min(3.5, patch.elevation)).toFixed(2))
+                        : a.elevation,
                     rotationY:
                       typeof patch.rotationY === 'number'
                         ? Number(patch.rotationY.toFixed(3))
                         : a.rotationY,
                     scale:
                       typeof patch.scale === 'number'
-                        ? Number(Math.max(0.4, Math.min(2.5, patch.scale)).toFixed(2))
+                        ? Number(Math.max(0.5, Math.min(2.5, patch.scale)).toFixed(2))
                         : a.scale,
                     motionPath:
                       patch.position && a.motionPath
@@ -2513,19 +2517,52 @@ export default function App() {
                     >
                       Activity
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteActor(sel.id)}
-                      title={`Delete ${sel.name}`}
-                      className="px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                      <span>Delete</span>
-                    </button>
                   </div>
                 );
               })()
             )}
+          </div>
+
+          {/* Easy Scene Object Switcher Bar (One-Tap Selection Without Mis-Tapping) */}
+          <div className="h-9 shrink-0 bg-[#0B0F18] border-b border-white/8 px-2.5 sm:px-4 flex items-center gap-1.5 overflow-x-auto studio-scroll">
+            <span className="text-[11px] font-medium text-slate-400 shrink-0 mr-0.5">
+              Objects:
+            </span>
+            {activeScene.actors.map((actor) => {
+              const isSelected = actor.id === selectedActorId;
+              return (
+                <button
+                  key={actor.id}
+                  type="button"
+                  onClick={() => handleSelectActor(actor.id)}
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border flex items-center gap-1.5 shrink-0 transition-all cursor-pointer ${
+                    isSelected
+                      ? 'bg-amber-500 text-slate-950 border-amber-400 font-semibold shadow-sm'
+                      : 'bg-[#151D2C] text-slate-200 border-white/10 hover:bg-[#1E273B]'
+                  }`}
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: isSelected ? '#0f172a' : actor.accentColor }}
+                  />
+                  <span className="truncate max-w-[110px]">{actor.name}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('cast');
+                setModelControlsOpen(false);
+                if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                  setMobileSheetOpen(true);
+                }
+              }}
+              className="px-2.5 py-0.5 rounded-full bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[11px] font-semibold text-sky-200 flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+              <span>Add</span>
+            </button>
           </div>
 
           {/* 3D WebGL Canvas */}

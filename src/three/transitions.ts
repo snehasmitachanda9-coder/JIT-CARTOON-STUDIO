@@ -81,6 +81,7 @@ export interface TransitionApplyInput {
   isExporting: boolean;
   camera: THREE.Camera;
   baseX: number;
+  baseY?: number;
   baseZ: number;
   baseRotationY: number;
   baseScale: number;
@@ -273,6 +274,7 @@ export class ActorTransitionController {
       isExporting,
       camera,
       baseX,
+      baseY = 0,
       baseZ,
       baseRotationY,
       baseScale,
@@ -287,9 +289,11 @@ export class ActorTransitionController {
     const shouldEvaluate =
       isPlaying || isExporting || isScrubbing || sceneTime > 0.005;
 
+    selectionRing.position.y = -baseY / Math.max(0.4, baseScale) + 0.02;
+
     if (!shouldEvaluate || (inEff === 'none' && outEff === 'none')) {
       rigRoot.visible = true;
-      rigRoot.position.set(baseX, 0, baseZ);
+      rigRoot.position.set(baseX, baseY, baseZ);
       rigRoot.rotation.y = baseRotationY;
       rigRoot.scale.setScalar(baseScale);
       this.applyMaterialEffects(1, null);
@@ -583,7 +587,7 @@ export class ActorTransitionController {
     }
 
     rigRoot.visible = true;
-    rigRoot.position.set(baseX + offsetX, offsetY, baseZ + offsetZ);
+    rigRoot.position.set(baseX + offsetX, baseY + offsetY, baseZ + offsetZ);
     rigRoot.rotation.y = baseRotationY + rotOffsetY;
     rigRoot.scale.set(baseScale * sx, baseScale * sy, baseScale * sz);
 

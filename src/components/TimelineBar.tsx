@@ -221,10 +221,6 @@ export function TimelineBar({
   const [tracksExpanded, setTracksExpanded] = useState(true);
 
   const activeScene = scenes.find((s) => s.id === activeSceneId) || scenes[0];
-  const selectedActor = useMemo(
-    () => activeScene?.actors.find((a) => a.id === selectedActorId) || null,
-    [activeScene?.actors, selectedActorId]
-  );
   const progressPct =
     totalDuration > 0 ? Math.min(100, (storyElapsed / totalDuration) * 100) : 0;
 
@@ -325,20 +321,6 @@ export function TimelineBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          {selectedActor && onDeleteActor && (
-            <button
-              type="button"
-              onClick={() => onDeleteActor(selectedActor.id)}
-              title={`Delete ${selectedActor.name}`}
-              className="h-7 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-sm"
-            >
-              <Trash2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Delete</span>
-              <span className="hidden sm:inline max-w-[90px] truncate">
-                {selectedActor.name}
-              </span>
-            </button>
-          )}
           <button
             type="button"
             onClick={() => setTracksExpanded((v) => !v)}
