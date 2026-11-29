@@ -5,16 +5,6 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  Maximize2,
-  Move,
-  RotateCw,
-  Trash2,
-} from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -239,6 +229,7 @@ interface StudioViewportProps {
   cameraPoseTrigger: { pose: CameraPose; seq: number } | null;
   liveEffectPreview?: LiveEffectPreview | null;
   motionPathEditMode: MotionPathEditMode;
+  transformMode?: TransformControlsMode | null;
   audioManager: StudioAudioManager;
   onSelectActor: (id: string | null) => void;
   onMoveActor: (id: string, x: number, z: number) => void;
@@ -254,7 +245,6 @@ interface StudioViewportProps {
     options?: { commit?: boolean; exitEditMode?: boolean }
   ) => void;
   onAppendMotionWaypoint: (actorId: string, x: number, z: number) => void;
-  onDeleteActor?: (actorId: string) => void;
 }
 
 export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportProps>(
@@ -278,6 +268,7 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       cameraPoseTrigger,
       liveEffectPreview = null,
       motionPathEditMode,
+      transformMode = null,
       audioManager,
       onSelectActor,
       onMoveActor,
@@ -285,7 +276,6 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       onViewportCameraPose,
       onUpdateMotionPathPoints,
       onAppendMotionWaypoint,
-      onDeleteActor,
     },
     ref
   ) {
@@ -293,7 +283,6 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
     const frameContainerRef = useRef<HTMLDivElement>(null);
     const canvasMountRef = useRef<HTMLDivElement>(null);
     const [contextLost, setContextLost] = useState(false);
-    const [gizmoMode, setGizmoMode] = useState<TransformControlsMode>('translate');
 
     const exportOverrideRef = useRef<{ width: number; height: number } | null>(null);
     const exportActiveLocalRef = useRef(false);
@@ -2023,24 +2012,25 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
         inst.motionPathViz.sync(selMp, !isPlaying && !isExporting && Boolean(selMp?.enabled));
       }
 
-      // 3D Transform Gizmo attachment & axis lock synchronization
+      // 3D Transform Gizmo attachment & axis lock synchronization (only shown when Move/Rotate/Scale tool is active)
       const shouldShowGizmo =
         !isPlaying &&
         !isScrubbing &&
         !isExporting &&
         motionPathEditMode === 'idle' &&
-        Boolean(selectedActorId);
+        Boolean(selectedActorId) &&
+        Boolean(transformMode);
       const selEntry = selectedActorId ? inst.rigs.get(selectedActorId) : undefined;
-      if (shouldShowGizmo && selEntry) {
-        inst.transformControls.setMode(gizmoMode);
-        if (gizmoMode === 'translate') {
+      if (shouldShowGizmo && selEntry && transformMode) {
+        inst.transformControls.setMode(transformMode);
+        if (transformMode === 'translate') {
           inst.transformControls.showX = true;
           inst.transformControls.showY = false;
           inst.transformControls.showZ = true;
           inst.transformControls.showXZ = true;
           inst.transformControls.showXY = false;
           inst.transformControls.showYZ = false;
-        } else if (gizmoMode === 'rotate') {
+        } else if (transformMode === 'rotate') {
           inst.transformControls.showX = false;
           inst.transformControls.showY = true;
           inst.transformControls.showZ = false;
@@ -2063,7 +2053,7 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
         inst.transformControls.detach();
         inst.gizmoHelper.visible = false;
       }
-    }, [actors, selectedActorId, isPlaying, isScrubbing, isExporting, motionPathEditMode, gizmoMode]);
+    }, [actors, selectedActorId, isPlaying, isScrubbing, isExporting, motionPathEditMode, transformMode]);
 
     // 5. Responsive Aspect Ratio Frame (16:9 / 9:16 / 1:1)
     const [boxSize, setBoxSize] = useState<{ width: number; height: number }>({
@@ -2096,34 +2086,6 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       return () => ro.disconnect();
     }, [aspectRatio]);
 
-    const selectedActor = actors.find((a) => a.id === selectedActorId) || null;
-    const showEditorOverlays = !isExporting;
-    const showGizmoBar =
-      showEditorOverlays &&
-      !isPlaying &&
-      motionPathEditMode === 'idle' &&
-      Boolean(selectedActor);
-
-    const rotDeg = selectedActor
-      ? ((Math.round((selectedActor.rotationY * 180) / Math.PI) % 360) + 360) % 360
-      : 0;
-    const actorElevation = selectedActor && Number.isFinite(selectedActor.elevation)
-      ? selectedActor.elevation!
-      : 0;
-
-    const nudgeSelectedActor = (dx: number, dz: number) => {
-      if (!selectedActor || !onTransformActor) return;
-      const nx = Number(THREE.MathUtils.clamp(selectedActor.position[0] + dx, -7.8, 7.8).toFixed(2));
-      const nz = Number(THREE.MathUtils.clamp(selectedActor.position[1] + dz, -6.5, 6.5).toFixed(2));
-      onTransformActor(selectedActor.id, { position: [nx, nz] }, true);
-    };
-
-    const setActorRotationDeg = (deg: number, commit: boolean) => {
-      if (!selectedActor || !onTransformActor) return;
-      const rad = (deg * Math.PI) / 180;
-      onTransformActor(selectedActor.id, { rotationY: rad }, commit);
-    };
-
     return (
       <div
         ref={outerStageRef}
@@ -2139,228 +2101,6 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
           }`}
         >
           <div ref={canvasMountRef} className="w-full h-full" />
-
-          {/* Floating Selected-Object Toolbar: Precision Panel + (Move / Rotate / Scale / Delete) */}
-          {showGizmoBar && selectedActor && (
-            <div className="pointer-events-none absolute bottom-2 left-2 right-2 z-10 flex flex-col items-start sm:items-center gap-1.5">
-              {/* Mode-Specific Precision Controls */}
-              <div className="pointer-events-auto max-w-full px-2.5 py-1.5 rounded-xl bg-[#0B0E14]/92 backdrop-blur-sm border border-white/15 shadow-xl flex flex-wrap items-center gap-2">
-                {gizmoMode === 'translate' && (
-                  <>
-                    {/* 4-Way Precision D-Pad */}
-                    <div className="flex items-center gap-0.5" role="group" aria-label="Move nudge pad">
-                      <button
-                        type="button"
-                        onClick={() => nudgeSelectedActor(-0.35, 0)}
-                        title="Move Left"
-                        aria-label="Move Left"
-                        className="w-6 h-6 rounded bg-[#1A2233] hover:bg-amber-500 hover:text-slate-950 text-slate-200 flex items-center justify-center cursor-pointer"
-                      >
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => nudgeSelectedActor(0, -0.35)}
-                        title="Move Back"
-                        aria-label="Move Back"
-                        className="w-6 h-6 rounded bg-[#1A2233] hover:bg-amber-500 hover:text-slate-950 text-slate-200 flex items-center justify-center cursor-pointer"
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => nudgeSelectedActor(0, 0.35)}
-                        title="Move Forward"
-                        aria-label="Move Forward"
-                        className="w-6 h-6 rounded bg-[#1A2233] hover:bg-amber-500 hover:text-slate-950 text-slate-200 flex items-center justify-center cursor-pointer"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => nudgeSelectedActor(0.35, 0)}
-                        title="Move Right"
-                        aria-label="Move Right"
-                        className="w-6 h-6 rounded bg-[#1A2233] hover:bg-amber-500 hover:text-slate-950 text-slate-200 flex items-center justify-center cursor-pointer"
-                      >
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    {/* Height / Elevation Slider (Y = 0 Ground Lock by default) */}
-                    <div className="flex items-center gap-1.5 pl-1 border-l border-white/10">
-                      <span className="text-[10px] font-medium text-slate-300 whitespace-nowrap">
-                        Height
-                      </span>
-                      <input
-                        type="range"
-                        aria-label="Object height elevation"
-                        min={0}
-                        max={3.5}
-                        step={0.05}
-                        value={actorElevation}
-                        onChange={(e) =>
-                          onTransformActor?.(
-                            selectedActor.id,
-                            { elevation: Number(e.target.value) },
-                            false
-                          )
-                        }
-                        onPointerUp={(e) =>
-                          onTransformActor?.(
-                            selectedActor.id,
-                            { elevation: Number((e.target as HTMLInputElement).value) },
-                            true
-                          )
-                        }
-                        className="w-20 sm:w-24 studio-range"
-                      />
-                      <span className="text-[10px] font-mono-tabular text-amber-300 w-8 text-right">
-                        {actorElevation.toFixed(1)}m
-                      </span>
-                      {actorElevation > 0.01 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onTransformActor?.(selectedActor.id, { elevation: 0 }, true)
-                          }
-                          className="px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-[10px] font-medium text-emerald-200 cursor-pointer whitespace-nowrap"
-                        >
-                          Ground
-                        </button>
-                      )}
-                    </div>
-                  </>
-                )}
-
-                {gizmoMode === 'rotate' && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] font-medium text-slate-300">Angle</span>
-                      <input
-                        type="range"
-                        aria-label="Rotate object 0 to 360 degrees"
-                        min={0}
-                        max={360}
-                        step={1}
-                        value={rotDeg}
-                        onChange={(e) => setActorRotationDeg(Number(e.target.value), false)}
-                        onPointerUp={(e) =>
-                          setActorRotationDeg(Number((e.target as HTMLInputElement).value), true)
-                        }
-                        className="w-24 sm:w-32 studio-range"
-                      />
-                      <span className="text-[10px] font-mono-tabular text-amber-300 w-8 text-right">
-                        {rotDeg}°
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1 pl-1 border-l border-white/10">
-                      {(
-                        [
-                          ['Face Left', 270],
-                          ['Face Front', 0],
-                          ['Face Right', 90],
-                        ] as Array<[string, number]>
-                      ).map(([label, deg]) => (
-                        <button
-                          key={label}
-                          type="button"
-                          onClick={() => setActorRotationDeg(deg, true)}
-                          className={`px-2 py-0.5 rounded text-[10px] font-medium border cursor-pointer whitespace-nowrap ${
-                            Math.abs(rotDeg - deg) <= 4
-                              ? 'bg-amber-500 text-slate-950 border-amber-400 font-semibold'
-                              : 'bg-[#1A2233] text-slate-200 border-white/10 hover:bg-[#232E44]'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {gizmoMode === 'scale' && (
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-medium text-slate-300 whitespace-nowrap">
-                      Size
-                    </span>
-                    <input
-                      type="range"
-                      aria-label="Scale object 0.5x to 2.5x"
-                      min={0.5}
-                      max={2.5}
-                      step={0.05}
-                      value={selectedActor.scale}
-                      onChange={(e) =>
-                        onTransformActor?.(
-                          selectedActor.id,
-                          { scale: Number(e.target.value) },
-                          false
-                        )
-                      }
-                      onPointerUp={(e) =>
-                        onTransformActor?.(
-                          selectedActor.id,
-                          { scale: Number((e.target as HTMLInputElement).value) },
-                          true
-                        )
-                      }
-                      className="w-28 sm:w-36 studio-range"
-                    />
-                    <span className="text-[10px] font-mono-tabular text-amber-300 w-9 text-right">
-                      {selectedActor.scale.toFixed(2)}x
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Bottom Mode & Single Stage Delete Toolbar */}
-              <div className="pointer-events-auto flex items-center gap-1 p-1 rounded-xl bg-[#0B0E14]/92 backdrop-blur-sm border border-white/15 shadow-lg">
-                {(
-                  [
-                    { mode: 'translate' as TransformControlsMode, label: 'Move', icon: <Move className="w-3 h-3" /> },
-                    { mode: 'rotate' as TransformControlsMode, label: 'Rotate', icon: <RotateCw className="w-3 h-3" /> },
-                    { mode: 'scale' as TransformControlsMode, label: 'Scale', icon: <Maximize2 className="w-3 h-3" /> },
-                  ]
-                ).map((item) => (
-                  <button
-                    key={item.mode}
-                    type="button"
-                    onClick={() => setGizmoMode(item.mode)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer ${
-                      gizmoMode === item.mode
-                        ? 'bg-amber-500 text-slate-950 font-semibold'
-                        : 'text-slate-200 hover:bg-white/10'
-                    }`}
-                  >
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </button>
-                ))}
-                {onDeleteActor && (
-                  <button
-                    type="button"
-                    onClick={() => onDeleteActor(selectedActor.id)}
-                    title={`Delete ${selectedActor.name}`}
-                    className="ml-0.5 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    <span>Delete</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {motionPathEditMode !== 'idle' && (
-            <div className="pointer-events-none absolute top-12 left-1/2 -translate-x-1/2 px-3 py-1 rounded-lg bg-[#0B0E14]/90 border border-amber-500/50 text-xs font-medium text-amber-300 whitespace-nowrap">
-              {motionPathEditMode === 'pickEnd'
-                ? 'Tap 3D ground to set End Point (B)'
-                : motionPathEditMode === 'drawFreehand'
-                  ? 'Drag with mouse or finger on 3D ground to draw path'
-                  : 'Tap 3D ground to add corner waypoints'}
-            </div>
-          )}
 
           {contextLost && (
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0B0E14]/95 text-center p-6">

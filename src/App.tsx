@@ -1,26 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Monitor,
-  PanelRightOpen,
-  Plus,
-  RotateCcw,
-  RotateCw,
-  Square as SquareIcon,
-  Smartphone,
-  Video,
-  WifiOff,
-} from 'lucide-react';
+import { WifiOff } from 'lucide-react';
 import {
   ActivityModalHeldSelection,
   ActivityPickerTarget,
   ActivitySelectorModal,
 } from './components/ActivitySelectorModal';
-import { ExportModal } from './components/ExportModal';
 import {
+  BottomDock,
+  BottomToolId,
   GeneratedStoryScript,
-  InspectorPanel,
-  InspectorTab,
-} from './components/InspectorPanel';
+} from './components/BottomDock';
+import { ExportModal } from './components/ExportModal';
 import { NewProjectConfig, NewProjectModal } from './components/NewProjectModal';
 import { ActorTrackField, TimelineBar } from './components/TimelineBar';
 import { TopHeader } from './components/TopHeader';
@@ -84,13 +74,6 @@ const CUSTOM_MODELS_KEY = 'jit_custom_3d_models_v1';
 const LEGACY_CUSTOM_MODELS_KEY = 'jit-3d-custom-models-v1';
 const CHARACTER_ENGINE_VERSION_KEY = 'jit_3d_engine_version';
 const CHARACTER_ENGINE_VERSION = 'chibi_animals_uploads_v4';
-
-const TOPBAR_CAMERA_PRESETS: Array<{ id: string; label: string; pose: CameraPose }> = [
-  { id: 'front', label: 'Front', pose: { position: [0, 1.75, 5.4], target: [0, 1.15, 0] } },
-  { id: 'cinema', label: '3/4 Cinema', pose: { position: [4.2, 2.55, 5.1], target: [0, 1.15, -0.2] } },
-  { id: 'closeup', label: 'Close-Up', pose: { position: [0.25, 1.65, 2.95], target: [0, 1.3, 0] } },
-  { id: 'wide', label: 'Wide', pose: { position: [0, 2.6, 8.2], target: [0, 1.15, -0.5] } },
-];
 
 function clearOldCachedSceneStateOnLoad(): void {
   try {
@@ -531,15 +514,7 @@ export default function App() {
   const [selectedActorId, setSelectedActorId] = useState<string | null>(null);
   const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('16:9');
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [activeTab, setActiveTab] = useState<InspectorTab>('cast');
-  const [sidePanelOpen, setSidePanelOpen] = useState(true);
-  const [activeViewportCamId, setActiveViewportCamId] = useState<string | null>(null);
-  const [isPortraitMobile, setIsPortraitMobile] = useState<boolean>(() =>
-    typeof window !== 'undefined'
-      ? window.innerHeight > window.innerWidth && window.innerWidth < 560
-      : false
-  );
-  const [portraitHintDismissed, setPortraitHintDismissed] = useState(false);
+  const [activeBottomTool, setActiveBottomTool] = useState<BottomToolId | null>(null);
   const [motionPathEditMode, setMotionPathEditMode] =
     useState<MotionPathEditMode>('idle');
   const [isScrubbing, setIsScrubbing] = useState(false);
@@ -641,55 +616,15 @@ export default function App() {
 
   const autoFullscreenDoneRef = useRef(false);
 
-  const requestLandscapeLock = useCallback(() => {
-    try {
-      const orientation = screen.orientation as ScreenOrientation & {
-        lock?: (o: string) => Promise<void>;
-      };
-      orientation?.lock?.('landscape').catch(() => {
-        // Silently ignore on desktop / unsupported browsers
-      });
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  useEffect(() => {
-    const updateOrientationState = () => {
-      const portrait =
-        window.innerHeight > window.innerWidth && window.innerWidth < 560;
-      setIsPortraitMobile(portrait);
-      if (!portrait) setPortraitHintDismissed(false);
-    };
-    updateOrientationState();
-    window.addEventListener('resize', updateOrientationState);
-    window.addEventListener('orientationchange', updateOrientationState);
-    return () => {
-      window.removeEventListener('resize', updateOrientationState);
-      window.removeEventListener('orientationchange', updateOrientationState);
-    };
-  }, []);
-
   useEffect(() => {
     const onFsChange = () => {
-      const fs = Boolean(document.fullscreenElement);
-      setIsFullscreen(fs);
-      if (fs) requestLandscapeLock();
+      setIsFullscreen(Boolean(document.fullscreenElement));
     };
     const onFirstInteraction = () => {
       if (autoFullscreenDoneRef.current) return;
       autoFullscreenDoneRef.current = true;
       window.removeEventListener('pointerdown', onFirstInteraction, true);
       window.removeEventListener('keydown', onFirstInteraction, true);
-      requestLandscapeLock();
-      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-        document.documentElement
-          .requestFullscreen()
-          .then(() => requestLandscapeLock())
-          .catch(() => {
-            // Silently ignore when embedded iframe or browser policy blocks auto-fullscreen
-          });
-      }
     };
 
     document.addEventListener('fullscreenchange', onFsChange);
@@ -700,35 +635,19 @@ export default function App() {
       window.removeEventListener('pointerdown', onFirstInteraction, true);
       window.removeEventListener('keydown', onFirstInteraction, true);
     };
-  }, [requestLandscapeLock]);
+  }, []);
 
   const handleToggleFullscreen = useCallback(() => {
     if (!document.fullscreenElement) {
       if (document.documentElement.requestFullscreen) {
-        document.documentElement
-          .requestFullscreen()
-          .then(() => requestLandscapeLock())
-          .catch(() => {
-            showNotice('Fullscreen is blocked by this browser embed.');
-          });
+        document.documentElement.requestFullscreen().catch(() => {
+          showNotice('Fullscreen is blocked by this browser embed.');
+        });
       }
     } else {
       document.exitFullscreen?.().catch(() => {});
     }
-  }, [requestLandscapeLock, showNotice]);
-
-  const handleEnterLandscapeFullscreen = useCallback(() => {
-    requestLandscapeLock();
-    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-      document.documentElement
-        .requestFullscreen()
-        .then(() => requestLandscapeLock())
-        .catch(() => {
-          showNotice('Rotate your device horizontally for landscape view.');
-        });
-    }
-    setPortraitHintDismissed(true);
-  }, [requestLandscapeLock, showNotice]);
+  }, [showNotice]);
 
   const triggerCameraPose = useCallback((pose: CameraPose) => {
     setCameraPoseTrigger((prev) => ({ pose, seq: (prev?.seq ?? 0) + 1 }));
@@ -754,6 +673,7 @@ export default function App() {
       setScenesRaw(nextScenes);
       setActiveSceneId(nextScenes[0].id);
       setSelectedActorId(nextScenes[0].actors[0]?.id ?? null);
+      setActiveBottomTool(null);
       setMotionPathEditMode('idle');
       setIsPlaying(false);
       setStoryElapsed(0);
@@ -848,6 +768,7 @@ export default function App() {
       setScenesRaw(record.scenes);
       setActiveSceneId(record.scenes[0].id);
       setSelectedActorId(record.scenes[0].actors[0]?.id ?? null);
+      setActiveBottomTool(null);
       setMotionPathEditMode('idle');
       setIsPlaying(false);
       setStoryElapsed(0);
@@ -1202,9 +1123,7 @@ export default function App() {
       if (prev !== id) setMotionPathEditMode('idle');
       return id;
     });
-    if (id) {
-      setActiveTab('actor');
-    } else {
+    if (!id) {
       setMotionPathEditMode('idle');
     }
   }, []);
@@ -1325,7 +1244,7 @@ export default function App() {
           )
         );
         setSelectedActorId(twinA.id);
-        setActiveTab('actor');
+        setActiveBottomTool(null);
         setActivityModalTarget(null);
         triggerEffectPreview(twinA.id, 'activity');
         return;
@@ -1376,7 +1295,7 @@ export default function App() {
         )
       );
       setSelectedActorId(actor.id);
-      setActiveTab('actor');
+      setActiveBottomTool(null);
       setActivityModalTarget(null);
       triggerEffectPreview(actor.id, 'activity');
     },
@@ -2446,21 +2365,24 @@ export default function App() {
     setExportState((prev) => ({ ...prev, downloadUrl: null, active: false }));
   }, []);
 
+  const activeTransformMode =
+    activeBottomTool === 'move'
+      ? 'translate'
+      : activeBottomTool === 'rotate'
+        ? 'rotate'
+        : activeBottomTool === 'scale'
+          ? 'scale'
+          : null;
+
   return (
     <div className="h-dvh w-screen flex flex-col bg-[#0B0E14] text-slate-100 overflow-hidden">
-      {/* 1. Top Header */}
+      {/* 1. Minimal Top Header */}
       <TopHeader
         projectName={projectName}
         hasCreatedProject={hasCreatedProject}
-        canUndo={historyPastRef.current.length > 0}
-        canRedo={historyFutureRef.current.length > 0}
-        isFullscreen={isFullscreen}
         isExporting={exportState.active}
         onNewProject={() => setShowNewProjectModal(true)}
         onSaveProject={handleSaveProject}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        onToggleFullscreen={handleToggleFullscreen}
         onExportVideo={handleExportVideo}
       />
 
@@ -2468,293 +2390,44 @@ export default function App() {
       {!isOnline && (
         <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-1 text-[11px] text-amber-200 flex items-center justify-center gap-2 shrink-0">
           <WifiOff className="w-3.5 h-3.5" />
-          <span>Offline Mode — Local 3D Builder & Scene Studio remain active.</span>
+          <span>Offline Mode — Local 3D Builder &amp; Scene Studio remain active.</span>
         </div>
       )}
 
-      {/* Portrait Mobile Orientation Prompt */}
-      {isPortraitMobile && !portraitHintDismissed && (
-        <div className="bg-sky-500/15 border-b border-sky-400/30 px-3 py-1 text-[11px] text-sky-100 flex items-center justify-between gap-2 shrink-0">
-          <span className="flex items-center gap-1.5 min-w-0 truncate">
-            <RotateCw className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-            <span className="truncate">Rotate to Landscape for full widescreen studio</span>
-          </span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleEnterLandscapeFullscreen}
-              className="px-2 py-0.5 rounded bg-sky-500 text-slate-950 font-semibold text-[10px] cursor-pointer"
-            >
-              Landscape Full
-            </button>
-            <button
-              type="button"
-              onClick={() => setPortraitHintDismissed(true)}
-              className="px-1.5 py-0.5 rounded bg-white/10 text-slate-200 text-[10px] cursor-pointer"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 2. Split Landscape Studio Workspace (Left 3D Stage + Collapsible Right Feature Panel) */}
-      <div className="flex-1 min-h-0 flex flex-row overflow-hidden relative">
-        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden relative transition-all duration-200">
-          {/* Viewport Aspect + Compact Camera Presets Toolbar */}
-          <div className="h-9 shrink-0 bg-[#0E131D] border-b border-white/8 px-2 sm:px-3 flex items-center justify-between gap-2 overflow-x-auto studio-scroll">
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <div
-                className="flex items-center p-0.5 rounded-md bg-[#171E2E] border border-white/10 shrink-0"
-                role="group"
-                aria-label="Viewport aspect ratio"
-              >
-                <button
-                  type="button"
-                  onClick={() => setAspectRatio('16:9')}
-                  className={`px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                    aspectRatio === '16:9'
-                      ? 'bg-amber-500 text-slate-950 font-semibold'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  <Monitor className="w-3 h-3" />
-                  <span>16:9</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAspectRatio('9:16')}
-                  className={`px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                    aspectRatio === '9:16'
-                      ? 'bg-amber-500 text-slate-950 font-semibold'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  <Smartphone className="w-3 h-3" />
-                  <span>9:16</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAspectRatio('1:1')}
-                  className={`px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                    aspectRatio === '1:1'
-                      ? 'bg-amber-500 text-slate-950 font-semibold'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  <SquareIcon className="w-3 h-3" />
-                  <span>1:1</span>
-                </button>
-              </div>
-
-              {/* Compact Camera Angle Presets (Moved cleanly out of 3D Canvas) */}
-              <div
-                className="flex items-center gap-0.5 p-0.5 rounded-md bg-[#171E2E] border border-white/10 shrink-0"
-                role="group"
-                aria-label="Camera angle presets"
-              >
-                <span className="hidden sm:inline-flex items-center px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  <Video className="w-3 h-3 mr-1 text-sky-400" />
-                  Cam
-                </span>
-                {TOPBAR_CAMERA_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveViewportCamId(preset.id);
-                      handleViewportCameraPose(preset.pose);
-                      triggerCameraPose(preset.pose);
-                    }}
-                    className={`px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                      activeViewportCamId === preset.id
-                        ? 'bg-sky-500 text-slate-950 font-semibold'
-                        : 'text-slate-200 hover:bg-white/10'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveViewportCamId(null);
-                    handleResetCameraPose();
-                  }}
-                  title="Reset Camera View"
-                  className="px-1.5 py-0.5 rounded text-[10px] sm:text-[11px] font-medium text-amber-300 hover:bg-amber-500/15 flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span className="hidden xl:inline">Reset</span>
-                </button>
-              </div>
-            </div>
-
-            {noticeText ? (
-              <span className="text-[11px] text-amber-300 truncate max-w-[180px] sm:max-w-xs shrink-0">
-                {noticeText}
-              </span>
-            ) : (
-              (() => {
-                const sel = activeScene.actors.find((a) => a.id === selectedActorId);
-                if (!sel) return null;
-                return (
-                  <div className="flex items-center gap-1 shrink-0">
-                    <span className="hidden xl:inline text-[11px] text-amber-300 font-medium truncate max-w-[90px]">
-                      {sel.name}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveTab('actor');
-                        setSidePanelOpen(true);
-                      }}
-                      className="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[10px] sm:text-[11px] font-medium text-sky-200 cursor-pointer whitespace-nowrap"
-                    >
-                      Motion &amp; Effects
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenUpdateActivity(sel)}
-                      className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[10px] sm:text-[11px] font-medium text-amber-300 cursor-pointer whitespace-nowrap"
-                    >
-                      Activity
-                    </button>
-                  </div>
-                );
-              })()
-            )}
-          </div>
-
-          {/* Easy Scene Object Switcher Bar + Show Tools button when collapsed */}
-          <div className="h-8 shrink-0 bg-[#0B0F18] border-b border-white/8 px-2 sm:px-3 flex items-center gap-1.5 overflow-x-auto studio-scroll">
-            <span className="text-[10px] sm:text-[11px] font-medium text-slate-400 shrink-0 mr-0.5">
-              Objects:
-            </span>
-            {activeScene.actors.map((actor) => {
-              const isSelected = actor.id === selectedActorId;
-              return (
-                <button
-                  key={actor.id}
-                  type="button"
-                  onClick={() => handleSelectActor(actor.id)}
-                  className={`px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-medium border flex items-center gap-1 shrink-0 transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-amber-500 text-slate-950 border-amber-400 font-semibold shadow-sm'
-                      : 'bg-[#151D2C] text-slate-200 border-white/10 hover:bg-[#1E273B]'
-                  }`}
-                >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: isSelected ? '#0f172a' : actor.accentColor }}
-                  />
-                  <span className="truncate max-w-[100px]">{actor.name}</span>
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('cast');
-                setSidePanelOpen(true);
-              }}
-              className="px-2 py-0.5 rounded-full bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[10px] sm:text-[11px] font-semibold text-sky-200 flex items-center gap-1 shrink-0 cursor-pointer"
-            >
-              <Plus className="w-3 h-3" />
-              <span>Add</span>
-            </button>
-
-            {!sidePanelOpen && (
-              <button
-                type="button"
-                onClick={() => setSidePanelOpen(true)}
-                title="Open Feature Panel"
-                aria-label="Show Tools"
-                className="ml-auto px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-[10px] sm:text-[11px] font-semibold text-amber-300 flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
-              >
-                <PanelRightOpen className="w-3 h-3 text-amber-400" />
-                <span>Show Tools</span>
-              </button>
-            )}
-          </div>
-
-          {/* Spacious Unobstructed 3D WebGL Canvas */}
-          <div className="flex-1 min-h-0 flex flex-col relative">
-            <StudioViewport
-              ref={viewportRef}
-              environment={activeScene.environment}
-              lighting={activeScene.lighting}
-              customBackground={activeScene.customBackground ?? null}
-              actors={activeScene.actors}
-              selectedActorId={selectedActorId}
-              aspectRatio={aspectRatio}
-              isPlaying={isPlaying}
-              isScrubbing={isScrubbing}
-              isExporting={exportState.active}
-              sceneProgress={sceneProgress}
-              sceneDuration={activeScene.duration}
-              baseCameraPose={activeScene.cameraPose}
-              cameraZoom={activeScene.cameraZoom}
-              cameraStartTime={activeScene.cameraStartTime}
-              cameraEndTime={activeScene.cameraEndTime}
-              cameraPoseTrigger={cameraPoseTrigger}
-              liveEffectPreview={liveEffectPreview}
-              motionPathEditMode={motionPathEditMode}
-              audioManager={audioManagerRef.current}
-              onSelectActor={handleSelectActor}
-              onMoveActor={handleMoveActor}
-              onTransformActor={handleTransformActor}
-              onViewportCameraPose={handleViewportCameraPose}
-              onUpdateMotionPathPoints={handleUpdateMotionPathPoints}
-              onAppendMotionWaypoint={handleAppendMotionWaypoint}
-              onDeleteActor={handleDeleteActor}
-            />
-          </div>
-        </main>
-
-        {/* Collapsible Right-Side Studio Feature Panel */}
-        <InspectorPanel
-          activeTab={activeTab}
-          onChangeTab={setActiveTab}
-          sidePanelOpen={sidePanelOpen}
-          onToggleSidePanel={() => setSidePanelOpen((v) => !v)}
-          activeScene={activeScene}
+      {/* 2. 100% Unobstructed 3D Canvas Stage */}
+      <main className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#080A0F]">
+        <StudioViewport
+          ref={viewportRef}
+          environment={activeScene.environment}
+          lighting={activeScene.lighting}
+          customBackground={activeScene.customBackground ?? null}
+          actors={activeScene.actors}
           selectedActorId={selectedActorId}
-          customModels={customModels}
+          aspectRatio={aspectRatio}
+          isPlaying={isPlaying}
+          isScrubbing={isScrubbing}
+          isExporting={exportState.active}
+          sceneProgress={sceneProgress}
+          sceneDuration={activeScene.duration}
+          baseCameraPose={activeScene.cameraPose}
+          cameraZoom={activeScene.cameraZoom}
+          cameraStartTime={activeScene.cameraStartTime}
+          cameraEndTime={activeScene.cameraEndTime}
+          cameraPoseTrigger={cameraPoseTrigger}
+          liveEffectPreview={liveEffectPreview}
           motionPathEditMode={motionPathEditMode}
-          isRecordingMic={isRecordingMic}
-          micDuration={micDuration}
-          onChangeEnvironment={handleChangeEnvironment}
-          onChangeLighting={handleChangeLighting}
-          onApplyCameraPreset={handleApplyCameraPreset}
-          onSaveCameraPose={handleSaveCameraPose}
-          onResetCameraPose={handleResetCameraPose}
-          onChangeCameraZoom={handleChangeCameraZoom}
-          onOpenLibraryPicker={handleOpenLibraryPicker}
-          onOpenUpdateActivity={handleOpenUpdateActivity}
-          onDeleteCustomModel={handleDeleteCustomModel}
+          transformMode={activeTransformMode}
+          audioManager={audioManagerRef.current}
           onSelectActor={handleSelectActor}
-          onUpdateActor={handleUpdateActor}
-          onDuplicateActor={handleDuplicateActor}
-          onDeleteActor={handleDeleteActor}
-          onSetMotionPathEditMode={setMotionPathEditMode}
-          onPreviewActorTransitions={handlePreviewActorTransitions}
-          onTriggerEffectPreview={triggerEffectPreview}
-          onToggleMicRecord={handleToggleMicRecord}
-          onUploadAudio={handleUploadAudio}
-          onClearAudio={handleClearAudio}
-          onGenerateAIModel={handleGenerateAIModel}
-          onGenerateHandheldAIProp={handleGenerateHandheldAIProp}
-          onGenerateAIStory={handleGenerateAIStory}
-          onLoadStoryScript={handleLoadStoryScript}
-          onUploadCustomAsset={handleUploadCustomAsset}
-          onUploadHandheldGLB={handleUploadHandheldGLB}
-          onChangeCustomBackground={handleChangeCustomBackground}
-          onToggleCustomGround={handleToggleCustomGround}
+          onMoveActor={handleMoveActor}
+          onTransformActor={handleTransformActor}
+          onViewportCameraPose={handleViewportCameraPose}
+          onUpdateMotionPathPoints={handleUpdateMotionPathPoints}
+          onAppendMotionWaypoint={handleAppendMotionWaypoint}
         />
-      </div>
+      </main>
 
-      {/* 3. Multi-Scene Timeline */}
+      {/* 3. Slim Playback Row & Fixed-Center-Playhead Scrolling Timeline */}
       <TimelineBar
         scenes={scenes}
         activeSceneId={activeScene.id}
@@ -2762,6 +2435,13 @@ export default function App() {
         isPlaying={isPlaying}
         storyElapsed={storyElapsed}
         totalDuration={totalDuration}
+        canUndo={historyPastRef.current.length > 0}
+        canRedo={historyFutureRef.current.length > 0}
+        isFullscreen={isFullscreen}
+        noticeText={noticeText}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onToggleFullscreen={handleToggleFullscreen}
         onSelectScene={handleSelectScene}
         onSelectActor={handleSelectActorFromTimeline}
         onScrubTimeline={handleScrubTimeline}
@@ -2770,12 +2450,62 @@ export default function App() {
         onDuplicateScene={handleDuplicateScene}
         onReorderScene={handleReorderScene}
         onDeleteScene={handleDeleteScene}
-        onUpdateSceneDuration={handleUpdateSceneDuration}
         onUpdateActorTiming={handleUpdateActorTiming}
         onUpdateSceneCameraTiming={handleUpdateSceneCameraTiming}
         onDeleteActor={handleDeleteActor}
         onTogglePlayStory={handleTogglePlayStory}
         onStopPlayback={handleStopPlayback}
+      />
+
+      {/* 4. Docked Bottom Icon Toolbar & Non-Overlapping Sub-Option Tray */}
+      <BottomDock
+        activeTool={activeBottomTool}
+        onSelectTool={(tool) => {
+          if (tool !== 'activity') setMotionPathEditMode('idle');
+          setActiveBottomTool(tool);
+        }}
+        activeScene={activeScene}
+        selectedActorId={selectedActorId}
+        aspectRatio={aspectRatio}
+        customModels={customModels}
+        motionPathEditMode={motionPathEditMode}
+        isRecordingMic={isRecordingMic}
+        micDuration={micDuration}
+        onChangeAspectRatio={setAspectRatio}
+        onChangeEnvironment={handleChangeEnvironment}
+        onChangeLighting={handleChangeLighting}
+        onApplyCameraPreset={handleApplyCameraPreset}
+        onApplyCustomCameraPose={(pose) => {
+          handleViewportCameraPose(pose);
+          triggerCameraPose(pose);
+        }}
+        onSaveCameraPose={handleSaveCameraPose}
+        onResetCameraPose={handleResetCameraPose}
+        onChangeCameraZoom={handleChangeCameraZoom}
+        onUpdateSceneDuration={handleUpdateSceneDuration}
+        onOpenLibraryPicker={handleOpenLibraryPicker}
+        onOpenUpdateActivity={handleOpenUpdateActivity}
+        onDeleteCustomModel={handleDeleteCustomModel}
+        onSelectActor={handleSelectActor}
+        onUpdateActor={handleUpdateActor}
+        onTransformActor={handleTransformActor}
+        onDuplicateActor={handleDuplicateActor}
+        onDeleteActor={handleDeleteActor}
+        onSetMotionPathEditMode={setMotionPathEditMode}
+        onPreviewActorTransitions={handlePreviewActorTransitions}
+        onTriggerEffectPreview={triggerEffectPreview}
+        onToggleMicRecord={handleToggleMicRecord}
+        onUploadAudio={handleUploadAudio}
+        onClearAudio={handleClearAudio}
+        onGenerateAIModel={handleGenerateAIModel}
+        onGenerateHandheldAIProp={handleGenerateHandheldAIProp}
+        onGenerateAIStory={handleGenerateAIStory}
+        onLoadStoryScript={handleLoadStoryScript}
+        onUploadCustomAsset={handleUploadCustomAsset}
+        onUploadHandheldGLB={handleUploadHandheldGLB}
+        onChangeCustomBackground={handleChangeCustomBackground}
+        onToggleCustomGround={handleToggleCustomGround}
+        onNotice={showNotice}
       />
 
       {/* Instant Activity Selector Pop-up / Bottom-Sheet */}
