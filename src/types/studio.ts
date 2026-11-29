@@ -136,6 +136,10 @@ export type AnimationState =
   | 'Laugh'
   | 'Cry'
   | 'Eat'
+  | 'Angry'
+  | 'Scared'
+  | 'Flying'
+  | 'Driving'
   | 'Farming/Digging'
   | 'Medical Checkup'
   | 'Cooking/Stirring'
@@ -609,6 +613,8 @@ export const BASE_HUMAN_ACTIVITIES: AnimationState[] = [
   'Laugh',
   'Cry',
   'Eat',
+  'Angry',
+  'Scared',
 ];
 
 export function getActivitiesForModel(
@@ -621,7 +627,7 @@ export function getActivitiesForModel(
     if (kind === 'doctor') list.push('Medical Checkup');
     if (kind === 'chef') list.push('Cooking/Stirring');
     if (kind === 'fairy' || kind === 'witch' || kind === 'wizard' || kind === 'angel') {
-      list.push('Magic Spell Cast');
+      list.push('Magic Spell Cast', 'Flying');
     }
     if (kind === 'king' || kind === 'queen' || kind === 'prince' || kind === 'princess') {
       list.push('Royal Wave');

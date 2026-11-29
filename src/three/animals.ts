@@ -31,6 +31,8 @@ export interface AnimalRig {
   trunkPivot?: THREE.Group;
   selectionRing: THREE.Mesh;
   speechSprite: THREE.Sprite;
+  lastAnimation?: AnimationState;
+  transitionElapsed?: number;
   lastDialogue: string;
   accentMeshes: THREE.Mesh[];
   baseBodyY: number;
@@ -1226,9 +1228,15 @@ function createQuadrupedOrBipedAnimal(
 }
 
 export function createAnimalRig(kind: AnimalKind, accentColor: string): AnimalRig {
-  if (kind === 'bird') return createFlyingBird(accentColor);
-  if (kind === 'fish') return createFish(accentColor);
-  return createQuadrupedOrBipedAnimal(kind, accentColor);
+  const rig =
+    kind === 'bird'
+      ? createFlyingBird(accentColor)
+      : kind === 'fish'
+        ? createFish(accentColor)
+        : createQuadrupedOrBipedAnimal(kind, accentColor);
+  rig.lastAnimation = 'Idle';
+  rig.transitionElapsed = 0.25;
+  return rig;
 }
 
 export function updateAnimalAnimation(
@@ -1239,11 +1247,23 @@ export function updateAnimalAnimation(
   delta: number,
   lipSyncLevel: number,
   autoLipSyncActive: boolean,
-  speedMultiplier = 1.0
+  speedMultiplier = 1.0,
+  stridePhase?: number,
+  scrubMode = false
 ): void {
-  const k = 1 - Math.exp(-10 * Math.min(delta, 0.05));
+  const safeDelta = Math.min(Math.max(delta, 0.001), 0.06);
+  if (rig.lastAnimation !== animation) {
+    rig.lastAnimation = animation;
+    rig.transitionElapsed = 0;
+  } else {
+    rig.transitionElapsed = Math.min(1.0, (rig.transitionElapsed ?? 0.25) + safeDelta);
+  }
+  const blendEase = THREE.MathUtils.smoothstep((rig.transitionElapsed ?? 0.25) / 0.2, 0, 1);
+  const k = scrubMode
+    ? 1
+    : 1 - Math.exp(-THREE.MathUtils.lerp(11.0, 17.0, blendEase) * safeDelta);
   const t = elapsed + rig.phaseOffset * 0.25;
-  void speedMultiplier;
+  const spdMult = THREE.MathUtils.clamp(speedMultiplier, 0.25, 3.0);
 
   let bodyY = rig.baseBodyY;
   let bodyRotX = 0;
@@ -1274,45 +1294,98 @@ export function updateAnimalAnimation(
 
   switch (animation) {
     case 'Idle': {
-      bodyY = rig.baseBodyY + Math.sin(t * 2.2) * 0.018;
-      headRotY = Math.sin(t * 0.9) * 0.11;
+      const breath = Math.sin(t * 2.2);
+      bodyY = rig.baseBodyY + breath * 0.018;
+      headRotY = Math.sin(t * 0.9) * 0.12;
+      headRotX = Math.sin(t * 1.5) * 0.035;
       break;
     }
 
     case 'Walk': {
-      const spd = 5.6;
-      const sw = Math.sin(t * spd);
-      bodyY = rig.baseBodyY + Math.abs(Math.cos(t * spd)) * 0.045;
-      fLX = sw * 0.55;
-      fRX = -sw * 0.55;
-      bLX = -sw * 0.55;
-      bRX = sw * 0.55;
+      if (rig.kind === 'bird') {
+        const phase = stridePhase !== undefined ? stridePhase : t * 6.2;
+        const hop = Math.abs(Math.sin(phase));
+        bodyY = rig.baseBodyY + hop * 0.12;
+        bodyRotX = 0.08 + Math.cos(phase * 2) * 0.05;
+        fLX = Math.sin(phase) * 0.45;
+        fRX = -Math.sin(phase) * 0.45;
+      } else if (rig.kind === 'fish') {
+        const phase = stridePhase !== undefined ? stridePhase : t * 5.2;
+        bodyY = rig.baseBodyY + Math.sin(t * 2.5) * 0.05;
+        bodyRotY = Math.sin(phase) * 0.16;
+        headRotY = -Math.sin(phase) * 0.12;
+      } else {
+        const phase = stridePhase !== undefined ? stridePhase : t * 5.8;
+        const sw = Math.sin(phase);
+        const cosP = Math.cos(phase);
+        // Diagonal quadruped trot: (frontLeft + backRight) vs (frontRight + backLeft)
+        bodyY = rig.baseBodyY + Math.abs(cosP) * 0.048;
+        bodyRotZ = sw * 0.038;
+        headRotX = Math.sin(phase * 2) * 0.045;
+        fLX = -sw * 0.58;
+        bRX = -sw * 0.58;
+        fRX = sw * 0.58;
+        bLX = sw * 0.58;
+      }
       break;
     }
 
     case 'Run':
     case 'Run/Chase':
     case 'Running & Chasing': {
-      const spd = 11.2;
-      const gallop = Math.sin(t * spd);
-      bodyY = rig.baseBodyY + Math.abs(gallop) * 0.14;
-      bodyRotX = gallop * 0.14;
-      fLX = gallop * 0.85;
-      fRX = gallop * 0.72;
-      bLX = -gallop * 0.85;
-      bRX = -gallop * 0.72;
+      if (rig.kind === 'bird') {
+        const flyP = stridePhase !== undefined ? stridePhase : t * 8.5;
+        bodyY = rig.baseBodyY + 0.3 + Math.sin(t * 4.5) * 0.16;
+        bodyRotX = 0.14;
+        bodyRotZ = Math.sin(flyP * 0.35) * 0.12;
+        fLX = 0.55;
+        fRX = 0.55;
+      } else if (rig.kind === 'fish') {
+        const swimP = stridePhase !== undefined ? stridePhase : t * 9.5;
+        bodyY = rig.baseBodyY + Math.sin(t * 3.5) * 0.06;
+        bodyRotY = Math.sin(swimP) * 0.24;
+        headRotY = -Math.sin(swimP) * 0.18;
+      } else {
+        // Realistic 2-beat bounding gallop with spine flexion & front/hind phase offset
+        const phase = stridePhase !== undefined ? stridePhase : t * 11.2;
+        const frontP = phase;
+        const hindP = phase - 0.65;
+        bodyY = rig.baseBodyY + Math.max(0, Math.sin(phase)) * 0.16;
+        bodyRotX = Math.cos(phase) * 0.16;
+        headRotX = -Math.cos(phase) * 0.08;
+        fLX = -Math.sin(frontP) * 0.86;
+        fRX = -Math.sin(frontP + 0.38) * 0.8;
+        bLX = Math.sin(hindP) * 0.88;
+        bRX = Math.sin(hindP + 0.38) * 0.82;
+      }
       break;
     }
 
     case 'Jump':
     case 'Jump/Hop': {
-      const air = Math.max(0, Math.sin(t * 4.5));
-      bodyY = rig.baseBodyY + air * 0.62;
-      bodyRotX = -air * 0.24;
-      fLX = -air * 0.5;
-      fRX = -air * 0.5;
-      bLX = air * 0.5;
-      bRX = air * 0.5;
+      const cyc = (t * 1.15) % 1;
+      if (cyc < 0.22) {
+        const c = Math.sin((cyc / 0.22) * Math.PI * 0.5);
+        bodyY = rig.baseBodyY - c * 0.07;
+        bodyRotX = c * 0.16;
+        fLX = -c * 0.32;
+        fRX = -c * 0.32;
+        bLX = -c * 0.4;
+        bRX = -c * 0.4;
+      } else if (cyc < 0.8) {
+        const u = (cyc - 0.22) / 0.58;
+        const air = Math.sin(u * Math.PI);
+        bodyY = rig.baseBodyY + air * 0.66;
+        bodyRotX = (0.5 - u) * 0.42;
+        fLX = -air * 0.65;
+        fRX = -air * 0.65;
+        bLX = air * 0.62;
+        bRX = air * 0.62;
+      } else {
+        const land = Math.sin(((cyc - 0.8) / 0.2) * Math.PI);
+        bodyY = rig.baseBodyY - land * 0.06;
+        bodyRotX = land * 0.12;
+      }
       break;
     }
 
@@ -1320,67 +1393,92 @@ export function updateAnimalAnimation(
       const sw = Math.sin(t * 5.2);
       bodyY = rig.baseBodyY + 0.18 + Math.abs(sw) * 0.15;
       bodyRotZ = sw * 0.14;
-      fLX = -1.6 + sw * 0.7;
-      fRX = -1.6 - sw * 0.7;
-      bLX = sw * 0.35;
-      bRX = -sw * 0.35;
+      fLX = -1.6 + sw * 0.72;
+      fRX = -1.6 - sw * 0.72;
+      bLX = sw * 0.38;
+      bRX = -sw * 0.38;
       break;
     }
 
     case 'Sit': {
-      bodyY = rig.baseBodyY - 0.12;
-      bodyRotX = -0.35;
-      bLX = 0.85;
-      bRX = 0.85;
+      // Anatomical quadruped sit: chest lifted, hind legs tucked forward under belly, front legs planted
+      bodyY = Math.max(0.18, rig.baseBodyY * 0.72);
+      bodyRotX = -0.36;
+      headRotX = 0.26;
+      fLX = 0.28;
+      fRX = 0.28;
+      bLX = -1.12;
+      bRX = -1.12;
       break;
     }
 
     case 'Bark/Roar/Chirp':
     case 'Talk (Lip-Sync)': {
       const call = Math.abs(Math.sin(t * 8.5));
-      bodyY = rig.baseBodyY + call * 0.03;
-      headRotX = -0.18 - call * 0.18;
-      mouthScaleY = 1 + call * 2.8;
+      bodyY = rig.baseBodyY + call * 0.035;
+      bodyRotX = -call * 0.08;
+      headRotX = -0.18 - call * 0.2;
+      headRotY = Math.sin(t * 3.1) * 0.08;
+      mouthScaleY = 1 + call * 2.9;
       break;
     }
 
     case 'Wag Tail': {
-      bodyY = rig.baseBodyY + Math.sin(t * 4) * 0.025;
-      bodyRotY = Math.sin(t * 9) * 0.12;
-      headRotY = Math.sin(t * 2) * 0.15;
+      bodyY = rig.baseBodyY + Math.abs(Math.sin(t * 6)) * 0.032;
+      bodyRotY = Math.sin(t * 10) * 0.14;
+      bodyRotZ = Math.sin(t * 10) * 0.04;
+      headRotY = Math.sin(t * 2.5) * 0.18;
       break;
     }
 
     case 'Swim': {
-      const stroke = t * 5.4;
-      bodyY = rig.baseBodyY * 0.75 + Math.sin(stroke * 0.6) * 0.06;
-      bodyRotY = Math.sin(stroke) * 0.16;
-      fLX = Math.sin(stroke) * 0.65;
-      fRX = -Math.sin(stroke) * 0.65;
-      bLX = -Math.sin(stroke) * 0.65;
-      bRX = Math.sin(stroke) * 0.65;
+      const stroke = stridePhase !== undefined ? stridePhase : t * 5.8;
+      if (rig.kind === 'fish') {
+        bodyY = rig.baseBodyY + Math.sin(t * 2.4) * 0.08;
+        bodyRotY = Math.sin(stroke) * 0.22;
+        bodyRotX = Math.cos(t * 2.4) * 0.06;
+        headRotY = -Math.sin(stroke) * 0.16;
+      } else {
+        bodyY = rig.baseBodyY * 0.76 + Math.sin(stroke * 0.6) * 0.06;
+        bodyRotY = Math.sin(stroke) * 0.16;
+        bodyRotX = -0.12;
+        fLX = -0.45 + Math.sin(stroke) * 0.68;
+        fRX = -0.45 - Math.sin(stroke) * 0.68;
+        bLX = -Math.sin(stroke) * 0.65;
+        bRX = Math.sin(stroke) * 0.65;
+      }
       break;
     }
 
-    case 'Fly': {
-      const glide = t * 4.5;
-      bodyY = rig.baseBodyY + Math.sin(glide * 0.5) * 0.25;
-      bodyRotX = Math.cos(glide * 0.5) * 0.12;
+    case 'Fly':
+    case 'Fly in Sky':
+    case 'Flying': {
+      const glide = t * 4.2;
+      bodyY = rig.baseBodyY + 0.34 + Math.sin(glide * 0.55) * 0.26;
+      bodyRotX = 0.12 + Math.cos(glide * 0.55) * 0.12;
+      bodyRotZ = Math.sin(t * 1.8) * 0.14;
+      fLX = 0.62;
+      fRX = 0.62;
       break;
     }
 
     case 'Sleep & Wake Up': {
       const phase = (t % 8.0) / 8.0;
-      if (phase < 0.6) {
-        bodyY = 0.22;
+      if (phase < 0.64) {
+        const breath = Math.sin(t * 1.9);
+        bodyY = 0.22 + breath * 0.012;
         bodyRotZ = Math.PI / 2 - 0.1;
-        headRotX = 0.15;
+        headRotX = 0.16;
+        fLX = -0.22;
+        fRX = -0.16;
+        bLX = -0.25;
+        bRX = -0.2;
       } else {
-        const stretch = Math.sin(((phase - 0.6) / 0.4) * Math.PI);
+        const stretch = Math.sin(((phase - 0.64) / 0.36) * Math.PI);
         bodyY = rig.baseBodyY;
-        bodyRotX = -0.22 * stretch;
-        fLX = -0.45 * stretch;
-        fRX = -0.45 * stretch;
+        bodyRotX = -0.24 * stretch;
+        fLX = -0.5 * stretch;
+        fRX = -0.5 * stretch;
       }
       break;
     }
@@ -1437,24 +1535,34 @@ export function updateAnimalAnimation(
   rig.mouthMesh.scale.y = THREE.MathUtils.lerp(rig.mouthMesh.scale.y, mouthScaleY, Math.min(1, k * 2));
 
   if (rig.tailPivot) {
-    const wagSpd = animation === 'Wag Tail' ? 14 : rig.kind === 'fish' ? 10 : 6.5;
-    rig.tailPivot.rotation.y = Math.sin(t * wagSpd) * (rig.kind === 'fish' ? 0.42 : 0.35);
+    const wagSpd = animation === 'Wag Tail' ? 15 : rig.kind === 'fish' ? 11 * spdMult : 6.5;
+    const wagPhase =
+      rig.kind === 'fish' && (animation === 'Swim' || animation === 'Walk' || animation === 'Run') && stridePhase !== undefined
+        ? stridePhase - 0.7
+        : t * wagSpd;
+    rig.tailPivot.rotation.y = Math.sin(wagPhase) * (rig.kind === 'fish' ? 0.52 : 0.38);
     rig.tailPivot.rotation.z = rig.kind === 'fish' ? 0 : Math.sin(t * wagSpd) * 0.25;
   }
 
   if (rig.leftWingPivot && rig.rightWingPivot) {
-    const flapSpd = animation === 'Fly' || animation === 'Swim' ? 12 : 4.5;
-    const amp = rig.kind === 'fish' ? 0.25 : animation === 'Fly' ? 0.65 : 0.15;
+    const isFlying = animation === 'Fly' || animation === 'Fly in Sky' || animation === 'Flying' || animation === 'Run' || animation === 'Run/Chase';
+    const flapSpd = isFlying ? 12.5 : animation === 'Swim' ? 10.5 * spdMult : 4.5;
+    const amp = rig.kind === 'fish' ? 0.34 : isFlying ? 0.72 : 0.16;
     rig.leftWingPivot.rotation.z = Math.sin(t * flapSpd) * amp;
     rig.rightWingPivot.rotation.z = -Math.sin(t * flapSpd) * amp;
   }
 
   if (rig.trunkPivot) {
-    rig.trunkPivot.rotation.x = Math.sin(t * 2.8) * 0.22;
+    rig.trunkPivot.rotation.x =
+      animation === 'Bark/Roar/Chirp'
+        ? -0.42 + Math.sin(t * 8) * 0.26
+        : Math.sin(t * 2.8) * 0.22;
   }
 
   if (rig.leftEarPivot && rig.rightEarPivot && (rig.kind === 'rabbit' || rig.kind === 'dog' || rig.kind === 'elephant')) {
-    const bounce = Math.sin(t * 4.5) * 0.1;
+    const isMoving = animation === 'Walk' || animation === 'Run' || animation === 'Run/Chase' || animation === 'Running & Chasing' || animation === 'Jump/Hop';
+    const earPhase = isMoving && stridePhase !== undefined ? stridePhase : t * 4.5;
+    const bounce = Math.sin(earPhase) * (isMoving ? 0.16 : 0.09);
     rig.leftEarPivot.rotation.z = bounce;
     rig.rightEarPivot.rotation.z = -bounce;
   }

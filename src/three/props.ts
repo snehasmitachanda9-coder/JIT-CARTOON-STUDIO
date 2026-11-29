@@ -48,6 +48,8 @@ export interface PropOrCustomRig {
   tails: THREE.Object3D[];
   selectionRing: THREE.Mesh;
   speechSprite: THREE.Sprite;
+  lastAnimation?: AnimationState;
+  transitionElapsed?: number;
   lastDialogue: string;
   accentMeshes: THREE.Mesh[];
   headHeight: number;
@@ -984,9 +986,21 @@ export function updatePropOrCustomAnimation(
   delta: number,
   lipSyncLevel: number,
   hasDialogue: boolean,
-  speedMultiplier = 1.0
+  speedMultiplier = 1.0,
+  stridePhase?: number,
+  scrubMode = false
 ): void {
-  const k = 1 - Math.exp(-10 * Math.min(delta, 0.05));
+  const safeDelta = Math.min(Math.max(delta, 0.001), 0.06);
+  if (rig.lastAnimation !== animation) {
+    rig.lastAnimation = animation;
+    rig.transitionElapsed = 0;
+  } else {
+    rig.transitionElapsed = Math.min(1.0, (rig.transitionElapsed ?? 0.25) + safeDelta);
+  }
+  const blendEase = THREE.MathUtils.smoothstep((rig.transitionElapsed ?? 0.25) / 0.2, 0, 1);
+  const k = scrubMode
+    ? 1
+    : 1 - Math.exp(-THREE.MathUtils.lerp(11.0, 17.0, blendEase) * safeDelta);
   const t = elapsed;
   const spdMult = THREE.MathUtils.clamp(speedMultiplier, 0.25, 3.0);
 
@@ -998,10 +1012,11 @@ export function updatePropOrCustomAnimation(
   if (rig.actorType === 'vehicle' || rig.isVehicleLike) {
     const driving =
       animation === 'Drive/Ride Forward' ||
+      animation === 'Driving' ||
       animation === 'Walk' ||
       animation === 'Run';
     const hovering = animation === 'Rotor Spin & Hover';
-    const flying = animation === 'Fly in Sky' || animation === 'Fly';
+    const flying = animation === 'Fly in Sky' || animation === 'Fly' || animation === 'Flying';
     const sailing = animation === 'Sail on Water';
     const honking = animation === 'Honk/Lights Flash';
 
@@ -1052,7 +1067,7 @@ export function updatePropOrCustomAnimation(
   }
 
   // Custom / Prop extras
-  if (rig.wheels.length > 0 && (animation === 'Walk' || animation === 'Run' || animation === 'Drive/Ride Forward')) {
+  if (rig.wheels.length > 0 && (animation === 'Walk' || animation === 'Run' || animation === 'Drive/Ride Forward' || animation === 'Driving')) {
     const spinSpeed = (animation === 'Run' ? 9 : 5.5) * spdMult;
     rig.wheels.forEach((w) => {
       w.rotation.x += delta * spinSpeed;
@@ -1060,7 +1075,7 @@ export function updatePropOrCustomAnimation(
   }
 
   if (rig.wings.length > 0) {
-    const flapSpeed = animation === 'Jump' || animation === 'Dance' || animation === 'Fly in Sky' || animation === 'Fly' ? 11 : 3.5;
+    const flapSpeed = animation === 'Jump' || animation === 'Dance' || animation === 'Fly in Sky' || animation === 'Fly' || animation === 'Flying' ? 11 : 3.5;
     rig.wings.forEach((w, idx) => {
       w.rotation.z = Math.sin(t * flapSpeed) * 0.35 * (idx % 2 === 0 ? 1 : -1);
     });
@@ -1087,71 +1102,123 @@ export function updatePropOrCustomAnimation(
 
   // Articulated High-Detail Custom Humanoid / Animal Model
   let bodyY = rig.baseBodyY;
+  let bodyRotX = 0;
+  let bodyRotY = 0;
+  let bodyRotZ = 0;
   let lArmX = 0;
   let rArmX = 0;
-  let lArmZ = 0.08;
-  let rArmZ = -0.08;
-  let lForeX = -0.18;
-  let rForeX = -0.18;
+  let lArmZ = -0.18;
+  let rArmZ = 0.18;
+  let lForeX = -0.16;
+  let rForeX = -0.16;
+  let lForeZ = 0;
+  let rForeZ = 0;
   let lLegX = 0;
   let rLegX = 0;
   let lKneeX = 0;
   let rKneeX = 0;
+  let headX = 0;
   let headY = 0;
   let jawScaleY = 1;
 
   if (animation === 'Walk' || animation === 'Run' || animation === 'Running & Chasing' || animation === 'Run/Chase') {
     const isRun = animation !== 'Walk';
-    const spd = isRun ? 9.5 : 5.5;
-    const sw = Math.sin(t * spd);
-    bodyY = rig.baseBodyY + Math.abs(Math.cos(t * spd)) * (isRun ? 0.08 : 0.045);
-    lLegX = sw * (isRun ? 0.72 : 0.52);
-    rLegX = -sw * (isRun ? 0.72 : 0.52);
-    lKneeX = Math.max(0, -sw) * (isRun ? 0.75 : 0.42);
-    rKneeX = Math.max(0, sw) * (isRun ? 0.75 : 0.42);
-    lArmX = -sw * (isRun ? 0.62 : 0.42);
-    rArmX = sw * (isRun ? 0.62 : 0.42);
-    lForeX = isRun ? -0.85 : -0.32;
-    rForeX = isRun ? -0.85 : -0.32;
-  } else if (animation === 'Fly in Sky' || animation === 'Fly') {
-    bodyY = rig.baseBodyY + 0.8 + Math.sin(t * 2.5) * 0.2;
+    const phase = stridePhase !== undefined ? stridePhase : t * (isRun ? 9.8 : 5.6);
+    const sw = Math.sin(phase);
+    const cosP = Math.cos(phase);
+    bodyY = rig.baseBodyY + Math.abs(cosP) * (isRun ? 0.09 : 0.048);
+    bodyRotX = isRun ? 0.2 : 0.06;
+    bodyRotY = sw * (isRun ? 0.13 : 0.08);
+    lLegX = -sw * (isRun ? 0.8 : 0.56);
+    rLegX = sw * (isRun ? 0.8 : 0.56);
+    lKneeX = (isRun ? 0.12 : 0) + Math.max(0, cosP) * (isRun ? 0.85 : 0.62);
+    rKneeX = (isRun ? 0.12 : 0) + Math.max(0, -cosP) * (isRun ? 0.85 : 0.62);
+    lArmX = sw * (isRun ? 0.72 : 0.45);
+    rArmX = -sw * (isRun ? 0.72 : 0.45);
+    lForeX = isRun ? -1.12 : -0.24 - Math.max(0, -sw) * 0.22;
+    rForeX = isRun ? -1.12 : -0.24 - Math.max(0, sw) * 0.22;
+    headY = -sw * 0.04;
+  } else if (animation === 'Fly in Sky' || animation === 'Fly' || animation === 'Flying') {
+    bodyY = rig.baseBodyY + 0.85 + Math.sin(t * 2.4) * 0.2;
+    bodyRotX = 1.12;
+    bodyRotZ = Math.sin(t * 1.5) * 0.15;
+    headX = -0.65;
+    rArmX = -2.6;
+    lArmX = -0.25;
+  } else if (animation === 'Drive/Ride Forward' || animation === 'Driving') {
+    const steer = Math.sin(t * 2.8) * 0.15;
+    bodyY = Math.max(0.24, rig.baseBodyY * 0.44);
+    lLegX = -1.42;
+    rLegX = -1.42;
+    lKneeX = 1.42;
+    rKneeX = 1.42;
+    lArmX = -1.0;
+    rArmX = -1.0;
+    lForeX = -0.58;
+    rForeX = -0.58;
+    lForeZ = steer;
+    rForeZ = steer;
   } else if (animation === 'Waving Hand (হাত নাড়ানো)' || animation === 'Royal Wave') {
-    rArmZ = 2.4 + Math.sin(t * 7) * 0.25;
-    rForeX = -0.45 + Math.sin(t * 7) * 0.35;
+    const wv = Math.sin(t * 7);
+    rArmX = -0.22;
+    rArmZ = 2.18 + wv * 0.15;
+    rForeX = -0.32;
+    rForeZ = wv * 0.46;
   } else if (animation === 'Clapping (হাততালি)') {
-    const clap = Math.sin(t * 14);
-    lArmX = -0.85;
-    rArmX = -0.85;
-    lArmZ = 0.25 + clap * 0.2;
-    rArmZ = -0.25 - clap * 0.2;
-    lForeX = -0.6;
-    rForeX = -0.6;
+    const clapWave = (Math.sin(t * 12) + 1) * 0.5;
+    const clapImpact = Math.pow(clapWave, 1.45);
+    lArmX = -1.02;
+    rArmX = -1.02;
+    lArmZ = THREE.MathUtils.lerp(-0.1, 0.3, clapImpact);
+    rArmZ = THREE.MathUtils.lerp(0.1, -0.3, clapImpact);
+    lForeX = -0.76;
+    rForeX = -0.76;
   } else if (animation === 'Pointing / Beckoning (ইশারা)') {
-    rArmX = -1.25;
-    rArmZ = -0.15;
-    rForeX = -0.12 + Math.sin(t * 5) * 0.14;
+    rArmX = -1.32;
+    rArmZ = 0.08;
+    rForeX = -0.12 + Math.sin(t * 4.8) * 0.14;
   } else if (animation === 'Jump' || animation === 'Jump/Hop') {
-    const air = Math.max(0, Math.sin(t * 3.4));
-    bodyY = rig.baseBodyY + air * 0.58;
-    lArmZ = 0.4 + air * 0.9;
-    rArmZ = -0.4 - air * 0.9;
-    lKneeX = air * 0.45;
-    rKneeX = air * 0.45;
+    const cyc = (t * 0.92) % 1;
+    if (cyc < 0.2) {
+      const c = Math.sin((cyc / 0.2) * Math.PI * 0.5);
+      bodyY = rig.baseBodyY - c * 0.1;
+      lKneeX = c * 0.7;
+      rKneeX = c * 0.7;
+      lLegX = -c * 0.4;
+      rLegX = -c * 0.4;
+    } else if (cyc < 0.78) {
+      const air = Math.sin(((cyc - 0.2) / 0.58) * Math.PI);
+      bodyY = rig.baseBodyY + air * 0.68;
+      lArmZ = -0.3 - air * 1.4;
+      rArmZ = 0.3 + air * 1.4;
+      lKneeX = air * 0.72;
+      rKneeX = air * 0.72;
+      lLegX = -air * 0.38;
+      rLegX = -air * 0.38;
+    }
   } else if (animation === 'Dance') {
-    bodyY = rig.baseBodyY + Math.abs(Math.sin(t * 6)) * 0.1;
-    lArmX = Math.sin(t * 6) * 0.55;
-    rArmX = -Math.sin(t * 6) * 0.55;
-    lArmZ = 0.4 + Math.cos(t * 6) * 0.25;
-    rArmZ = -0.4 - Math.cos(t * 6) * 0.25;
-    lForeX = -0.5;
-    rForeX = -0.5;
-    headY = Math.sin(t * 3) * 0.2;
+    const beat = Math.sin(t * 6.2);
+    const bounce = Math.abs(Math.cos(t * 6.2));
+    bodyY = rig.baseBodyY - 0.02 + bounce * 0.12;
+    bodyRotY = Math.sin(t * 3.1) * 0.26;
+    bodyRotZ = beat * 0.08;
+    lArmX = beat * 0.55;
+    rArmX = -beat * 0.55;
+    lArmZ = -0.4 - bounce * 0.45;
+    rArmZ = 0.4 + bounce * 0.45;
+    lForeX = -0.7;
+    rForeX = -0.7;
+    headY = Math.sin(t * 3.1) * 0.18;
   } else if (animation === 'Sit') {
-    bodyY = Math.max(0.18, rig.baseBodyY - 0.24);
-    lLegX = -1.25;
-    rLegX = -1.25;
-    lKneeX = 1.25;
-    rKneeX = 1.25;
+    bodyY = Math.max(0.2, rig.baseBodyY * 0.42);
+    lLegX = -1.46;
+    rLegX = -1.46;
+    lKneeX = 1.46;
+    rKneeX = 1.46;
+    lArmX = -0.35;
+    rArmX = -0.35;
+    lForeX = -0.58;
+    rForeX = -0.58;
   } else {
     bodyY = rig.baseBodyY + Math.sin(t * 2) * 0.015;
   }
@@ -1167,7 +1234,11 @@ export function updatePropOrCustomAnimation(
   }
 
   rig.bodyPivot.position.y = THREE.MathUtils.lerp(rig.bodyPivot.position.y, bodyY, k);
+  rig.bodyPivot.rotation.x = THREE.MathUtils.lerp(rig.bodyPivot.rotation.x, bodyRotX, k);
+  rig.bodyPivot.rotation.y = THREE.MathUtils.lerp(rig.bodyPivot.rotation.y, bodyRotY, k);
+  rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, bodyRotZ, k);
   if (rig.headPivot) {
+    rig.headPivot.rotation.x = THREE.MathUtils.lerp(rig.headPivot.rotation.x, headX, k);
     rig.headPivot.rotation.y = THREE.MathUtils.lerp(rig.headPivot.rotation.y, headY, k);
   }
   if (rig.leftArmPivot) {
@@ -1180,9 +1251,11 @@ export function updatePropOrCustomAnimation(
   }
   if (rig.leftForearmPivot) {
     rig.leftForearmPivot.rotation.x = THREE.MathUtils.lerp(rig.leftForearmPivot.rotation.x, lForeX, k);
+    rig.leftForearmPivot.rotation.z = THREE.MathUtils.lerp(rig.leftForearmPivot.rotation.z, lForeZ, k);
   }
   if (rig.rightForearmPivot) {
     rig.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(rig.rightForearmPivot.rotation.x, rForeX, k);
+    rig.rightForearmPivot.rotation.z = THREE.MathUtils.lerp(rig.rightForearmPivot.rotation.z, rForeZ, k);
   }
   if (rig.leftLegPivot) {
     rig.leftLegPivot.rotation.x = THREE.MathUtils.lerp(rig.leftLegPivot.rotation.x, lLegX, k);

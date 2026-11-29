@@ -79,6 +79,9 @@ const _camGoalTarget = new THREE.Vector3();
 const _zoomDir = new THREE.Vector3();
 const _pathPos = new THREE.Vector3();
 const _pathTan = new THREE.Vector3();
+const _yAxis = new THREE.Vector3(0, 1, 0);
+const _targetQuat = new THREE.Quaternion();
+const _eulerTmp = new THREE.Euler(0, 0, 0, 'YXZ');
 const _groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
 export type MotionPathEditMode = 'idle' | 'pickEnd' | 'drawFreehand' | 'addWaypoint';
@@ -175,6 +178,11 @@ type UnifiedRigEntry = (
   cachedCurve: THREE.Curve<THREE.Vector3> | null;
   cachedCurveLength: number;
   gaitClock: number;
+  distanceTraveled: number;
+  prevWorldX: number | null;
+  prevWorldZ: number | null;
+  smoothedQuat: THREE.Quaternion;
+  hasSmoothedRot: boolean;
 };
 
 const VIEWPORT_CAMERA_PRESETS: Array<{ id: string; label: string; pose: CameraPose }> = [
@@ -1172,7 +1180,9 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
             'Running & Chasing',
             'Run/Chase',
             'Drive/Ride Forward',
+            'Driving',
             'Fly in Sky',
+            'Flying',
             'Fly',
             'Sail on Water',
             'Swimming',
@@ -1248,29 +1258,50 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
                     : 'Walk';
 
             let isCurrentlyTraversing = false;
+            let activePathProg = 0;
             if (actorOneShot?.kind === 'motionPath' && mp && entry.cachedCurve) {
               const oneDur = Math.max(0.4, actorOneShot.durationSec);
               const rawP = THREE.MathUtils.clamp(oneShotElapsed / oneDur, 0, 1);
               const smoothP = rawP * rawP * (3 - 2 * rawP);
+              activePathProg = smoothP;
               sampleMotionCurve(entry.cachedCurve, smoothP, _pathPos, _pathTan);
               baseX = _pathPos.x;
               baseZ = _pathPos.z;
               if (entry.cachedCurveLength > 0.05) {
-                baseRotY = Math.atan2(_pathTan.x, _pathTan.z);
+                const targetRotY = Math.atan2(_pathTan.x, _pathTan.z);
                 isCurrentlyTraversing = rawP < 0.995;
+                _targetQuat.setFromAxisAngle(_yAxis, targetRotY);
+                if (!entry.hasSmoothedRot || oneShotElapsed < 0.03) {
+                  entry.smoothedQuat.copy(_targetQuat);
+                  entry.hasSmoothedRot = true;
+                } else {
+                  entry.smoothedQuat.slerp(_targetQuat, 1 - Math.exp(-10.5 * Math.min(delta, 0.05)));
+                }
+                _eulerTmp.setFromQuaternion(entry.smoothedQuat, 'YXZ');
+                baseRotY = _eulerTmp.y;
                 if (isCurrentlyTraversing && !travelAnims.includes(actor.animation)) {
                   activeAnim = resolveTravelAnim();
                 }
               }
             } else if (mp && entry.cachedCurve && previewTimeline) {
               const pathProg = THREE.MathUtils.clamp(actProg * mpSpeed, 0, 1);
+              activePathProg = pathProg;
               sampleMotionCurve(entry.cachedCurve, pathProg, _pathPos, _pathTan);
               baseX = _pathPos.x;
               baseZ = _pathPos.z;
               if (entry.cachedCurveLength > 0.05) {
-                baseRotY = Math.atan2(_pathTan.x, _pathTan.z);
+                const targetRotY = Math.atan2(_pathTan.x, _pathTan.z);
                 const arrivedAtEnd = pathProg >= 0.999;
                 isCurrentlyTraversing = actInWindow && !arrivedAtEnd;
+                _targetQuat.setFromAxisAngle(_yAxis, targetRotY);
+                if (!entry.hasSmoothedRot || isScrubMode || pathProg <= 0.002) {
+                  entry.smoothedQuat.copy(_targetQuat);
+                  entry.hasSmoothedRot = true;
+                } else {
+                  entry.smoothedQuat.slerp(_targetQuat, 1 - Math.exp(-10.5 * Math.min(delta, 0.05)));
+                }
+                _eulerTmp.setFromQuaternion(entry.smoothedQuat, 'YXZ');
+                baseRotY = _eulerTmp.y;
                 if (isCurrentlyTraversing && !travelAnims.includes(actor.animation)) {
                   activeAnim = resolveTravelAnim();
                 } else if (arrivedAtEnd && actInWindow) {
@@ -1279,12 +1310,16 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
                     activeAnim === 'Run' ||
                     activeAnim === 'Running & Chasing' ||
                     activeAnim === 'Run/Chase' ||
-                    activeAnim === 'Drive/Ride Forward'
+                    activeAnim === 'Drive/Ride Forward' ||
+                    activeAnim === 'Driving'
                   ) {
                     activeAnim = actor.actorType === 'vehicle' ? 'Parked' : 'Idle';
                   }
                 }
               }
+            } else {
+              entry.smoothedQuat.setFromAxisAngle(_yAxis, baseRotY);
+              entry.hasSmoothedRot = true;
             }
 
             // Apply Entrance & Exit Effects (timeline-synced during playback/scrub, or 1.5s live one-shot preview)
@@ -1362,15 +1397,58 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
             const voiceInWindow = !previewTimeline || (sceneTime >= voiceStart && sceneTime <= voiceEnd);
             entry.rig.speechSprite.visible = isVisible && hasDialogue && voiceInWindow;
 
+            const stepDist =
+              entry.prevWorldX !== null && entry.prevWorldZ !== null
+                ? Math.hypot(baseX - entry.prevWorldX, baseZ - entry.prevWorldZ)
+                : 0;
+            entry.prevWorldX = baseX;
+            entry.prevWorldZ = baseZ;
+
             if (!isVisible) return;
 
             const autoLipSync = playing && hasDialogue && voiceInWindow;
 
             const isMovingGait = travelAnims.includes(activeAnim);
+            const isRunGait =
+              activeAnim === 'Run' ||
+              activeAnim === 'Running & Chasing' ||
+              activeAnim === 'Run/Chase';
             const gaitRate = isMovingGait && mp ? mpSpeed : 1.0;
             entry.gaitClock += delta * gaitRate;
             const animClockTime = isScrubMode ? sceneTime * gaitRate : entry.gaitClock;
             void elapsed;
+
+            // True 1:1 ground distance stride cycle (zero foot sliding on straight, curved & multi-turn paths)
+            let stridePhase: number | undefined;
+            if (isMovingGait) {
+              const strideLen =
+                (actor.actorType === 'animal'
+                  ? isRunGait
+                    ? 1.55
+                    : 1.0
+                  : isRunGait
+                    ? 1.72
+                    : 1.12) * Math.max(0.5, actor.scale);
+              const strideFreq = (Math.PI * 2) / strideLen;
+              if (isCurrentlyTraversing && entry.cachedCurveLength > 0.05) {
+                if (isScrubMode) {
+                  stridePhase = activePathProg * entry.cachedCurveLength * strideFreq;
+                } else {
+                  if (stepDist > 0.0002 && stepDist < 1.25) {
+                    entry.distanceTraveled += stepDist;
+                  }
+                  stridePhase = entry.distanceTraveled * strideFreq;
+                }
+              } else {
+                const virtualSpeed = (isRunGait ? 2.75 : 1.45) * gaitRate;
+                if (!isScrubMode) {
+                  entry.distanceTraveled += delta * virtualSpeed;
+                }
+                stridePhase = isScrubMode
+                  ? sceneTime * virtualSpeed * strideFreq
+                  : entry.distanceTraveled * strideFreq;
+              }
+            }
 
             if (entry.kindTag === 'character') {
               updateCharacterAnimation(
@@ -1382,7 +1460,8 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
                 lipAmp,
                 autoLipSync,
                 isScrubMode,
-                gaitRate
+                gaitRate,
+                stridePhase
               );
             } else if (entry.kindTag === 'animal') {
               updateAnimalAnimation(
@@ -1393,7 +1472,9 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
                 delta,
                 lipAmp,
                 autoLipSync,
-                gaitRate
+                gaitRate,
+                stridePhase,
+                isScrubMode
               );
             } else {
               updatePropOrCustomAnimation(
@@ -1403,7 +1484,9 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
                 delta,
                 lipAmp,
                 autoLipSync,
-                gaitRate
+                gaitRate,
+                stridePhase,
+                isScrubMode
               );
             }
           });
@@ -1655,6 +1738,11 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
               cachedCurve: null,
               cachedCurveLength: 0,
               gaitClock: 0,
+              distanceTraveled: 0,
+              prevWorldX: null,
+              prevWorldZ: null,
+              smoothedQuat: new THREE.Quaternion().setFromAxisAngle(_yAxis, actor.rotationY),
+              hasSmoothedRot: true,
             };
           } else if (actor.actorType === 'animal') {
             const rig = createAnimalRig(actor.kind as AnimalKind, actor.accentColor);
@@ -1669,6 +1757,11 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
               cachedCurve: null,
               cachedCurveLength: 0,
               gaitClock: 0,
+              distanceTraveled: 0,
+              prevWorldX: null,
+              prevWorldZ: null,
+              smoothedQuat: new THREE.Quaternion().setFromAxisAngle(_yAxis, actor.rotationY),
+              hasSmoothedRot: true,
             };
           } else if (actor.actorType === 'vehicle') {
             const rig = createVehicleRig(actor.kind as VehicleKind, actor.accentColor);
@@ -1683,6 +1776,11 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
               cachedCurve: null,
               cachedCurveLength: 0,
               gaitClock: 0,
+              distanceTraveled: 0,
+              prevWorldX: null,
+              prevWorldZ: null,
+              smoothedQuat: new THREE.Quaternion().setFromAxisAngle(_yAxis, actor.rotationY),
+              hasSmoothedRot: true,
             };
           } else if (actor.actorType === 'custom' && actor.customBlueprint) {
             const rig = createCustomModelRig(actor.customBlueprint);
@@ -1697,6 +1795,11 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
               cachedCurve: null,
               cachedCurveLength: 0,
               gaitClock: 0,
+              distanceTraveled: 0,
+              prevWorldX: null,
+              prevWorldZ: null,
+              smoothedQuat: new THREE.Quaternion().setFromAxisAngle(_yAxis, actor.rotationY),
+              hasSmoothedRot: true,
             };
           } else {
             const rig = createPropRig(actor.kind as PropKind, actor.accentColor);
@@ -1711,6 +1814,11 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
               cachedCurve: null,
               cachedCurveLength: 0,
               gaitClock: 0,
+              distanceTraveled: 0,
+              prevWorldX: null,
+              prevWorldZ: null,
+              smoothedQuat: new THREE.Quaternion().setFromAxisAngle(_yAxis, actor.rotationY),
+              hasSmoothedRot: true,
             };
           }
           inst.rigs.set(actor.id, entry);
