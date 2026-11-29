@@ -1,13 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Box,
   Monitor,
-  Mountain,
+  PanelRightOpen,
   Plus,
+  RotateCw,
   Square as SquareIcon,
   Smartphone,
-  Users,
-  Wand2,
   WifiOff,
 } from 'lucide-react';
 import {
@@ -522,11 +520,16 @@ export default function App() {
 
   const [activeSceneId, setActiveSceneId] = useState<string>(() => scenes[0]?.id || 'scene-1');
   const [selectedActorId, setSelectedActorId] = useState<string | null>(null);
-  const [modelControlsOpen, setModelControlsOpen] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('16:9');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeTab, setActiveTab] = useState<InspectorTab>('cast');
-  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [sidePanelOpen, setSidePanelOpen] = useState(true);
+  const [isPortraitMobile, setIsPortraitMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.innerHeight > window.innerWidth && window.innerWidth < 560
+      : false
+  );
+  const [portraitHintDismissed, setPortraitHintDismissed] = useState(false);
   const [motionPathEditMode, setMotionPathEditMode] =
     useState<MotionPathEditMode>('idle');
   const [isScrubbing, setIsScrubbing] = useState(false);
@@ -628,19 +631,54 @@ export default function App() {
 
   const autoFullscreenDoneRef = useRef(false);
 
+  const requestLandscapeLock = useCallback(() => {
+    try {
+      const orientation = screen.orientation as ScreenOrientation & {
+        lock?: (o: string) => Promise<void>;
+      };
+      orientation?.lock?.('landscape').catch(() => {
+        // Silently ignore on desktop / unsupported browsers
+      });
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    const updateOrientationState = () => {
+      const portrait =
+        window.innerHeight > window.innerWidth && window.innerWidth < 560;
+      setIsPortraitMobile(portrait);
+      if (!portrait) setPortraitHintDismissed(false);
+    };
+    updateOrientationState();
+    window.addEventListener('resize', updateOrientationState);
+    window.addEventListener('orientationchange', updateOrientationState);
+    return () => {
+      window.removeEventListener('resize', updateOrientationState);
+      window.removeEventListener('orientationchange', updateOrientationState);
+    };
+  }, []);
+
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const fs = Boolean(document.fullscreenElement);
+      setIsFullscreen(fs);
+      if (fs) requestLandscapeLock();
     };
     const onFirstInteraction = () => {
       if (autoFullscreenDoneRef.current) return;
       autoFullscreenDoneRef.current = true;
       window.removeEventListener('pointerdown', onFirstInteraction, true);
       window.removeEventListener('keydown', onFirstInteraction, true);
+      requestLandscapeLock();
       if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-        document.documentElement.requestFullscreen().catch(() => {
-          // Silently ignore when embedded iframe or browser policy blocks auto-fullscreen
-        });
+        document.documentElement
+          .requestFullscreen()
+          .then(() => requestLandscapeLock())
+          .catch(() => {
+            // Silently ignore when embedded iframe or browser policy blocks auto-fullscreen
+          });
       }
     };
 
@@ -652,17 +690,22 @@ export default function App() {
       window.removeEventListener('pointerdown', onFirstInteraction, true);
       window.removeEventListener('keydown', onFirstInteraction, true);
     };
-  }, []);
+  }, [requestLandscapeLock]);
 
   const handleToggleFullscreen = useCallback(() => {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {
-        showNotice('Fullscreen is blocked by this browser embed.');
-      });
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement
+          .requestFullscreen()
+          .then(() => requestLandscapeLock())
+          .catch(() => {
+            showNotice('Fullscreen is blocked by this browser embed.');
+          });
+      }
     } else {
       document.exitFullscreen?.().catch(() => {});
     }
-  }, [showNotice]);
+  }, [requestLandscapeLock, showNotice]);
 
   const triggerCameraPose = useCallback((pose: CameraPose) => {
     setCameraPoseTrigger((prev) => ({ pose, seq: (prev?.seq ?? 0) + 1 }));
@@ -688,7 +731,6 @@ export default function App() {
       setScenesRaw(nextScenes);
       setActiveSceneId(nextScenes[0].id);
       setSelectedActorId(nextScenes[0].actors[0]?.id ?? null);
-      setModelControlsOpen(false);
       setMotionPathEditMode('idle');
       setIsPlaying(false);
       setStoryElapsed(0);
@@ -783,7 +825,6 @@ export default function App() {
       setScenesRaw(record.scenes);
       setActiveSceneId(record.scenes[0].id);
       setSelectedActorId(record.scenes[0].actors[0]?.id ?? null);
-      setModelControlsOpen(false);
       setMotionPathEditMode('idle');
       setIsPlaying(false);
       setStoryElapsed(0);
@@ -972,7 +1013,6 @@ export default function App() {
     (id: string) => {
       setIsPlaying(false);
       setMotionPathEditMode('idle');
-      setModelControlsOpen(false);
       setActiveSceneId(id);
       const found = scenes.find((s) => s.id === id);
       if (found) {
@@ -1140,10 +1180,8 @@ export default function App() {
       return id;
     });
     if (id) {
-      setActiveTab('cast');
-      setModelControlsOpen(true);
+      setActiveTab('actor');
     } else {
-      setModelControlsOpen(false);
       setMotionPathEditMode('idle');
     }
   }, []);
@@ -1154,11 +1192,6 @@ export default function App() {
     },
     [handleSelectActor]
   );
-
-  const handleCloseModelControls = useCallback(() => {
-    setModelControlsOpen(false);
-    setMotionPathEditMode('idle');
-  }, []);
 
   const handleOpenUpdateActivity = useCallback((actor: SceneActor) => {
     setActivityModalTarget({
@@ -1269,10 +1302,8 @@ export default function App() {
           )
         );
         setSelectedActorId(twinA.id);
-        setActiveTab('cast');
-        setModelControlsOpen(true);
+        setActiveTab('actor');
         setActivityModalTarget(null);
-        setMobileSheetOpen(false);
         triggerEffectPreview(twinA.id, 'activity');
         return;
       }
@@ -1322,10 +1353,8 @@ export default function App() {
         )
       );
       setSelectedActorId(actor.id);
-      setActiveTab('cast');
-      setModelControlsOpen(true);
+      setActiveTab('actor');
       setActivityModalTarget(null);
-      setMobileSheetOpen(false);
       triggerEffectPreview(actor.id, 'activity');
     },
     [
@@ -1638,7 +1667,6 @@ export default function App() {
       );
       setSelectedActorId((prev) => {
         if (prev === actorId) {
-          setModelControlsOpen(false);
           return null;
         }
         return prev;
@@ -2308,7 +2336,6 @@ export default function App() {
   const handleExportVideo = useCallback(() => {
     if (!viewportRef.current || exportPhaseRef.current !== 'idle') return;
     setMotionPathEditMode('idle');
-    setModelControlsOpen(false);
     audioManagerRef.current?.stop();
     const audioStream = audioManagerRef.current?.getExportAudioStream() ?? null;
 
@@ -2396,13 +2423,6 @@ export default function App() {
     setExportState((prev) => ({ ...prev, downloadUrl: null, active: false }));
   }, []);
 
-  const mobileTabs: Array<{ id: InspectorTab; label: string; icon: React.ReactNode }> = [
-    { id: 'cast', label: 'Library', icon: <Users className="w-4 h-4" /> },
-    { id: 'scene', label: 'Scene', icon: <Mountain className="w-4 h-4" /> },
-    { id: 'ai3d', label: 'AI 3D', icon: <Box className="w-4 h-4" /> },
-    { id: 'voice', label: 'Voice/AI', icon: <Wand2 className="w-4 h-4" /> },
-  ];
-
   return (
     <div className="h-dvh w-screen flex flex-col bg-[#0B0E14] text-slate-100 overflow-hidden">
       {/* 1. Top Header */}
@@ -2429,9 +2449,35 @@ export default function App() {
         </div>
       )}
 
-      {/* 2. Center Studio Workspace */}
-      <div className="flex-1 min-h-[210px] sm:min-h-[280px] flex overflow-hidden relative">
-        <main className="flex-1 min-w-0 min-h-[210px] sm:min-h-[280px] flex flex-col overflow-hidden">
+      {/* Portrait Mobile Orientation Prompt */}
+      {isPortraitMobile && !portraitHintDismissed && (
+        <div className="bg-sky-500/15 border-b border-sky-400/30 px-3 py-1.5 text-[11px] text-sky-100 flex items-center justify-between gap-2 shrink-0">
+          <span className="flex items-center gap-1.5 min-w-0 truncate">
+            <RotateCw className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+            <span className="truncate">Rotate to Landscape for full widescreen studio</span>
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              className="px-2 py-0.5 rounded bg-sky-500 text-slate-950 font-semibold text-[10px] cursor-pointer"
+            >
+              Landscape Full
+            </button>
+            <button
+              type="button"
+              onClick={() => setPortraitHintDismissed(true)}
+              className="px-1.5 py-0.5 rounded bg-white/10 text-slate-200 text-[10px] cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 2. Split Landscape Studio Workspace (Left 3D Stage + Collapsible Right Feature Panel) */}
+      <div className="flex-1 min-h-0 flex flex-row overflow-hidden relative">
+        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden relative">
           {/* Viewport Aspect Switcher Bar (16:9 / 9:16 / 1:1) */}
           <div className="h-10 shrink-0 bg-[#0E131D] border-b border-white/8 px-3 sm:px-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -2500,11 +2546,8 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveTab('cast');
-                        setModelControlsOpen(true);
-                        if (typeof window !== 'undefined' && window.innerWidth < 768) {
-                          setMobileSheetOpen(true);
-                        }
+                        setActiveTab('actor');
+                        setSidePanelOpen(true);
                       }}
                       className="px-2 py-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[11px] font-medium text-sky-200 cursor-pointer whitespace-nowrap"
                     >
@@ -2553,10 +2596,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 setActiveTab('cast');
-                setModelControlsOpen(false);
-                if (typeof window !== 'undefined' && window.innerWidth < 768) {
-                  setMobileSheetOpen(true);
-                }
+                setSidePanelOpen(true);
               }}
               className="px-2.5 py-0.5 rounded-full bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[11px] font-semibold text-sky-200 flex items-center gap-1 shrink-0 cursor-pointer"
             >
@@ -2565,7 +2605,20 @@ export default function App() {
             </button>
           </div>
 
-          {/* 3D WebGL Canvas */}
+          {/* 3D WebGL Canvas + Show Tools Toggle when collapsed */}
+          <div className="flex-1 min-h-0 flex flex-col relative">
+            {!sidePanelOpen && (
+              <button
+                type="button"
+                onClick={() => setSidePanelOpen(true)}
+                title="Open Feature Panel"
+                aria-label="Show Tools"
+                className="absolute top-2.5 right-2.5 z-20 px-2.5 py-1.5 rounded-xl bg-[#111622]/92 hover:bg-[#1C2436] backdrop-blur-md border border-amber-400/45 text-[11px] font-semibold text-amber-300 shadow-lg flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <PanelRightOpen className="w-3.5 h-3.5 text-amber-400" />
+                <span>Show Tools</span>
+              </button>
+            )}
           <StudioViewport
             ref={viewportRef}
             environment={activeScene.environment}
@@ -2596,18 +2649,17 @@ export default function App() {
             onAppendMotionWaypoint={handleAppendMotionWaypoint}
             onDeleteActor={handleDeleteActor}
           />
+          </div>
         </main>
 
-        {/* Right Desktop Inspector + Mobile Bottom Sheet */}
+        {/* Collapsible Right-Side Studio Feature Panel */}
         <InspectorPanel
           activeTab={activeTab}
           onChangeTab={setActiveTab}
-          mobileSheetOpen={mobileSheetOpen}
-          onCloseMobileSheet={() => setMobileSheetOpen(false)}
+          sidePanelOpen={sidePanelOpen}
+          onToggleSidePanel={() => setSidePanelOpen((v) => !v)}
           activeScene={activeScene}
           selectedActorId={selectedActorId}
-          modelControlsOpen={modelControlsOpen}
-          onCloseModelControls={handleCloseModelControls}
           customModels={customModels}
           motionPathEditMode={motionPathEditMode}
           isRecordingMic={isRecordingMic}
@@ -2665,36 +2717,6 @@ export default function App() {
         onTogglePlayStory={handleTogglePlayStory}
         onStopPlayback={handleStopPlayback}
       />
-
-      {/* 4. Mobile Compact Horizontal Icon Drawer (< 768px) */}
-      <nav
-        aria-label="Studio tools"
-        className="md:hidden shrink-0 bg-[#0E131D] border-t border-white/10 grid grid-cols-4 px-1 py-1 z-30"
-      >
-        {mobileTabs.map((t) => {
-          const active = mobileSheetOpen && activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => {
-                if (mobileSheetOpen && activeTab === t.id) {
-                  setMobileSheetOpen(false);
-                } else {
-                  setActiveTab(t.id);
-                  setMobileSheetOpen(true);
-                }
-              }}
-              className={`py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer ${
-                active ? 'text-amber-400 bg-amber-500/10' : 'text-slate-300'
-              }`}
-            >
-              {t.icon}
-              <span>{t.label}</span>
-            </button>
-          );
-        })}
-      </nav>
 
       {/* Instant Activity Selector Pop-up / Bottom-Sheet */}
       <ActivitySelectorModal

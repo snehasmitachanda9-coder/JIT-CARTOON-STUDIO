@@ -16,6 +16,9 @@ import {
   Trash2,
   Users,
   Volume2,
+  X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   CAMERA_PRESETS,
@@ -98,7 +101,7 @@ function DraggableTrackBar({
   const widthPct = Math.max(6, ((clampedEnd - clampedStart) / safeDur) * 100);
 
   const startDrag = (
-    e: React.PointerEvent,
+    e: React.PointerEvent<HTMLElement>,
     mode: 'move' | 'left' | 'right'
   ) => {
     e.stopPropagation();
@@ -110,6 +113,12 @@ function DraggableTrackBar({
     const origEnd = clampedEnd;
     const minSpan = 0.4;
     let moved = false;
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
 
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - originX;
@@ -149,8 +158,8 @@ function DraggableTrackBar({
       ref={containerRef}
       style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
       onPointerDown={(e) => startDrag(e, 'move')}
-      className={`absolute top-0.5 bottom-0.5 rounded-md border flex items-center justify-between px-1.5 text-[10px] font-medium select-none cursor-grab active:cursor-grabbing overflow-hidden ${barClass} ${
-        selected ? 'ring-1 ring-amber-400' : ''
+      className={`group absolute top-0.5 bottom-0.5 rounded-md border flex items-center justify-between px-1 text-[10px] font-medium select-none cursor-grab active:cursor-grabbing overflow-hidden touch-none ${barClass} ${
+        selected ? 'ring-1 ring-amber-400 shadow-sm' : ''
       }`}
       title={`${label} (${clampedStart.toFixed(1)}s–${clampedEnd.toFixed(1)}s)`}
     >
@@ -168,28 +177,30 @@ function DraggableTrackBar({
         />
       )}
 
-      {/* Left Start Handle */}
+      {/* Left Start Trim Handle */}
       <div
         onPointerDown={(e) => startDrag(e, 'left')}
-        aria-label="Adjust start time"
-        className="relative z-10 w-2 h-full -ml-1.5 shrink-0 cursor-ew-resize hover:bg-white/30 flex items-center justify-center"
+        aria-label="Trim start time"
+        title="Drag to trim start"
+        className="relative z-10 w-3 h-full -ml-1 shrink-0 cursor-ew-resize bg-white/10 hover:bg-amber-400/60 flex items-center justify-center transition-colors"
       >
-        <span className="w-0.5 h-3 bg-white/60 rounded-full" />
+        <span className="w-0.5 h-3 bg-white/75 rounded-full" />
       </div>
 
-      <span className="relative z-10 truncate px-1 flex-1">{label}</span>
+      <span className="relative z-10 truncate px-1.5 flex-1">{label}</span>
 
-      <span className="relative z-10 font-mono-tabular text-[9px] opacity-80 shrink-0 hidden sm:inline mr-1">
+      <span className="relative z-10 font-mono-tabular text-[9px] opacity-75 shrink-0 hidden sm:inline mr-1">
         {clampedStart.toFixed(1)}–{clampedEnd.toFixed(1)}s
       </span>
 
-      {/* Right End Handle */}
+      {/* Right End Trim Handle */}
       <div
         onPointerDown={(e) => startDrag(e, 'right')}
-        aria-label="Adjust end time"
-        className="relative z-10 w-2 h-full -mr-1.5 shrink-0 cursor-ew-resize hover:bg-white/30 flex items-center justify-center"
+        aria-label="Trim end time"
+        title="Drag to trim end"
+        className="relative z-10 w-3 h-full -mr-1 shrink-0 cursor-ew-resize bg-white/10 hover:bg-amber-400/60 flex items-center justify-center transition-colors"
       >
-        <span className="w-0.5 h-3 bg-white/60 rounded-full" />
+        <span className="w-0.5 h-3 bg-white/75 rounded-full" />
       </div>
     </div>
   );
@@ -219,6 +230,7 @@ export function TimelineBar({
 }: TimelineBarProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [tracksExpanded, setTracksExpanded] = useState(true);
+  const [timelineZoom, setTimelineZoom] = useState<number>(1);
 
   const activeScene = scenes.find((s) => s.id === activeSceneId) || scenes[0];
   const progressPct =
@@ -283,15 +295,25 @@ export function TimelineBar({
     return `${a.name} · ${parts.join(' ')}`;
   };
 
+  const rulerTicks = useMemo(() => {
+    const dur = Math.max(1, activeScene?.duration || 6);
+    const step = timelineZoom >= 2 ? 0.5 : dur > 12 ? 2 : 1;
+    const ticks: number[] = [];
+    for (let t = 0; t <= dur + 0.001; t += step) {
+      ticks.push(Number(t.toFixed(1)));
+    }
+    return ticks;
+  }, [activeScene?.duration, timelineZoom]);
+
   return (
-    <footer className="shrink min-h-0 max-h-[38dvh] md:max-h-[44dvh] overflow-y-auto studio-scroll bg-[#111622] border-t border-white/10 px-2.5 sm:px-5 py-2 space-y-2 z-20">
-      {/* Top Row: Play Controls + Playhead Time + Tracks Toggle + Duration Slider */}
+    <footer className="shrink min-h-0 max-h-[34dvh] md:max-h-[38dvh] overflow-y-auto studio-scroll bg-[#111622] border-t border-white/10 px-2.5 sm:px-4 py-1.5 space-y-1.5 z-20">
+      {/* Top Row: Play Controls + Exact Playhead Time + Ruler Zoom + Tracks Toggle + Duration */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={onTogglePlayStory}
-            className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             {isPlaying ? (
               <>
@@ -310,17 +332,46 @@ export function TimelineBar({
             type="button"
             onClick={onStopPlayback}
             title="Stop and rewind to Scene 1"
-            className="h-8 w-8 rounded-lg bg-[#1A2130] hover:bg-[#232C3F] border border-white/10 text-slate-300 flex items-center justify-center cursor-pointer"
+            className="h-7 w-7 sm:h-8 sm:w-8 rounded-lg bg-[#1A2130] hover:bg-[#232C3F] border border-white/10 text-slate-300 flex items-center justify-center cursor-pointer"
           >
             <Square className="w-3.5 h-3.5 fill-current" />
           </button>
 
-          <span className="text-xs font-mono-tabular text-slate-300 pl-1 whitespace-nowrap">
-            {formatSec(storyElapsed)} / {formatSec(totalDuration)}
+          <span className="px-2 py-0.5 rounded bg-[#0B0F18] border border-white/8 text-[11px] font-mono-tabular text-rose-300 whitespace-nowrap">
+            {formatSec(storyElapsed)} <span className="text-slate-500">/</span>{' '}
+            <span className="text-slate-300">{formatSec(totalDuration)}</span>
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          {tracksExpanded && (
+            <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#0B0F18] border border-white/8">
+              <button
+                type="button"
+                onClick={() => setTimelineZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
+                disabled={timelineZoom <= 1}
+                title="Zoom Out Timeline"
+                aria-label="Zoom Out Timeline"
+                className="w-6 h-6 rounded hover:bg-white/10 disabled:opacity-30 text-slate-300 flex items-center justify-center cursor-pointer"
+              >
+                <ZoomOut className="w-3 h-3" />
+              </button>
+              <span className="text-[10px] font-mono-tabular text-slate-300 px-1 min-w-[28px] text-center">
+                {timelineZoom.toFixed(1).replace(/\.0$/, '')}x
+              </span>
+              <button
+                type="button"
+                onClick={() => setTimelineZoom((z) => Math.min(3, Number((z + 0.5).toFixed(1))))}
+                disabled={timelineZoom >= 3}
+                title="Zoom In Timeline"
+                aria-label="Zoom In Timeline"
+                className="w-6 h-6 rounded hover:bg-white/10 disabled:opacity-30 text-slate-300 flex items-center justify-center cursor-pointer"
+              >
+                <ZoomIn className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => setTracksExpanded((v) => !v)}
@@ -336,9 +387,9 @@ export function TimelineBar({
           </button>
 
           {activeScene && (
-            <div className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#171E2E] border border-white/8">
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#171E2E] border border-white/8">
               <span className="text-[11px] text-slate-400 whitespace-nowrap hidden sm:inline">
-                Scene Duration
+                Duration
               </span>
               <input
                 type="range"
@@ -349,9 +400,9 @@ export function TimelineBar({
                 onChange={(e) =>
                   onUpdateSceneDuration(activeScene.id, Number(e.target.value))
                 }
-                className="w-16 sm:w-24 studio-range"
+                className="w-14 sm:w-20 studio-range"
               />
-              <span className="text-[11px] font-mono-tabular text-amber-400 w-7 text-right">
+              <span className="text-[11px] font-mono-tabular text-amber-400 w-6 text-right">
                 {activeScene.duration}s
               </span>
             </div>
@@ -509,14 +560,38 @@ export function TimelineBar({
         </button>
       </div>
 
-      {/* Multi-Layer Timeline Tracks for Active Scene */}
+      {/* Multi-Layer Timeline Tracks for Active Scene (Zoomable Time Ruler + Sticky Labels) */}
       {tracksExpanded && activeScene && (
-        <div className="rounded-xl bg-[#0D121C] border border-white/10 max-h-[210px] overflow-y-auto studio-scroll">
-          {/* Ruler Header */}
-          <div className="sticky top-0 z-20 grid grid-cols-[118px_1fr] sm:grid-cols-[152px_1fr] border-b border-white/10 bg-[#0B0F18] text-[10px] text-slate-400">
-            <div className="px-2.5 py-1 font-medium text-slate-300 border-r border-white/10 truncate">
-              {activeScene.title} Layers
+        <div className="rounded-xl bg-[#0D121C] border border-white/10 max-h-[180px] overflow-auto studio-scroll flex">
+          {/* Sticky Left Track Names Column */}
+          <div className="sticky left-0 z-30 w-[108px] sm:w-[138px] shrink-0 bg-[#101624] border-r border-white/10 divide-y divide-white/8">
+            <div className="h-6 px-2.5 flex items-center text-[10px] font-medium text-slate-300 bg-[#0B0F18] truncate">
+              {activeScene.title}
             </div>
+            <div className="px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-medium text-sky-300 min-h-[28px]">
+              <Users className="w-3 h-3 shrink-0" />
+              <span className="truncate">Activities</span>
+            </div>
+            <div className="px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-medium text-amber-300 min-h-[28px]">
+              <Hand className="w-3 h-3 shrink-0" />
+              <span className="truncate">Hand Props</span>
+            </div>
+            <div className="px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-medium text-emerald-300 min-h-[28px]">
+              <Mic className="w-3 h-3 shrink-0" />
+              <span className="truncate">Voice / Lip</span>
+            </div>
+            <div className="px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-medium text-violet-300 min-h-[28px]">
+              <Camera className="w-3 h-3 shrink-0" />
+              <span className="truncate">Camera</span>
+            </div>
+          </div>
+
+          {/* Horizontally Zoomable Track Lanes */}
+          <div
+            className="flex-1 min-w-0 divide-y divide-white/8"
+            style={{ minWidth: `${Math.round(timelineZoom * 100)}%` }}
+          >
+            {/* Zoomable Ruler Header */}
             <div
               onPointerDown={(e) => {
                 onScrubStateChange?.(true);
@@ -532,175 +607,153 @@ export function TimelineBar({
               }}
               onPointerUp={() => onScrubStateChange?.(false)}
               onPointerCancel={() => onScrubStateChange?.(false)}
-              className="relative px-2 py-1 flex items-center justify-between font-mono-tabular cursor-pointer select-none touch-none"
+              className="sticky top-0 z-20 h-6 bg-[#0B0F18] relative flex items-center justify-between px-1.5 text-[10px] font-mono-tabular text-slate-400 cursor-pointer select-none touch-none"
             >
-              <span>0.0s</span>
-              <span>{(activeScene.duration * 0.5).toFixed(1)}s</span>
-              <span>{activeScene.duration.toFixed(1)}s</span>
+              {rulerTicks.map((t) => (
+                <span key={t} className="leading-none">
+                  {t}s
+                </span>
+              ))}
               <div
-                className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-rose-500"
+                className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.8)]"
+                style={{ left: `${scenePlayheadPct}%` }}
+              >
+                <div className="w-2.5 h-2.5 -ml-[4px] -mt-0.5 rounded-full bg-rose-500 border border-white" />
+              </div>
+            </div>
+
+            {/* Track (a): Characters & Activities */}
+            <div className="relative py-0.5 space-y-0.5 bg-[#0D121C] min-h-[28px]">
+              <div
+                className="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-500/70 z-10"
                 style={{ left: `${scenePlayheadPct}%` }}
               />
-            </div>
-          </div>
+              {activeScene.actors.map((actor) => {
+                const aStart = actor.startTime ?? 0;
+                const aEnd = actor.endTime ?? activeScene.duration;
+                const aSpan = Math.max(0.4, aEnd - aStart);
+                const trIn = actor.transitions?.entrance && actor.transitions.entrance !== 'none' ? actor.transitions.entrance : null;
+                const trOut = actor.transitions?.exit && actor.transitions.exit !== 'none' ? actor.transitions.exit : null;
+                const inPct = trIn ? ((actor.transitions?.entranceDuration ?? 0.8) / aSpan) * 100 : 0;
+                const outPct = trOut ? ((actor.transitions?.exitDuration ?? 0.8) / aSpan) * 100 : 0;
+                const barLabel = `${actor.name} · ${actor.animation}`;
 
-          <div className="divide-y divide-white/8">
-            {/* Track (a): Characters & Activities */}
-            <div className="grid grid-cols-[118px_1fr] sm:grid-cols-[152px_1fr]">
-              <div className="px-2.5 py-1.5 border-r border-white/10 flex items-center gap-1.5 text-[10px] font-medium text-sky-300 bg-[#101624]">
-                <Users className="w-3 h-3 shrink-0" />
-                <span className="truncate">Activities</span>
-              </div>
-              <div className="relative py-0.5 space-y-0.5 bg-[#0D121C]">
-                <div
-                  className="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-500/70 z-10"
-                  style={{ left: `${scenePlayheadPct}%` }}
-                />
-                {activeScene.actors.map((actor) => {
-                  const aStart = actor.startTime ?? 0;
-                  const aEnd = actor.endTime ?? activeScene.duration;
-                  const aSpan = Math.max(0.4, aEnd - aStart);
-                  const trIn = actor.transitions?.entrance && actor.transitions.entrance !== 'none' ? actor.transitions.entrance : null;
-                  const trOut = actor.transitions?.exit && actor.transitions.exit !== 'none' ? actor.transitions.exit : null;
-                  const hasPath = Boolean(actor.motionPath?.enabled || actor.walkPath?.enabled);
-                  const inPct = trIn ? ((actor.transitions?.entranceDuration ?? 0.8) / aSpan) * 100 : 0;
-                  const outPct = trOut ? ((actor.transitions?.exitDuration ?? 0.8) / aSpan) * 100 : 0;
-                  const extras = [
-                    hasPath ? 'Path' : null,
-                    trIn ? `In:${trIn}` : null,
-                    trOut ? `Out:${trOut}` : null,
-                  ].filter(Boolean);
-                  const barLabel = `${actor.name} · ${actor.animation}${extras.length ? ` · ${extras.join(' ')}` : ''}`;
-
-                  return (
-                    <div key={`act-${actor.id}`} className="flex items-center gap-1 h-6 w-full pr-1">
-                      <div className="relative h-6 flex-1 min-w-0">
-                        <DraggableTrackBar
-                          start={aStart}
-                          end={aEnd}
-                          duration={activeScene.duration}
-                          label={barLabel}
-                          barClass="bg-sky-500/20 border-sky-400/55 text-sky-100 hover:bg-sky-500/30"
-                          selected={actor.id === selectedActorId}
-                          entrancePct={inPct}
-                          exitPct={outPct}
-                          onClick={() => onSelectActor(actor.id)}
-                          onChangeRange={(ns, ne) =>
-                            onUpdateActorTiming(actor.id, 'activity', ns, ne)
-                          }
-                        />
-                      </div>
-                      {actor.id === selectedActorId && onDeleteActor && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteActor(actor.id);
-                          }}
-                          title={`Delete ${actor.name}`}
-                          aria-label={`Delete ${actor.name}`}
-                          className="h-5 px-1.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-semibold flex items-center gap-0.5 shrink-0 cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-                {activeScene.actors.length === 0 && (
-                  <div className="h-6 flex items-center px-2 text-[10px] text-slate-500">
-                    Add a character from 3D Library
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Track (b): Hand Props */}
-            <div className="grid grid-cols-[118px_1fr] sm:grid-cols-[152px_1fr]">
-              <div className="px-2.5 py-1.5 border-r border-white/10 flex items-center gap-1.5 text-[10px] font-medium text-amber-300 bg-[#101624]">
-                <Hand className="w-3 h-3 shrink-0" />
-                <span className="truncate">Hand Props</span>
-              </div>
-              <div className="relative py-0.5 space-y-0.5 bg-[#0D121C]">
-                <div
-                  className="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-500/70 z-10"
-                  style={{ left: `${scenePlayheadPct}%` }}
-                />
-                {propActors.length > 0 ? (
-                  propActors.map((actor) => (
-                    <div key={`prop-${actor.id}`} className="relative h-6 w-full">
+                return (
+                  <div key={`act-${actor.id}`} className="flex items-center gap-1 h-6 w-full pr-1">
+                    <div className="relative h-6 flex-1 min-w-0">
                       <DraggableTrackBar
-                        start={actor.propStartTime ?? 0}
-                        end={actor.propEndTime ?? activeScene.duration}
+                        start={aStart}
+                        end={aEnd}
                         duration={activeScene.duration}
-                        label={formatPropLabel(actor)}
-                        barClass="bg-amber-500/20 border-amber-400/60 text-amber-100 hover:bg-amber-500/30"
+                        label={barLabel}
+                        barClass="bg-sky-500/20 border-sky-400/55 text-sky-100 hover:bg-sky-500/30"
                         selected={actor.id === selectedActorId}
+                        entrancePct={inPct}
+                        exitPct={outPct}
                         onClick={() => onSelectActor(actor.id)}
                         onChangeRange={(ns, ne) =>
-                          onUpdateActorTiming(actor.id, 'prop', ns, ne)
+                          onUpdateActorTiming(actor.id, 'activity', ns, ne)
                         }
                       />
                     </div>
-                  ))
-                ) : (
-                  <div className="h-6 flex items-center px-2 text-[10px] text-slate-500">
-                    Select a character and equip a Hand Prop to time it here
+                    {onDeleteActor && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteActor(actor.id);
+                        }}
+                        title={`Delete ${actor.name}`}
+                        aria-label={`Delete ${actor.name}`}
+                        className={`w-5 h-5 rounded flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                          actor.id === selectedActorId
+                            ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                            : 'bg-white/5 hover:bg-rose-500/25 text-slate-400 hover:text-rose-200'
+                        }`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })}
+              {activeScene.actors.length === 0 && (
+                <div className="h-6 flex items-center px-2 text-[10px] text-slate-500">
+                  Add a model from Library
+                </div>
+              )}
             </div>
 
-            {/* Track (c): Voice & Dialogue Lip-Sync */}
-            <div className="grid grid-cols-[118px_1fr] sm:grid-cols-[152px_1fr]">
-              <div className="px-2.5 py-1.5 border-r border-white/10 flex items-center gap-1.5 text-[10px] font-medium text-emerald-300 bg-[#101624]">
-                <Mic className="w-3 h-3 shrink-0" />
-                <span className="truncate">Voice / Lip-Sync</span>
-              </div>
-              <div className="relative py-0.5 space-y-0.5 bg-[#0D121C]">
-                <div
-                  className="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-500/70 z-10"
-                  style={{ left: `${scenePlayheadPct}%` }}
-                />
-                {voiceActors.map((actor) => (
-                  <div key={`voice-${actor.id}`} className="relative h-6 w-full">
+            {/* Track (b): Hand Props */}
+            <div className="relative py-0.5 space-y-0.5 bg-[#0D121C] min-h-[28px]">
+              <div
+                className="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-500/70 z-10"
+                style={{ left: `${scenePlayheadPct}%` }}
+              />
+              {propActors.length > 0 ? (
+                propActors.map((actor) => (
+                  <div key={`prop-${actor.id}`} className="relative h-6 w-full">
                     <DraggableTrackBar
-                      start={actor.voiceStartTime ?? 0}
-                      end={actor.voiceEndTime ?? activeScene.duration}
+                      start={actor.propStartTime ?? 0}
+                      end={actor.propEndTime ?? activeScene.duration}
                       duration={activeScene.duration}
-                      label={`${actor.name}: ${
-                        actor.dialogue.trim() || actor.audio?.name || 'Voice'
-                      }`}
-                      barClass="bg-emerald-500/20 border-emerald-400/60 text-emerald-100 hover:bg-emerald-500/30"
+                      label={formatPropLabel(actor)}
+                      barClass="bg-amber-500/20 border-amber-400/60 text-amber-100 hover:bg-amber-500/30"
                       selected={actor.id === selectedActorId}
                       onClick={() => onSelectActor(actor.id)}
                       onChangeRange={(ns, ne) =>
-                        onUpdateActorTiming(actor.id, 'voice', ns, ne)
+                        onUpdateActorTiming(actor.id, 'prop', ns, ne)
                       }
                     />
                   </div>
-                ))}
-                {voiceActors.length === 0 && (
-                  <div className="h-6 flex items-center px-2 text-[10px] text-slate-500">
-                    {activeScene.audio
-                      ? `Scene Audio: ${activeScene.audio.name}`
-                      : 'Add dialogue or record voiceover in Voice & AI tab'}
-                  </div>
-                )}
-              </div>
+                ))
+              ) : (
+                <div className="h-6 flex items-center px-2 text-[10px] text-slate-500">
+                  Equip a Hand Prop to time it here
+                </div>
+              )}
+            </div>
+
+            {/* Track (c): Voice & Dialogue Lip-Sync */}
+            <div className="relative py-0.5 space-y-0.5 bg-[#0D121C] min-h-[28px]">
+              <div
+                className="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-500/70 z-10"
+                style={{ left: `${scenePlayheadPct}%` }}
+              />
+              {voiceActors.map((actor) => (
+                <div key={`voice-${actor.id}`} className="relative h-6 w-full">
+                  <DraggableTrackBar
+                    start={actor.voiceStartTime ?? 0}
+                    end={actor.voiceEndTime ?? activeScene.duration}
+                    duration={activeScene.duration}
+                    label={`${actor.name}: ${
+                      actor.dialogue.trim() || actor.audio?.name || 'Voice'
+                    }`}
+                    barClass="bg-emerald-500/20 border-emerald-400/60 text-emerald-100 hover:bg-emerald-500/30"
+                    selected={actor.id === selectedActorId}
+                    onClick={() => onSelectActor(actor.id)}
+                    onChangeRange={(ns, ne) =>
+                      onUpdateActorTiming(actor.id, 'voice', ns, ne)
+                    }
+                  />
+                </div>
+              ))}
+              {voiceActors.length === 0 && (
+                <div className="h-6 flex items-center px-2 text-[10px] text-slate-500">
+                  {activeScene.audio
+                    ? `Scene Audio: ${activeScene.audio.name}`
+                    : 'Add dialogue or audio in Voice/AI'}
+                </div>
+              )}
             </div>
 
             {/* Track (d): Camera & Zoom */}
-            <div className="grid grid-cols-[118px_1fr] sm:grid-cols-[152px_1fr]">
-              <div className="px-2.5 py-1.5 border-r border-white/10 flex items-center gap-1.5 text-[10px] font-medium text-violet-300 bg-[#101624]">
-                <Camera className="w-3 h-3 shrink-0" />
-                <span className="truncate">Camera & Zoom</span>
-              </div>
-              <div className="relative h-6 w-full bg-[#0D121C]">
-                <div
-                  className="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-500/70 z-10"
-                  style={{ left: `${scenePlayheadPct}%` }}
-                />
+            <div className="relative py-0.5 bg-[#0D121C] min-h-[28px]">
+              <div
+                className="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-500/70 z-10"
+                style={{ left: `${scenePlayheadPct}%` }}
+              />
+              <div className="relative h-6 w-full">
                 <DraggableTrackBar
                   start={activeScene.cameraStartTime ?? 0}
                   end={activeScene.cameraEndTime ?? activeScene.duration}

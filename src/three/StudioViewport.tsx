@@ -785,7 +785,7 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       const resizeObserver = new ResizeObserver(syncSize);
       resizeObserver.observe(frameEl);
 
-      // Raycasting: Select/Drag Actors, Drag Path Waypoints, Draw Freehand Path, or Add Multi-Point Turns
+      // Raycasting: Select/Drag Actors (1-finger), Pinch/Twist Scale & Rotate (2-finger), Motion Path Draw
       const raycaster = new THREE.Raycaster();
       let draggingId: string | null = null;
       let draggingBaseY = 0;
@@ -793,6 +793,17 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       let freehandDraft: Array<[number, number]> | null = null;
       let pointerDownPos = { x: 0, y: 0 };
       let hasMovedDuringPointer = false;
+
+      const activeTouchPointers = new Map<number, { x: number; y: number }>();
+      let pinchState: {
+        actorId: string;
+        startDist: number;
+        startAngle: number;
+        startScale: number;
+        startRotY: number;
+        lastScale: number;
+        lastRotY: number;
+      } | null = null;
 
       const updateNdc = (clientX: number, clientY: number) => {
         const rect = renderer.domElement.getBoundingClientRect();
@@ -817,6 +828,47 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       ];
 
       const onPointerDown = (ev: PointerEvent) => {
+        if (ev.pointerType === 'touch') {
+          activeTouchPointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+          if (
+            activeTouchPointers.size === 2 &&
+            !propsRef.current.isPlaying &&
+            propsRef.current.motionPathEditMode === 'idle' &&
+            propsRef.current.selectedActorId
+          ) {
+            const selId = propsRef.current.selectedActorId;
+            const entry = rigs.get(selId);
+            if (entry) {
+              const pts = Array.from(activeTouchPointers.values());
+              const hitNearModel = draggingId === selId || (() => {
+                for (const p of pts) {
+                  updateNdc(p.x, p.y);
+                  raycaster.setFromCamera(_pointerNdc, camera);
+                  if (raycaster.intersectObject(entry.rig.root, true).length > 0) return true;
+                }
+                return false;
+              })();
+              if (hitNearModel) {
+                ev.stopImmediatePropagation();
+                draggingId = null;
+                controls.enabled = false;
+                const dx = pts[1].x - pts[0].x;
+                const dy = pts[1].y - pts[0].y;
+                pinchState = {
+                  actorId: selId,
+                  startDist: Math.max(20, Math.hypot(dx, dy)),
+                  startAngle: Math.atan2(dy, dx),
+                  startScale: entry.rig.root.scale.x,
+                  startRotY: entry.rig.root.rotation.y,
+                  lastScale: entry.rig.root.scale.x,
+                  lastRotY: entry.rig.root.rotation.y,
+                };
+                return;
+              }
+            }
+          }
+        }
+
         if (ev.button !== 0 && ev.pointerType === 'mouse') return;
         if (gizmoDragging || transformControls.axis !== null) {
           return;
@@ -938,6 +990,39 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       };
 
       const onPointerMove = (ev: PointerEvent) => {
+        if (ev.pointerType === 'touch' && activeTouchPointers.has(ev.pointerId)) {
+          activeTouchPointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+          if (pinchState && activeTouchPointers.size >= 2) {
+            const pts = Array.from(activeTouchPointers.values());
+            const dx = pts[1].x - pts[0].x;
+            const dy = pts[1].y - pts[0].y;
+            const dist = Math.max(20, Math.hypot(dx, dy));
+            const angle = Math.atan2(dy, dx);
+            const nextScale = Number(
+              THREE.MathUtils.clamp(
+                pinchState.startScale * (dist / pinchState.startDist),
+                0.5,
+                2.5
+              ).toFixed(2)
+            );
+            const nextRotY = Number(
+              (pinchState.startRotY - (angle - pinchState.startAngle)).toFixed(3)
+            );
+            pinchState.lastScale = nextScale;
+            pinchState.lastRotY = nextRotY;
+            const entry = rigs.get(pinchState.actorId);
+            if (entry) {
+              entry.rig.root.scale.setScalar(nextScale);
+              entry.rig.root.rotation.y = nextRotY;
+            }
+            propsRef.current.onTransformActor?.(
+              pinchState.actorId,
+              { scale: nextScale, rotationY: nextRotY },
+              false
+            );
+            return;
+          }
+        }
         if (
           Math.abs(ev.clientX - pointerDownPos.x) > 4 ||
           Math.abs(ev.clientY - pointerDownPos.y) > 4
@@ -990,6 +1075,21 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       };
 
       const onPointerUp = (ev: PointerEvent) => {
+        if (ev.pointerType === 'touch') {
+          activeTouchPointers.delete(ev.pointerId);
+          if (pinchState && activeTouchPointers.size < 2) {
+            const done = pinchState;
+            pinchState = null;
+            controls.enabled = true;
+            propsRef.current.onTransformActor?.(
+              done.actorId,
+              { scale: done.lastScale, rotationY: done.lastRotY },
+              true
+            );
+            return;
+          }
+        }
+
         if (freehandDraft) {
           const raw = freehandDraft;
           freehandDraft = null;
