@@ -811,6 +811,70 @@ export function createCobbleTexture(maxAnisotropy = 4): THREE.CanvasTexture {
   return configureColorTexture(canvas, 4, 4, maxAnisotropy);
 }
 
+export function createCobblePBRMaps(maxAnisotropy = 4): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const map = createCobbleTexture(maxAnisotropy);
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = 512;
+  bumpCanvas.height = 512;
+  const bctx = bumpCanvas.getContext('2d')!;
+  bctx.fillStyle = '#222222';
+  bctx.fillRect(0, 0, 512, 512);
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = 512;
+  roughCanvas.height = 512;
+  const rctx = roughCanvas.getContext('2d')!;
+  rctx.fillStyle = '#eeeeee';
+  rctx.fillRect(0, 0, 512, 512);
+
+  const cols = 6;
+  const rows = 6;
+  const cellW = 512 / cols;
+  const cellH = 512 / rows;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const offsetX = r % 2 === 0 ? 0 : cellW * 0.45;
+      const x = (c * cellW + offsetX) % 512;
+      const y = r * cellH;
+      const heightShade = 195 + ((r * 17 + c * 31) % 45);
+      bctx.fillStyle = `rgb(${heightShade}, ${heightShade}, ${heightShade})`;
+      bctx.beginPath();
+      bctx.roundRect(x + 6, y + 6, cellW - 13, cellH - 13, 14);
+      bctx.fill();
+
+      const roughTone = 148 + ((r * 23 + c * 13) % 42);
+      rctx.fillStyle = `rgb(${roughTone}, ${roughTone}, ${roughTone})`;
+      rctx.beginPath();
+      rctx.roundRect(x + 6, y + 6, cellW - 13, cellH - 13, 14);
+      rctx.fill();
+    }
+  }
+
+  const configureDataTex = (canvas: HTMLCanvasElement) => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 4);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = maxAnisotropy;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  return {
+    map,
+    bumpMap: configureDataTex(bumpCanvas),
+    roughnessMap: configureDataTex(roughCanvas),
+  };
+}
+
 export function createRockTexture(maxAnisotropy = 4): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;

@@ -85,6 +85,47 @@ export function createBuiltinHandheldGroup(
       break;
     }
 
+    case 'walkingStick': {
+      const walnutMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.42, metalness: 0.06 });
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.22, metalness: 0.86 });
+      const tipMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+
+      const canePivot = new THREE.Group();
+      canePivot.rotation.x = -0.14;
+
+      const handleCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -0.04, 0),
+        new THREE.Vector3(0, 0.05, 0),
+        new THREE.Vector3(0, 0.085, -0.055),
+        new THREE.Vector3(0, 0.045, -0.1),
+      ]);
+      const handle = new THREE.Mesh(
+        new THREE.TubeGeometry(handleCurve, 18, 0.02, 12, false),
+        walnutMat
+      );
+      const collar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.023, 0.022, 0.045, 16),
+        brassMat
+      );
+      collar.position.set(0, -0.065, 0);
+
+      const shaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.02, 0.015, 0.68, 16),
+        walnutMat
+      );
+      shaft.position.set(0, -0.42, 0);
+
+      const ferrule = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.016, 0.02, 0.04, 14),
+        tipMat
+      );
+      ferrule.position.set(0, -0.77, 0);
+
+      canePivot.add(handle, collar, shaft, ferrule);
+      group.add(canePivot);
+      break;
+    }
+
     case 'gun': {
       const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35, metalness: 0.2 });
       const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.45 });

@@ -4,6 +4,7 @@ import {
   createBrickStoneTexture,
   createCartoonOutline,
   createChalkboardTexture,
+  createCobblePBRMaps,
   createCobbleTexture,
   createGrassTexture,
   createMarbleTexture,
@@ -154,12 +155,14 @@ function createPineTree(scale = 1): THREE.Group {
   const tree = new THREE.Group();
   const trunk = new THREE.Mesh(
     new THREE.CylinderGeometry(0.14 * scale, 0.24 * scale, 1.3 * scale, 20),
-    new THREE.MeshStandardMaterial({ color: 0x5c3621, roughness: 0.9 })
+    new THREE.MeshPhysicalMaterial({ color: 0x5c3621, roughness: 0.88, clearcoat: 0.05 })
   );
   trunk.position.y = 0.65 * scale;
+  trunk.castShadow = true;
+  trunk.receiveShadow = true;
   tree.add(trunk);
 
-  const pineMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 });
+  const pineMat = new THREE.MeshPhysicalMaterial({ color: 0x166534, roughness: 0.78, clearcoat: 0.1 });
   [0, 1, 2].forEach((tier) => {
     const cone = new THREE.Mesh(
       new THREE.ConeGeometry((1.05 - tier * 0.22) * scale, (1.15 - tier * 0.12) * scale, 24),
@@ -171,6 +174,61 @@ function createPineTree(scale = 1): THREE.Group {
     tree.add(cone);
   });
   return tree;
+}
+
+function createPicketFence(length = 3.2, colorHex = 0xf8fafc, postColorHex = 0xe2e8f0): THREE.Group {
+  const fence = new THREE.Group();
+  const picketMat = new THREE.MeshPhysicalMaterial({
+    color: colorHex,
+    roughness: 0.56,
+    clearcoat: 0.15,
+  });
+  const postMat = new THREE.MeshPhysicalMaterial({
+    color: postColorHex,
+    roughness: 0.52,
+    clearcoat: 0.18,
+  });
+
+  // Horizontal rails
+  [0.24, 0.56].forEach((ry) => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(length, 0.075, 0.055), postMat);
+    rail.position.y = ry;
+    rail.castShadow = true;
+    rail.receiveShadow = true;
+    fence.add(rail);
+  });
+
+  // Vertical fence posts at ends
+  [-length * 0.48, length * 0.48].forEach((px) => {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.86, 0.12), postMat);
+    post.position.set(px, 0.43, 0);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.1, 4), postMat);
+    cap.rotation.y = Math.PI / 4;
+    cap.position.set(px, 0.91, 0);
+    post.castShadow = true;
+    post.receiveShadow = true;
+    cap.castShadow = true;
+    fence.add(post, cap);
+  });
+
+  // Pickets
+  const picketCount = Math.max(4, Math.floor(length / 0.28));
+  const step = length / picketCount;
+  for (let i = 0; i < picketCount; i++) {
+    const x = -length * 0.5 + step * (i + 0.5);
+    const picket = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.68, 0.045), picketMat);
+    picket.position.set(x, 0.36, 0.028);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.11, 4), picketMat);
+    tip.rotation.y = Math.PI / 4;
+    tip.scale.set(1, 1, 0.5);
+    tip.position.set(x, 0.755, 0.028);
+    picket.castShadow = true;
+    picket.receiveShadow = true;
+    tip.castShadow = true;
+    fence.add(picket, tip);
+  }
+
+  return fence;
 }
 
 function createCottage(roofColor: number, wallColor: number, maxAnisotropy = 4): THREE.Group {
@@ -291,11 +349,14 @@ function buildVillage(maxAnisotropy: number): EnvironmentHandle {
   ground.receiveShadow = true;
   group.add(ground);
 
-  // Cobblestone plaza & road
-  const cobbleTex = createCobbleTexture(maxAnisotropy);
+  // Cobblestone plaza & road with PBR bump & roughness detail
+  const cobblePbr = createCobblePBRMaps(maxAnisotropy);
   const pathMat = new THREE.MeshStandardMaterial({
-    map: cobbleTex,
-    roughness: 0.82,
+    map: cobblePbr.map,
+    bumpMap: cobblePbr.bumpMap,
+    bumpScale: 0.045,
+    roughnessMap: cobblePbr.roughnessMap,
+    roughness: 0.86,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -425,7 +486,20 @@ function buildVillage(maxAnisotropy: number): EnvironmentHandle {
   c3.position.set(-1.4, 0, -8.8);
   group.add(c3);
 
-  // Trees
+  // Charming Picket Fences bordering cottage gardens
+  const fence1 = createPicketFence(3.0, 0xfef9c3, 0xe2e8f0);
+  fence1.position.set(-7.6, 0, -2.5);
+  fence1.rotation.y = 0.42;
+  const fence2 = createPicketFence(2.8, 0xf8fafc, 0xcbd5e1);
+  fence2.position.set(4.5, 0, -4.1);
+  fence2.rotation.y = -0.35;
+  const fence3 = createPicketFence(3.2, 0xfef3c7, 0xd97706);
+  fence3.position.set(-3.4, 0, -7.4);
+  fence3.rotation.y = 0.12;
+  group.add(fence1, fence2, fence3);
+
+  // Wind-swaying Trees
+  const villageTrees: THREE.Group[] = [];
   [
     [-8.5, -1.5, 1.15, 0.02],
     [-7.8, 3.8, 0.95, -0.03],
@@ -440,6 +514,7 @@ function buildVillage(maxAnisotropy: number): EnvironmentHandle {
     const t = createCartoonTree(s, h);
     t.position.set(x, 0, z);
     group.add(t);
+    villageTrees.push(t);
   });
 
   // Instanced wildflowers
@@ -501,6 +576,10 @@ function buildVillage(maxAnisotropy: number): EnvironmentHandle {
       waterfallTex.offset.y = (elapsed * 0.85) % 1;
       splashPool.children.forEach((puff, idx) => {
         puff.scale.setScalar(0.92 + Math.sin(elapsed * 4.5 + idx) * 0.14);
+      });
+      villageTrees.forEach((tree, idx) => {
+        tree.rotation.z = Math.sin(elapsed * 1.1 + idx * 1.35) * 0.024;
+        tree.rotation.x = Math.cos(elapsed * 0.85 + idx * 0.9) * 0.014;
       });
       cloudsGroup.children.forEach((cl, idx) => {
         cl.position.y += Math.sin(elapsed * 0.8 + idx) * 0.002;
@@ -668,11 +747,14 @@ function buildCityPark(maxAnisotropy: number): EnvironmentHandle {
   ground.receiveShadow = true;
   group.add(ground);
 
-  const cobbleTex = createCobbleTexture(maxAnisotropy);
+  const cobblePbr = createCobblePBRMaps(maxAnisotropy);
   const paveMat = new THREE.MeshStandardMaterial({
-    map: cobbleTex,
+    map: cobblePbr.map,
+    bumpMap: cobblePbr.bumpMap,
+    bumpScale: 0.04,
+    roughnessMap: cobblePbr.roughnessMap,
     color: 0xe2e8f0,
-    roughness: 0.8,
+    roughness: 0.82,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -771,6 +853,15 @@ function buildCityPark(maxAnisotropy: number): EnvironmentHandle {
     group.add(lamp);
   });
 
+  const parkFenceL = createPicketFence(3.4, 0xf8fafc, 0x94a3b8);
+  parkFenceL.position.set(-5.8, 0, -6.4);
+  parkFenceL.rotation.y = 0.28;
+  const parkFenceR = createPicketFence(3.4, 0xf8fafc, 0x94a3b8);
+  parkFenceR.position.set(5.8, 0, -6.4);
+  parkFenceR.rotation.y = -0.28;
+  group.add(parkFenceL, parkFenceR);
+
+  const parkTrees: THREE.Group[] = [];
   [
     [-6.8, -4.5, 1.2, 0.02],
     [6.8, -4.2, 1.15, -0.02],
@@ -781,6 +872,7 @@ function buildCityPark(maxAnisotropy: number): EnvironmentHandle {
     const tree = createCartoonTree(s, h);
     tree.position.set(x, 0, z);
     group.add(tree);
+    parkTrees.push(tree);
   });
 
   // Sports Ground Pitch & Goalposts on right side of City Park
@@ -865,6 +957,10 @@ function buildCityPark(maxAnisotropy: number): EnvironmentHandle {
       spout.scale.setScalar(0.9 + Math.sin(elapsed * 6) * 0.12);
       parkWaterTex.offset.x = (elapsed * 0.18) % 1;
       parkWaterTex.offset.y = (elapsed * 0.12) % 1;
+      parkTrees.forEach((tree, idx) => {
+        tree.rotation.z = Math.sin(elapsed * 1.05 + idx * 1.4) * 0.022;
+        tree.rotation.x = Math.cos(elapsed * 0.8 + idx) * 0.012;
+      });
       parkClouds.children.forEach((cl) => {
         cl.position.x += 0.004;
         if (cl.position.x > 26) cl.position.x = -26;
@@ -924,7 +1020,8 @@ function buildNightForest(): EnvironmentHandle {
   campfireGroup.position.set(0, 0, -2.8);
   group.add(campfireGroup);
 
-  // Pine trees around perimeter
+  // Pine trees around perimeter (swaying gently in the night breeze)
+  const pineTrees: THREE.Group[] = [];
   [
     [-5.8, -3.5, 1.25],
     [-7.5, 1.2, 1.4],
@@ -941,6 +1038,7 @@ function buildNightForest(): EnvironmentHandle {
     const p = createPineTree(s);
     p.position.set(x, 0, z);
     group.add(p);
+    pineTrees.push(p);
   });
 
   // Glowing mushrooms
@@ -961,11 +1059,13 @@ function buildNightForest(): EnvironmentHandle {
       new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 })
     );
     stem.position.set(mx, 0.11, mz);
+    stem.castShadow = true;
     const cap = new THREE.Mesh(
       new THREE.SphereGeometry(0.18, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
       mushCapMat
     );
     cap.position.set(mx, 0.2, mz);
+    cap.castShadow = true;
     group.add(stem, cap);
   });
 
@@ -996,6 +1096,9 @@ function buildNightForest(): EnvironmentHandle {
       flame.scale.x = 0.95 + Math.cos(elapsed * 9) * 0.1;
       fireLight.intensity = 2.8 + Math.sin(elapsed * 12) * 0.5;
       fireflies.rotation.y = elapsed * 0.06;
+      pineTrees.forEach((p, idx) => {
+        p.rotation.z = Math.sin(elapsed * 0.95 + idx * 1.2) * 0.018;
+      });
     },
   };
 }
@@ -1243,43 +1346,55 @@ export function applyLightingMode(
   mode: LightingMode,
   preserveBackground = false
 ): void {
-  // Completely eliminate pale/white distance fog so colors remain vibrant and studio-crisp
-  scene.fog = null;
-
   if (mode === 'day') {
-    hemiLight.color.setHex(0x38bdf8);
-    hemiLight.groundColor.setHex(0x166534);
-    hemiLight.intensity = 0.75;
-    keyLight.color.setHex(0xfff4d6);
-    keyLight.intensity = 2.3;
-    keyLight.position.set(8, 14, 10);
+    hemiLight.color.setHex(0x7dd3fc);
+    hemiLight.groundColor.setHex(0x365314);
+    hemiLight.intensity = 0.85;
+    keyLight.color.setHex(0xffe9c4);
+    keyLight.intensity = 2.45;
+    keyLight.position.set(9, 13.5, 9.5);
     rimLight.color.setHex(0x93c5fd);
-    rimLight.intensity = 1.0;
+    rimLight.intensity = 1.05;
     rimLight.position.set(-7, 8, -10);
-    if (!preserveBackground) scene.background = new THREE.Color(envHandle.bgColor);
+    if (!preserveBackground) {
+      scene.background = new THREE.Color(envHandle.bgColor);
+      scene.fog = new THREE.FogExp2(envHandle.fogColor, envHandle.bgColor === 0x0b1324 ? 0.013 : 0.0085);
+    } else {
+      scene.fog = null;
+    }
   } else if (mode === 'sunset') {
     hemiLight.color.setHex(0xfdba74);
     hemiLight.groundColor.setHex(0x4c1d95);
-    hemiLight.intensity = 0.85;
-    keyLight.color.setHex(0xf97316);
-    keyLight.intensity = 2.2;
+    hemiLight.intensity = 0.9;
+    keyLight.color.setHex(0xff9f50);
+    keyLight.intensity = 2.35;
     keyLight.position.set(-11, 6.5, 8);
     rimLight.color.setHex(0xf472b6);
-    rimLight.intensity = 1.0;
+    rimLight.intensity = 1.05;
     rimLight.position.set(8, 7, -10);
-    if (!preserveBackground) scene.background = new THREE.Color(0x431407);
+    if (!preserveBackground) {
+      scene.background = new THREE.Color(0x431407);
+      scene.fog = new THREE.FogExp2(0x7c2d12, 0.0105);
+    } else {
+      scene.fog = null;
+    }
   } else {
     // night
     hemiLight.color.setHex(0x38bdf8);
     hemiLight.groundColor.setHex(0x090d16);
-    hemiLight.intensity = 0.55;
+    hemiLight.intensity = 0.6;
     keyLight.color.setHex(0x93c5fd);
-    keyLight.intensity = 1.15;
+    keyLight.intensity = 1.25;
     keyLight.position.set(-7, 13, 6);
     rimLight.color.setHex(0x6366f1);
-    rimLight.intensity = 0.95;
+    rimLight.intensity = 0.98;
     rimLight.position.set(7, 7, -10);
-    if (!preserveBackground) scene.background = new THREE.Color(0x060913);
+    if (!preserveBackground) {
+      scene.background = new THREE.Color(0x060913);
+      scene.fog = new THREE.FogExp2(0x090f20, 0.013);
+    } else {
+      scene.fog = null;
+    }
   }
 }
 
@@ -1294,6 +1409,8 @@ export function disposeEnvironment(env: EnvironmentHandle): void {
         if (!mt || mt.userData?.sharedResource) return;
         const std = mt as THREE.MeshStandardMaterial;
         if (std.map && !std.map.userData?.sharedResource) std.map.dispose();
+        if (std.bumpMap && !std.bumpMap.userData?.sharedResource) std.bumpMap.dispose();
+        if (std.roughnessMap && !std.roughnessMap.userData?.sharedResource) std.roughnessMap.dispose();
         mt.dispose();
       });
     }

@@ -1202,7 +1202,9 @@ export default function App() {
                   ? { itemKind: 'cricketBat' as HandheldItemKind, label: 'Cricket Bat', scale: 1, rotationDeg: 0, offsetY: 0, offsetZ: 0 }
                   : activity === 'Magic Spell Cast'
                     ? { itemKind: 'magicWand' as HandheldItemKind, label: 'Magic Wand', scale: 1, rotationDeg: 0, offsetY: 0, offsetZ: 0 }
-                    : null
+                    : target.kind === 'grandpa' || target.kind === 'grandma'
+                      ? { itemKind: 'walkingStick' as HandheldItemKind, label: 'Walking Stick', scale: 1, rotationDeg: 0, offsetY: 0, offsetZ: 0 }
+                      : null
             : null;
       const autoLeftHand = heldSelection?.left ?? null;
 
@@ -1384,6 +1386,84 @@ export default function App() {
       );
     },
     [activeSceneId]
+  );
+
+  const handleTransformActor = useCallback(
+    (
+      actorId: string,
+      patch: { position?: [number, number]; rotationY?: number; scale?: number },
+      commit = false
+    ) => {
+      const clampX = (v: number) => Number(Math.max(-7.8, Math.min(7.8, v)).toFixed(2));
+      const clampZ = (v: number) => Number(Math.max(-6.5, Math.min(6.5, v)).toFixed(2));
+      const updater = (prev: SceneData[]): SceneData[] =>
+        prev.map((s) =>
+          s.id === activeSceneId
+            ? {
+                ...s,
+                actors: s.actors.map((a) => {
+                  if (a.id !== actorId) return a;
+                  const nextPos: [number, number] = patch.position
+                    ? [clampX(patch.position[0]), clampZ(patch.position[1])]
+                    : a.position;
+                  const dx = nextPos[0] - a.position[0];
+                  const dz = nextPos[1] - a.position[1];
+                  return {
+                    ...a,
+                    position: nextPos,
+                    rotationY:
+                      typeof patch.rotationY === 'number'
+                        ? Number(patch.rotationY.toFixed(3))
+                        : a.rotationY,
+                    scale:
+                      typeof patch.scale === 'number'
+                        ? Number(Math.max(0.4, Math.min(2.5, patch.scale)).toFixed(2))
+                        : a.scale,
+                    motionPath:
+                      patch.position && a.motionPath
+                        ? {
+                            ...a.motionPath,
+                            points: a.motionPath.points.map(([px, pz]) => [
+                              clampX(px + dx),
+                              clampZ(pz + dz),
+                            ]),
+                          }
+                        : a.motionPath,
+                    walkPath:
+                      patch.position && a.walkPath
+                        ? {
+                            ...a.walkPath,
+                            start: nextPos,
+                            end: [
+                              clampX(a.walkPath.end[0] + dx),
+                              clampZ(a.walkPath.end[1] + dz),
+                            ],
+                          }
+                        : a.walkPath,
+                  };
+                }),
+              }
+            : s
+        );
+
+      if (commit) {
+        commitScenes(updater);
+      } else {
+        setScenesRaw(updater);
+      }
+    },
+    [activeSceneId, commitScenes]
+  );
+
+  const handleViewportCameraPose = useCallback(
+    (pose: CameraPose) => {
+      commitScenes((prev) =>
+        prev.map((s) =>
+          s.id === activeSceneId ? { ...s, cameraPose: { ...pose } } : s
+        )
+      );
+    },
+    [activeSceneId, commitScenes]
   );
 
   const handleUpdateMotionPathPoints = useCallback(
@@ -2425,6 +2505,9 @@ export default function App() {
             audioManager={audioManagerRef.current}
             onSelectActor={handleSelectActor}
             onMoveActor={handleMoveActor}
+            onTransformActor={handleTransformActor}
+            onViewportCameraPose={handleViewportCameraPose}
+            onResetViewportCamera={handleResetCameraPose}
             onUpdateMotionPathPoints={handleUpdateMotionPathPoints}
             onAppendMotionWaypoint={handleAppendMotionWaypoint}
           />

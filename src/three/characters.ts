@@ -4,6 +4,7 @@ import {
   CharacterKind,
   FacialExpression,
   HeldItemAttachment,
+  SceneActor,
 } from '../types/studio';
 import {
   applyHandheldTransform,
@@ -185,11 +186,20 @@ export function syncCharacterHeldItems(
   }
 }
 
-export function createCharacterRig(kind: CharacterKind, accentColor: string): CharacterRig {
+export function createCharacterRig(
+  kind: CharacterKind,
+  accentColor: string,
+  appearance?: {
+    facialHairOverride?: SceneActor['facialHairOverride'];
+    eyewearOverride?: SceneActor['eyewearOverride'];
+  }
+): CharacterRig {
   const built = buildHighDetail3DModel({
     mode: 'character',
     characterKind: kind,
     accentColor,
+    facialHairOverride: appearance?.facialHairOverride,
+    eyewearOverride: appearance?.eyewearOverride,
   });
 
   if (built.mode !== 'character') {
@@ -200,12 +210,13 @@ export function createCharacterRig(kind: CharacterKind, accentColor: string): Ch
   const root = new THREE.Group();
   root.add(parts.bodyPivot);
 
-  // Invisible raycast proxy cylinder for reliable stage clicking & dragging
+  // Invisible raycast proxy cylinder sized to character height for reliable stage clicking & dragging
+  const hitH = Math.max(1.65, parts.headHeight);
   const hitProxy = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.36, 0.36, 1.65, 8),
+    new THREE.CylinderGeometry(0.38, 0.38, hitH, 8),
     new THREE.MeshBasicMaterial({ visible: false })
   );
-  hitProxy.position.y = 0.85;
+  hitProxy.position.y = hitH * 0.5;
   hitProxy.userData.isHitProxy = true;
   root.add(hitProxy);
 
@@ -277,8 +288,11 @@ export function updateCharacterAnimation(
   switch (animation) {
     case 'Idle':
     case 'Talk (Lip-Sync)': {
-      bodyY = p.baseBodyY + Math.sin(t * 2.1) * 0.015;
-      headRotX = Math.sin(t * 1.4) * 0.03;
+      const breath = Math.sin(t * 2.1);
+      bodyY = p.baseBodyY + breath * 0.015;
+      headRotX = Math.sin(t * 1.4) * 0.032;
+      lArmZ = -0.18 - breath * 0.018;
+      rArmZ = 0.18 + breath * 0.018;
       if (animation === 'Talk (Lip-Sync)') {
         const g = Math.sin(t * 3.4);
         rArmX = -0.35 + g * 0.16;
@@ -571,6 +585,17 @@ export function updateCharacterAnimation(
     }
   }
 
+  // Gentle elder posture stoop (Grandpa / Grandma) while keeping gaze level
+  const baseStoop = p.elderStoop || 0;
+  if (
+    baseStoop > 0 &&
+    animation !== 'Swimming' &&
+    animation !== 'Sleeping & Waking Up'
+  ) {
+    bodyRotX += baseStoop;
+    headRotX -= baseStoop * 0.65;
+  }
+
   // Apply body & limb pose smoothly
   p.bodyPivot.position.y = THREE.MathUtils.lerp(p.bodyPivot.position.y, bodyY, k);
   p.bodyPivot.rotation.x = THREE.MathUtils.lerp(p.bodyPivot.rotation.x, bodyRotX, k);
@@ -608,12 +633,49 @@ export function updateCharacterAnimation(
     p.tailPivot.rotation.y = Math.sin(t * 5) * 0.25;
   }
 
-  // Facial Expressions (Brows, Eye Blink, Mouth + Lip-Sync)
-  const blinkCycle = (t * 0.7) % 4.0;
-  const eyeScaleY = blinkCycle > 3.86 ? 0.14 : 1.0;
-  const baseEyeScaleY = expression === 'Surprised' ? 1.18 : 1.0;
-  p.leftEye.scale.y = baseEyeScaleY * eyeScaleY * 1.08;
-  p.rightEye.scale.y = baseEyeScaleY * eyeScaleY * 1.08;
+  if (p.torsoMesh) {
+    const chestBreath = Math.sin(t * 2.1) * 0.016;
+    p.torsoMesh.scale.set(1 + chestBreath * 0.6, 1, 1 + chestBreath);
+  }
+
+  // Facial Expressions (Brows, True 3D Blinking Eyelids, Mouth + Lip-Sync)
+  const blinkCycle = (t * 0.62) % 3.6;
+  const blinkAmt =
+    blinkCycle > 3.42
+      ? Math.sin(((blinkCycle - 3.42) / 0.18) * Math.PI)
+      : 0;
+  const isAsleep =
+    animation === 'Sleeping & Waking Up' && (Math.sin(t * 1.1) + 1) * 0.5 < 0.6;
+
+  if (p.leftLidPivot && p.rightLidPivot) {
+    const openLidAngle =
+      expression === 'Surprised'
+        ? -1.04
+        : expression === 'Angry'
+          ? -0.62
+          : expression === 'Sad'
+            ? -0.66
+            : -0.84;
+    const closedLidAngle = 0.12;
+    const targetLidAngle = isAsleep
+      ? closedLidAngle
+      : THREE.MathUtils.lerp(openLidAngle, closedLidAngle, blinkAmt);
+    p.leftLidPivot.rotation.x = THREE.MathUtils.lerp(
+      p.leftLidPivot.rotation.x,
+      targetLidAngle,
+      Math.min(1, k * 2.2)
+    );
+    p.rightLidPivot.rotation.x = p.leftLidPivot.rotation.x;
+
+    const baseEyeScaleY = expression === 'Surprised' ? 1.14 : 1.08;
+    p.leftEye.scale.y = baseEyeScaleY;
+    p.rightEye.scale.y = baseEyeScaleY;
+  } else {
+    const eyeScaleY = blinkAmt > 0.35 || isAsleep ? 0.16 : 1.0;
+    const baseEyeScaleY = expression === 'Surprised' ? 1.18 : 1.0;
+    p.leftEye.scale.y = baseEyeScaleY * eyeScaleY * 1.08;
+    p.rightEye.scale.y = baseEyeScaleY * eyeScaleY * 1.08;
+  }
 
   let browZ = 0;
   let browYOff = 0;
@@ -688,6 +750,8 @@ export function disposeCharacterRig(rig: CharacterRig): void {
       if (!mt || mt.userData?.sharedResource) return;
       const std = mt as THREE.MeshStandardMaterial;
       if (std.map && !std.map.userData?.sharedResource) std.map.dispose();
+      if (std.normalMap && !std.normalMap.userData?.sharedResource) std.normalMap.dispose();
+      if (std.roughnessMap && !std.roughnessMap.userData?.sharedResource) std.roughnessMap.dispose();
       mt.dispose();
     });
   });

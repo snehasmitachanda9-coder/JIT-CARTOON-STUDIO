@@ -176,6 +176,7 @@ const HUMAN_CHAR_KINDS: CharacterKind[] = [
   'boy',
   'girl',
   'teenager',
+  'man',
   'woman',
   'twins',
   'father',
@@ -186,6 +187,7 @@ const HUMAN_CHAR_KINDS: CharacterKind[] = [
   'teacher',
   'farmer',
   'doctor',
+  'nurse',
   'police',
   'chef',
   'grandpa',
@@ -788,6 +790,84 @@ export function InspectorPanel({
                   })}
                 </div>
               )}
+
+              {selectedActor.actorType === 'character' &&
+                selectedActor.kind !== 'robot' && (
+                  <div className="p-2 rounded-lg bg-[#0E131F] border border-white/10 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold text-slate-300">
+                        Facial Hair
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {(
+                          [
+                            ['auto', 'Auto'],
+                            ['none', 'Clean'],
+                            ['mustache', 'Mustache'],
+                            ['stubble', 'Stubble'],
+                            ['beard', 'Beard'],
+                          ] as const
+                        ).map(([val, label]) => {
+                          const active = (selectedActor.facialHairOverride ?? 'auto') === val;
+                          return (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() =>
+                                onUpdateActor(selectedActor.id, {
+                                  facialHairOverride: val,
+                                })
+                              }
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-medium border cursor-pointer ${
+                                active
+                                  ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                                  : 'bg-[#171E2E] border-white/10 text-slate-300 hover:bg-[#222B40]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold text-slate-300">
+                        Glasses
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {(
+                          [
+                            ['auto', 'Auto'],
+                            ['none', 'None'],
+                            ['rect', 'Rect'],
+                            ['round', 'Round'],
+                          ] as const
+                        ).map(([val, label]) => {
+                          const active = (selectedActor.eyewearOverride ?? 'auto') === val;
+                          return (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() =>
+                                onUpdateActor(selectedActor.id, {
+                                  eyewearOverride: val,
+                                })
+                              }
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-medium border cursor-pointer ${
+                                active
+                                  ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                                  : 'bg-[#171E2E] border-white/10 text-slate-300 hover:bg-[#222B40]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
             </div>
 
             {/* Prominent Motion Path Card (Move Character from Point A to B) */}

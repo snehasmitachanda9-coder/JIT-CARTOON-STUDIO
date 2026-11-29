@@ -616,7 +616,7 @@ export function generateOfflineProceduralModel(prompt: string): CustomModelBluep
     };
   }
 
-  // 4. Default High-Detail Humanoid Character (King / Queen / Princess / Soldier / Police / Wizard / Superhero / Girl / Boy / Robot)
+  // 4. Default High-Detail Humanoid Character (King / Queen / Princess / Father / Mother / Grandpa / Grandma / Teacher / Nurse / Boy / Girl / Robot)
   const isRobot = /\b(robot|bot|mech|cyborg|android)\b/.test(lower);
   const isKing = /\bking\b/.test(lower) && !/\bqueen\b/.test(lower);
   const isQueen = /\bqueen\b/.test(lower);
@@ -625,7 +625,13 @@ export function generateOfflineProceduralModel(prompt: string): CustomModelBluep
   const isSoldier = /\b(soldier|knight|warrior|guard)\b/.test(lower);
   const isPolice = /\b(police|policeman|policewoman|cop)\b/.test(lower);
   const isFirefighter = /\b(firefighter|fireman)\b/.test(lower);
-  const isFem = /\b(girl|woman|queen|princess|fairy|witch|lady|she|daughter|mother|nurse)\b/.test(lower);
+  const isGrandpa = /\b(grandpa|grandfather)\b/.test(lower);
+  const isGrandma = /\b(grandma|grandmother)\b/.test(lower);
+  const isFatherOrMan = /\b(father|dad|man|gentleman)\b/.test(lower);
+  const isMotherOrWoman = /\b(mother|mom|woman|lady)\b/.test(lower);
+  const isTeacher = /\bteacher\b/.test(lower);
+  const isNurse = /\bnurse\b/.test(lower);
+  const isFem = /\b(girl|woman|queen|princess|fairy|witch|lady|she|daughter|mother|mom|grandma|grandmother|nurse)\b/.test(lower);
 
   const hasCape =
     lower.includes('cape') ||
@@ -662,7 +668,11 @@ export function generateOfflineProceduralModel(prompt: string): CustomModelBluep
                       ? '#4F46E5'
                       : lower.includes('witch')
                         ? '#7C3AED'
-                        : '#3B82F6';
+                        : isNurse
+                          ? '#F472B6'
+                          : isGrandma || isMotherOrWoman
+                            ? '#D97706'
+                            : '#3B82F6';
 
   const capeColor = lower.includes('red')
     ? '#EF4444'
@@ -673,7 +683,9 @@ export function generateOfflineProceduralModel(prompt: string): CustomModelBluep
   let hairStyle: HairStyleKind = isFem ? 'ponytail' : 'short';
   if (lower.includes('spiky') || lower.includes('hero') || lower.includes('ninja')) hairStyle = 'spiky';
   else if (lower.includes('curly')) hairStyle = 'curly';
-  else if (lower.includes('bun')) hairStyle = 'bun';
+  else if (lower.includes('bun') || isMotherOrWoman || isGrandma || isNurse) hairStyle = 'bun';
+  else if (isGrandpa || lower.includes('wizard')) hairStyle = 'sweptBack';
+  else if (isFatherOrMan || isTeacher || lower.includes('doctor')) hairStyle = 'sidePart';
   else if (lower.includes('long') || isPrincess || isQueen || lower.includes('fairy') || lower.includes('witch')) {
     hairStyle = 'long';
   }
@@ -697,10 +709,11 @@ export function generateOfflineProceduralModel(prompt: string): CustomModelBluep
     outfitStyle = 'robe';
   } else if (lower.includes('astronaut') || isSoldier) outfitStyle = 'armor';
   else if (isPolice || isFirefighter || lower.includes('chef')) outfitStyle = 'uniform';
-  else if (lower.includes('doctor') || lower.includes('nurse')) outfitStyle = 'labcoat';
+  else if (lower.includes('doctor') || isNurse) outfitStyle = 'labcoat';
   else if (lower.includes('farmer')) outfitStyle = 'overalls';
+  else if (isGrandma || isMotherOrWoman || lower.includes('saree')) outfitStyle = 'saree';
   else if (lower.includes('hoodie')) outfitStyle = 'hoodie';
-  else if (lower.includes('jacket')) outfitStyle = 'jacket';
+  else if (lower.includes('jacket') || isFatherOrMan || isGrandpa || isTeacher) outfitStyle = 'jacket';
 
   const accessories: string[] = [];
   if (hasCape) accessories.push('cape');
@@ -709,7 +722,13 @@ export function generateOfflineProceduralModel(prompt: string): CustomModelBluep
   }
   if (lower.includes('fairy')) accessories.push('fairyWings');
   else if (lower.includes('angel') || lower.includes('wing')) accessories.push('angelWings');
-  if (lower.includes('glass')) accessories.push('glasses');
+  if (lower.includes('glass') || isTeacher || isGrandpa || isGrandma) {
+    accessories.push(isFem ? 'glasses' : 'rectGlasses');
+  }
+  if (lower.includes('mustache') || lower.includes('moustache') || isFatherOrMan || isGrandpa) {
+    if (!/\b(clean|shaved)\b/.test(lower)) accessories.push('moustache');
+  }
+  if (lower.includes('stubble')) accessories.push('stubble');
   if (lower.includes('mask') || lower.includes('hero') || lower.includes('ninja')) accessories.push('mask');
   if (lower.includes('beard') || lower.includes('wizard') || (isKing && !lower.includes('young'))) {
     accessories.push('beard');
@@ -717,8 +736,11 @@ export function generateOfflineProceduralModel(prompt: string): CustomModelBluep
   if (lower.includes('glove') || lower.includes('hero') || isSoldier || isPolice || isFirefighter || /\bboy\b/.test(lower) || lower.includes('astronaut')) {
     accessories.push('gloves');
   }
-  if (lower.includes('doctor') || lower.includes('nurse')) {
+  if (lower.includes('doctor') || isNurse) {
     accessories.push('stethoscope');
+  }
+  if (isFatherOrMan) {
+    accessories.push('watch');
   }
 
   const archetype = isRobot
@@ -737,15 +759,27 @@ export function generateOfflineProceduralModel(prompt: string): CustomModelBluep
                 ? 'soldier'
                 : isFirefighter
                   ? 'firefighter'
-                  : lower.includes('wizard')
-                    ? 'wizard'
-                    : lower.includes('witch')
-                      ? 'witch'
-                      : lower.includes('hero')
-                        ? 'superhero'
-                        : isFem
-                          ? 'girl'
-                          : 'boy';
+                  : isGrandpa
+                    ? 'grandpa'
+                    : isGrandma
+                      ? 'grandma'
+                      : isFatherOrMan
+                        ? 'father'
+                        : isMotherOrWoman
+                          ? 'mother'
+                          : isTeacher
+                            ? 'teacher'
+                            : isNurse
+                              ? 'nurse'
+                              : lower.includes('wizard')
+                                ? 'wizard'
+                                : lower.includes('witch')
+                                  ? 'witch'
+                                  : lower.includes('hero')
+                                    ? 'superhero'
+                                    : isFem
+                                      ? 'girl'
+                                      : 'boy';
 
   const style: CustomModelStyleSpec = {
     entityType: 'humanoid',
@@ -758,7 +792,12 @@ export function generateOfflineProceduralModel(prompt: string): CustomModelBluep
     accentColor: hasCape ? capeColor : '#FACC15',
     skinColor: isFem ? '#FAD2B8' : '#F4C2A1',
     eyeColor: isFem ? '#16A34A' : '#0284C7',
-    hairColor: lower.includes('wizard') ? '#E2E8F0' : isFem ? '#5A2D18' : '#3B2314',
+    hairColor:
+      isGrandpa || isGrandma || lower.includes('wizard')
+        ? '#E2E8F0'
+        : isFem
+          ? '#5A2D18'
+          : '#3B2314',
     accessories,
   };
 

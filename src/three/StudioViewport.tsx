@@ -5,9 +5,14 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { Maximize2, Move, RotateCcw, RotateCw, Video } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import {
+  TransformControls,
+  TransformControlsMode,
+} from 'three/addons/controls/TransformControls.js';
 import {
   AnimalKind,
   AnimationState,
@@ -172,6 +177,13 @@ type UnifiedRigEntry = (
   gaitClock: number;
 };
 
+const VIEWPORT_CAMERA_PRESETS: Array<{ id: string; label: string; pose: CameraPose }> = [
+  { id: 'front', label: 'Front', pose: { position: [0, 1.75, 5.4], target: [0, 1.15, 0] } },
+  { id: 'cinema', label: '3/4 Cinema', pose: { position: [4.2, 2.55, 5.1], target: [0, 1.15, -0.2] } },
+  { id: 'closeup', label: 'Close-Up', pose: { position: [0.25, 1.65, 2.95], target: [0, 1.3, 0] } },
+  { id: 'wide', label: 'Wide', pose: { position: [0, 2.6, 8.2], target: [0, 1.15, -0.5] } },
+];
+
 interface StudioViewportProps {
   environment: EnvironmentId;
   lighting: LightingMode;
@@ -194,6 +206,13 @@ interface StudioViewportProps {
   audioManager: StudioAudioManager;
   onSelectActor: (id: string | null) => void;
   onMoveActor: (id: string, x: number, z: number) => void;
+  onTransformActor?: (
+    id: string,
+    patch: { position?: [number, number]; rotationY?: number; scale?: number },
+    commit?: boolean
+  ) => void;
+  onViewportCameraPose?: (pose: CameraPose) => void;
+  onResetViewportCamera?: () => void;
   onUpdateMotionPathPoints: (
     actorId: string,
     points: Array<[number, number]>,
@@ -226,6 +245,9 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       audioManager,
       onSelectActor,
       onMoveActor,
+      onTransformActor,
+      onViewportCameraPose,
+      onResetViewportCamera,
       onUpdateMotionPathPoints,
       onAppendMotionWaypoint,
     },
@@ -235,6 +257,8 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
     const frameContainerRef = useRef<HTMLDivElement>(null);
     const canvasMountRef = useRef<HTMLDivElement>(null);
     const [contextLost, setContextLost] = useState(false);
+    const [gizmoMode, setGizmoMode] = useState<TransformControlsMode>('translate');
+    const [activePresetId, setActivePresetId] = useState<string | null>(null);
 
     const exportOverrideRef = useRef<{ width: number; height: number } | null>(null);
     const exportActiveLocalRef = useRef(false);
@@ -265,6 +289,7 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       motionPathEditMode,
       onSelectActor,
       onMoveActor,
+      onTransformActor,
       onUpdateMotionPathPoints,
       onAppendMotionWaypoint,
       audioManager,
@@ -286,6 +311,7 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       motionPathEditMode,
       onSelectActor,
       onMoveActor,
+      onTransformActor,
       onUpdateMotionPathPoints,
       onAppendMotionWaypoint,
       audioManager,
@@ -296,6 +322,8 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       scene: THREE.Scene;
       camera: THREE.PerspectiveCamera;
       controls: OrbitControls;
+      transformControls: TransformControls;
+      gizmoHelper: THREE.Object3D & { dispose?: () => void };
       hemiLight: THREE.HemisphereLight;
       keyLight: THREE.DirectionalLight;
       rimLight: THREE.DirectionalLight;
@@ -383,8 +411,10 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
         exportOverrideRef.current = { width: targetW, height: targetH };
         exportActiveLocalRef.current = true;
 
-        // Hide all editor-only helpers so exported HD video is 100% clean
+        // Hide all editor-only helpers & gizmos so exported HD video is 100% clean
         inst.motionPathViz.group.visible = false;
+        inst.transformControls.detach();
+        inst.gizmoHelper.visible = false;
         inst.rigs.forEach((entry) => {
           entry.rig.selectionRing.visible = false;
         });
@@ -503,9 +533,9 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.12;
+      renderer.toneMappingExposure = 1.15;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.shadowMap.enabled = !isSoftwareGl;
+      renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.localClippingEnabled = true;
       renderer.domElement.style.width = '100%';
@@ -532,7 +562,7 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
       const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
       scene.environment = envTex;
-      scene.environmentIntensity = 0.32;
+      scene.environmentIntensity = 0.36;
       pmremGenerator.dispose();
 
       const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 160);
@@ -541,37 +571,50 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
 
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.target.set(...initCam.target);
-      controls.enableDamping = !isSoftwareGl;
+      controls.enableDamping = true;
       controls.dampingFactor = 0.07;
+      controls.enableRotate = true;
+      controls.enablePan = true;
+      controls.enableZoom = true;
+      controls.screenSpacePanning = false;
       controls.minDistance = 2.0;
       controls.maxDistance = 24;
       controls.maxPolarAngle = Math.PI / 2 - 0.04;
       controls.minPolarAngle = 0.12;
       controls.update();
 
-      const hemiLight = new THREE.HemisphereLight(0x38bdf8, 0x166534, 0.75);
+      const hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x365314, 0.85);
       hemiLight.position.set(0, 20, 0);
       scene.add(hemiLight);
 
-      const keyLight = new THREE.DirectionalLight(0xfff4d6, 2.3);
-      keyLight.position.set(8, 14, 10);
-      keyLight.castShadow = !isSoftwareGl;
+      const keyLight = new THREE.DirectionalLight(0xffe9c4, 2.45);
+      keyLight.position.set(9, 13.5, 9.5);
+      keyLight.castShadow = true;
       keyLight.shadow.mapSize.width = 2048;
       keyLight.shadow.mapSize.height = 2048;
       keyLight.shadow.radius = 2.5;
       keyLight.shadow.camera.near = 1;
-      keyLight.shadow.camera.far = 38;
-      keyLight.shadow.camera.left = -12;
-      keyLight.shadow.camera.right = 12;
-      keyLight.shadow.camera.top = 12;
-      keyLight.shadow.camera.bottom = -12;
-      keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.camera.far = 40;
+      keyLight.shadow.camera.left = -13;
+      keyLight.shadow.camera.right = 13;
+      keyLight.shadow.camera.top = 13;
+      keyLight.shadow.camera.bottom = -13;
+      keyLight.shadow.bias = -0.0004;
       keyLight.shadow.normalBias = 0.02;
       scene.add(keyLight);
 
-      const rimLight = new THREE.DirectionalLight(0x93c5fd, 1.0);
+      const rimLight = new THREE.DirectionalLight(0x93c5fd, 1.05);
       rimLight.position.set(-7, 8, -10);
       scene.add(rimLight);
+
+      // Interactive 3D Transform Gizmo (Move / Rotate / Scale) attached to selected actor
+      const transformControls = new TransformControls(camera, renderer.domElement);
+      transformControls.setSize(0.85);
+      transformControls.setSpace('world');
+      transformControls.setColors('#f43f5e', '#22c55e', '#38bdf8', '#facc15');
+      const gizmoHelper = transformControls.getHelper();
+      gizmoHelper.visible = false;
+      scene.add(gizmoHelper);
 
       // 3D Motion Path Visualizer (only visible in edit mode, never during video export)
       const motionPathViz = new MotionPathVisualizer();
@@ -601,6 +644,8 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
         scene,
         camera,
         controls,
+        transformControls,
+        gizmoHelper,
         hemiLight,
         keyLight,
         rimLight,
@@ -621,6 +666,61 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
         }
       };
       controls.addEventListener('start', onControlStart);
+
+      let gizmoDragging = false;
+      let gizmoWasDragged = false;
+      const onGizmoDragChanged = (ev: { value?: unknown }) => {
+        const active = Boolean(ev.value);
+        gizmoDragging = active;
+        if (active) gizmoWasDragged = true;
+        controls.enabled = !active;
+        const obj = transformControls.object;
+        const actorId = obj?.userData?.actorId as string | undefined;
+        if (!active && actorId && obj) {
+          const nx = Number(THREE.MathUtils.clamp(obj.position.x, -7.8, 7.8).toFixed(2));
+          const nz = Number(THREE.MathUtils.clamp(obj.position.z, -6.5, 6.5).toFixed(2));
+          obj.position.set(nx, 0, nz);
+          const rotY = Number(obj.rotation.y.toFixed(3));
+          const sc = Number(THREE.MathUtils.clamp(obj.scale.x, 0.4, 2.5).toFixed(2));
+          obj.scale.setScalar(sc);
+          propsRef.current.onTransformActor?.(
+            actorId,
+            { position: [nx, nz], rotationY: rotY, scale: sc },
+            true
+          );
+        }
+      };
+      const onGizmoObjectChange = () => {
+        const obj = transformControls.object;
+        const actorId = obj?.userData?.actorId as string | undefined;
+        if (!obj || !actorId) return;
+        const mode = transformControls.getMode();
+        if (mode === 'translate') {
+          obj.position.y = 0;
+          obj.position.x = THREE.MathUtils.clamp(obj.position.x, -7.8, 7.8);
+          obj.position.z = THREE.MathUtils.clamp(obj.position.z, -6.5, 6.5);
+        } else if (mode === 'rotate') {
+          obj.rotation.x = 0;
+          obj.rotation.z = 0;
+        } else if (mode === 'scale') {
+          const avg = (obj.scale.x + obj.scale.y + obj.scale.z) / 3;
+          obj.scale.setScalar(THREE.MathUtils.clamp(avg, 0.4, 2.5));
+        }
+        propsRef.current.onTransformActor?.(
+          actorId,
+          {
+            position: [
+              Number(obj.position.x.toFixed(2)),
+              Number(obj.position.z.toFixed(2)),
+            ],
+            rotationY: Number(obj.rotation.y.toFixed(3)),
+            scale: Number(obj.scale.x.toFixed(2)),
+          },
+          false
+        );
+      };
+      transformControls.addEventListener('dragging-changed', onGizmoDragChanged);
+      transformControls.addEventListener('objectChange', onGizmoObjectChange);
 
       const syncSize = () => {
         if (exportOverrideRef.current) return;
@@ -667,6 +767,9 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
 
       const onPointerDown = (ev: PointerEvent) => {
         if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+        if (gizmoDragging || transformControls.axis !== null) {
+          return;
+        }
         pointerDownPos = { x: ev.clientX, y: ev.clientY };
         hasMovedDuringPointer = false;
 
@@ -897,6 +1000,11 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
           return;
         }
 
+        if (gizmoWasDragged) {
+          gizmoWasDragged = false;
+          return;
+        }
+
         if (!hasMovedDuringPointer && propsRef.current.motionPathEditMode === 'idle') {
           updateNdc(ev.clientX, ev.clientY);
           raycaster.setFromCamera(_pointerNdc, camera);
@@ -1071,9 +1179,10 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
             'Swim',
           ];
 
-          // Always hide 3D path guides during export or active movie playback
+          // Always hide 3D path guides & transform gizmos during export or active movie playback
           if (playing || exportingNow) {
             inst.motionPathViz.group.visible = false;
+            inst.gizmoHelper.visible = false;
           }
 
           // Keep animations continuously alive at 60fps whenever paused; freeze only while actively dragging scrubber
@@ -1323,6 +1432,12 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
         resizeObserver.disconnect();
         controls.removeEventListener('start', onControlStart);
         controls.dispose();
+        transformControls.removeEventListener('dragging-changed', onGizmoDragChanged);
+        transformControls.removeEventListener('objectChange', onGizmoObjectChange);
+        transformControls.detach();
+        scene.remove(gizmoHelper);
+        gizmoHelper.dispose?.();
+        transformControls.dispose();
         renderer.domElement.removeEventListener('pointerdown', onPointerDown, { capture: true });
         renderer.domElement.removeEventListener('pointermove', onPointerMove);
         renderer.domElement.removeEventListener('pointerup', onPointerUp);
@@ -1503,7 +1618,12 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
         if (
           !activeIds.has(id) ||
           (match &&
-            (match.actorType !== entry.actor.actorType || match.kind !== entry.actor.kind))
+            (match.actorType !== entry.actor.actorType ||
+              match.kind !== entry.actor.kind ||
+              (match.facialHairOverride ?? 'auto') !==
+                (entry.actor.facialHairOverride ?? 'auto') ||
+              (match.eyewearOverride ?? 'auto') !==
+                (entry.actor.eyewearOverride ?? 'auto')))
         ) {
           inst.scene.remove(entry.rig.root);
           entry.transitionCtrl.restoreMaterials();
@@ -1520,7 +1640,10 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
           const transitionCtrl = new ActorTransitionController();
           if (actor.actorType === 'character') {
             const safeKind = (actor.kind === 'twins' ? 'boy' : actor.kind) as CharacterKind;
-            const rig = createCharacterRig(safeKind, actor.accentColor);
+            const rig = createCharacterRig(safeKind, actor.accentColor, {
+              facialHairOverride: actor.facialHairOverride,
+              eyewearOverride: actor.eyewearOverride,
+            });
             rig.root.userData.actorId = actor.id;
             inst.scene.add(rig.root);
             entry = {
@@ -1632,7 +1755,48 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       if (motionPathEditMode !== 'drawFreehand') {
         inst.motionPathViz.sync(selMp, !isPlaying && !isExporting && Boolean(selMp?.enabled));
       }
-    }, [actors, selectedActorId, isPlaying, isScrubbing, isExporting, motionPathEditMode]);
+
+      // 3D Transform Gizmo attachment & axis lock synchronization
+      const shouldShowGizmo =
+        !isPlaying &&
+        !isScrubbing &&
+        !isExporting &&
+        motionPathEditMode === 'idle' &&
+        Boolean(selectedActorId);
+      const selEntry = selectedActorId ? inst.rigs.get(selectedActorId) : undefined;
+      if (shouldShowGizmo && selEntry) {
+        inst.transformControls.setMode(gizmoMode);
+        if (gizmoMode === 'translate') {
+          inst.transformControls.showX = true;
+          inst.transformControls.showY = false;
+          inst.transformControls.showZ = true;
+          inst.transformControls.showXZ = true;
+          inst.transformControls.showXY = false;
+          inst.transformControls.showYZ = false;
+        } else if (gizmoMode === 'rotate') {
+          inst.transformControls.showX = false;
+          inst.transformControls.showY = true;
+          inst.transformControls.showZ = false;
+          inst.transformControls.showE = false;
+          inst.transformControls.showXYZE = false;
+        } else {
+          inst.transformControls.showX = true;
+          inst.transformControls.showY = true;
+          inst.transformControls.showZ = true;
+          inst.transformControls.showXY = false;
+          inst.transformControls.showXZ = false;
+          inst.transformControls.showYZ = false;
+          inst.transformControls.showE = true;
+        }
+        if (inst.transformControls.object !== selEntry.rig.root) {
+          inst.transformControls.attach(selEntry.rig.root);
+        }
+        inst.gizmoHelper.visible = true;
+      } else {
+        inst.transformControls.detach();
+        inst.gizmoHelper.visible = false;
+      }
+    }, [actors, selectedActorId, isPlaying, isScrubbing, isExporting, motionPathEditMode, gizmoMode]);
 
     // 5. Responsive Aspect Ratio Frame (16:9 / 9:16 / 1:1)
     const [boxSize, setBoxSize] = useState<{ width: number; height: number }>({
@@ -1665,6 +1829,39 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
       return () => ro.disconnect();
     }, [aspectRatio]);
 
+    const handleTriggerPreset = (presetId: string, pose: CameraPose) => {
+      setActivePresetId(presetId);
+      const inst = threeRef.current;
+      if (inst) {
+        _camGoalPos.set(...pose.position);
+        _camGoalTarget.set(...pose.target);
+        inst.camTransitionActive = true;
+      }
+      onViewportCameraPose?.(pose);
+    };
+
+    const handleResetView = () => {
+      setActivePresetId(null);
+      if (onResetViewportCamera) {
+        onResetViewportCamera();
+      } else {
+        const def = ENVIRONMENT_META[environment].defaultCamera;
+        const inst = threeRef.current;
+        if (inst) {
+          _camGoalPos.set(...def.position);
+          _camGoalTarget.set(...def.target);
+          inst.camTransitionActive = true;
+        }
+      }
+    };
+
+    const showEditorOverlays = !isExporting;
+    const showGizmoBar =
+      showEditorOverlays &&
+      !isPlaying &&
+      motionPathEditMode === 'idle' &&
+      Boolean(selectedActorId);
+
     return (
       <div
         ref={outerStageRef}
@@ -1681,8 +1878,68 @@ export const StudioViewport = forwardRef<StudioViewportHandle, StudioViewportPro
         >
           <div ref={canvasMountRef} className="w-full h-full" />
 
+          {/* Floating Camera Angle Preset Bar (hidden during video export) */}
+          {showEditorOverlays && (
+            <div className="absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#0B0E14]/90 border border-white/15 shadow-lg">
+              <span className="hidden sm:inline-flex items-center px-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <Video className="w-3 h-3 mr-1 text-sky-400" />
+                Cam
+              </span>
+              {VIEWPORT_CAMERA_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleTriggerPreset(preset.id, preset.pose)}
+                  className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    activePresetId === preset.id
+                      ? 'bg-sky-500 text-slate-950 font-semibold'
+                      : 'text-slate-200 hover:bg-white/10'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleResetView}
+                title="Reset Camera View"
+                className="px-2 py-1 rounded-md text-[11px] font-medium text-amber-300 hover:bg-amber-500/15 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span className="hidden sm:inline">Reset View</span>
+              </button>
+            </div>
+          )}
+
+          {/* Floating 3D Transform Gizmo Mode Bar (Move / Rotate / Scale) */}
+          {showGizmoBar && (
+            <div className="absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1 p-1 rounded-lg bg-[#0B0E14]/90 border border-white/15 shadow-lg">
+              {(
+                [
+                  { mode: 'translate' as TransformControlsMode, label: 'Move', icon: <Move className="w-3 h-3" /> },
+                  { mode: 'rotate' as TransformControlsMode, label: 'Rotate', icon: <RotateCw className="w-3 h-3" /> },
+                  { mode: 'scale' as TransformControlsMode, label: 'Scale', icon: <Maximize2 className="w-3 h-3" /> },
+                ]
+              ).map((item) => (
+                <button
+                  key={item.mode}
+                  type="button"
+                  onClick={() => setGizmoMode(item.mode)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer ${
+                    gizmoMode === item.mode
+                      ? 'bg-amber-500 text-slate-950 font-semibold'
+                      : 'text-slate-200 hover:bg-white/10'
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {motionPathEditMode !== 'idle' && (
-            <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-lg bg-[#0B0E14]/90 border border-amber-500/50 text-xs font-medium text-amber-300 whitespace-nowrap">
+            <div className="pointer-events-none absolute top-12 left-1/2 -translate-x-1/2 px-3 py-1 rounded-lg bg-[#0B0E14]/90 border border-amber-500/50 text-xs font-medium text-amber-300 whitespace-nowrap">
               {motionPathEditMode === 'pickEnd'
                 ? 'Tap 3D ground to set End Point (B)'
                 : motionPathEditMode === 'drawFreehand'

@@ -47,9 +47,9 @@ export function getThumbnailKey(
   customId?: string
 ): string {
   if (actorType === 'custom') {
-    return `custom:${customId || kind}`;
+    return `v4:custom:${customId || kind}`;
   }
-  return `${actorType}:${kind}`;
+  return `v4:${actorType}:${kind}`;
 }
 
 const THUMB_SIZE = 140;
@@ -181,16 +181,16 @@ function frameAndRender(
     center.set(0, 0.75, 0);
   }
 
-  // Slight upper-center bias on humanoid characters so head & expressive eyes pop cleanly
+  // Balanced portrait framing so tall 1:5.5 adults & shorter 1:3.5 kids both fit cleanly head-to-shoe
   const targetY = isPortraitHumanoid
-    ? center.y + size.y * 0.08
+    ? center.y + size.y * 0.03
     : center.y;
   const target = new THREE.Vector3(center.x, targetY, center.z);
 
   const maxDim = Math.max(size.x, size.y, size.z, 0.35);
   const fovRad = THREE.MathUtils.degToRad(camera.fov);
   const fitDist = (maxDim * 0.5) / Math.tan(fovRad * 0.5);
-  const distanceMultiplier = isPortraitHumanoid ? 1.22 : 1.38;
+  const distanceMultiplier = isPortraitHumanoid ? 1.24 : 1.38;
   const dist = Math.max(0.6, fitDist * distanceMultiplier);
 
   const viewDir = new THREE.Vector3(0.32, 0.18, 1.0).normalize();

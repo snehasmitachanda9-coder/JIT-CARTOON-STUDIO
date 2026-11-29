@@ -18,6 +18,7 @@ export type CharacterKind =
   | 'boy'
   | 'girl'
   | 'teenager'
+  | 'man'
   | 'woman'
   | 'twins'
   | 'father'
@@ -28,6 +29,7 @@ export type CharacterKind =
   | 'teacher'
   | 'farmer'
   | 'doctor'
+  | 'nurse'
   | 'police'
   | 'chef'
   | 'grandpa'
@@ -84,6 +86,7 @@ export type HandheldItemKind =
   | 'none'
   | 'book'
   | 'stick'
+  | 'walkingStick'
   | 'gun'
   | 'cricketBat'
   | 'football'
@@ -194,6 +197,8 @@ export type AIModelEntityType = 'humanoid' | 'animal' | 'vehicle' | 'prop';
 
 export type HairStyleKind =
   | 'short'
+  | 'sidePart'
+  | 'sweptBack'
   | 'spiky'
   | 'ponytail'
   | 'bob'
@@ -377,6 +382,8 @@ export interface SceneActor {
   audio?: SceneAudioTrack | null;
   heldItemLeft?: HeldItemAttachment | null;
   heldItemRight?: HeldItemAttachment | null;
+  facialHairOverride?: 'auto' | 'none' | 'mustache' | 'beard' | 'stubble';
+  eyewearOverride?: 'auto' | 'none' | 'rect' | 'round';
   startTime?: number;
   endTime?: number;
   propStartTime?: number;
@@ -487,23 +494,25 @@ export const CHARACTER_META: Record<
   CharacterKind,
   { label: string; tag: string; defaultColor: string; swatches: string[] }
 > = {
-  boy: { label: 'Boy', tag: 'Youth', defaultColor: '#3B82F6', swatches: ['#3B82F6', '#EF4444', '#10B981', '#F59E0B', '#6366F1'] },
-  girl: { label: 'Girl', tag: 'Youth', defaultColor: '#EC4899', swatches: ['#EC4899', '#8B5CF6', '#F59E0B', '#14B8A6', '#EF4444'] },
+  boy: { label: 'Boy', tag: 'Kid', defaultColor: '#3B82F6', swatches: ['#3B82F6', '#EF4444', '#10B981', '#F59E0B', '#6366F1'] },
+  girl: { label: 'Girl', tag: 'Kid', defaultColor: '#EC4899', swatches: ['#EC4899', '#8B5CF6', '#F59E0B', '#14B8A6', '#EF4444'] },
   teenager: { label: 'Teenager', tag: 'Youth', defaultColor: '#6366F1', swatches: ['#6366F1', '#0EA5E9', '#EC4899', '#10B981', '#F97316'] },
-  woman: { label: 'Woman', tag: 'Family', defaultColor: '#14B8A6', swatches: ['#14B8A6', '#EC4899', '#8B5CF6', '#F59E0B', '#3B82F6'] },
-  twins: { label: 'Twins (Pair)', tag: 'Family', defaultColor: '#F59E0B', swatches: ['#F59E0B', '#3B82F6', '#EC4899', '#10B981', '#8B5CF6'] },
-  father: { label: 'Father', tag: 'Family', defaultColor: '#2563EB', swatches: ['#2563EB', '#475569', '#059669', '#B45309', '#7C3AED'] },
-  mother: { label: 'Mother', tag: 'Family', defaultColor: '#E11D48', swatches: ['#E11D48', '#EC4899', '#14B8A6', '#8B5CF6', '#D97706'] },
-  son: { label: 'Son', tag: 'Family', defaultColor: '#0EA5E9', swatches: ['#0EA5E9', '#22C55E', '#EF4444', '#F59E0B', '#6366F1'] },
-  daughter: { label: 'Daughter', tag: 'Family', defaultColor: '#F472B6', swatches: ['#F472B6', '#A855F7', '#F59E0B', '#14B8A6', '#EF4444'] },
-  kid: { label: 'Kid', tag: 'Family', defaultColor: '#22C55E', swatches: ['#22C55E', '#F59E0B', '#3B82F6', '#EC4899', '#EF4444'] },
-  teacher: { label: 'Teacher', tag: 'Role', defaultColor: '#0EA5E9', swatches: ['#0EA5E9', '#64748B', '#059669', '#D97706', '#7C3AED'] },
-  farmer: { label: 'Farmer', tag: 'Role', defaultColor: '#16A34A', swatches: ['#16A34A', '#CA8A04', '#B45309', '#DC2626', '#0284C7'] },
-  doctor: { label: 'Doctor', tag: 'Role', defaultColor: '#06B6D4', swatches: ['#06B6D4', '#3B82F6', '#10B981', '#6366F1', '#EC4899'] },
-  police: { label: 'Police Officer', tag: 'Role', defaultColor: '#1D4ED8', swatches: ['#1D4ED8', '#1E293B', '#0369A1', '#0F172A', '#3B82F6'] },
-  chef: { label: 'Chef', tag: 'Role', defaultColor: '#EF4444', swatches: ['#EF4444', '#F97316', '#3B82F6', '#10B981', '#8B5CF6'] },
-  grandpa: { label: 'Grandpa', tag: 'Family', defaultColor: '#92400E', swatches: ['#92400E', '#64748B', '#0F766E', '#B45309', '#475569'] },
-  grandma: { label: 'Grandma', tag: 'Family', defaultColor: '#A855F7', swatches: ['#A855F7', '#EC4899', '#14B8A6', '#D97706', '#64748B'] },
+  man: { label: 'Man', tag: 'Adult', defaultColor: '#0EA5E9', swatches: ['#0EA5E9', '#2563EB', '#475569', '#059669', '#B45309'] },
+  woman: { label: 'Woman', tag: 'Adult', defaultColor: '#14B8A6', swatches: ['#14B8A6', '#EC4899', '#8B5CF6', '#F59E0B', '#3B82F6'] },
+  twins: { label: 'Twins (Pair)', tag: 'Kid', defaultColor: '#F59E0B', swatches: ['#F59E0B', '#3B82F6', '#EC4899', '#10B981', '#8B5CF6'] },
+  father: { label: 'Father', tag: 'Adult', defaultColor: '#2563EB', swatches: ['#2563EB', '#475569', '#059669', '#B45309', '#7C3AED'] },
+  mother: { label: 'Mother', tag: 'Adult', defaultColor: '#E11D48', swatches: ['#E11D48', '#EC4899', '#14B8A6', '#8B5CF6', '#D97706'] },
+  son: { label: 'Son', tag: 'Kid', defaultColor: '#0EA5E9', swatches: ['#0EA5E9', '#22C55E', '#EF4444', '#F59E0B', '#6366F1'] },
+  daughter: { label: 'Daughter', tag: 'Kid', defaultColor: '#F472B6', swatches: ['#F472B6', '#A855F7', '#F59E0B', '#14B8A6', '#EF4444'] },
+  kid: { label: 'Kid', tag: 'Kid', defaultColor: '#22C55E', swatches: ['#22C55E', '#F59E0B', '#3B82F6', '#EC4899', '#EF4444'] },
+  teacher: { label: 'Teacher', tag: 'Adult', defaultColor: '#0EA5E9', swatches: ['#0EA5E9', '#64748B', '#059669', '#D97706', '#7C3AED'] },
+  farmer: { label: 'Farmer', tag: 'Adult', defaultColor: '#16A34A', swatches: ['#16A34A', '#CA8A04', '#B45309', '#DC2626', '#0284C7'] },
+  doctor: { label: 'Doctor', tag: 'Adult', defaultColor: '#06B6D4', swatches: ['#06B6D4', '#3B82F6', '#10B981', '#6366F1', '#EC4899'] },
+  nurse: { label: 'Nurse', tag: 'Adult', defaultColor: '#F43F5E', swatches: ['#F43F5E', '#38BDF8', '#14B8A6', '#8B5CF6', '#EC4899'] },
+  police: { label: 'Police Officer', tag: 'Adult', defaultColor: '#1D4ED8', swatches: ['#1D4ED8', '#1E293B', '#0369A1', '#0F172A', '#3B82F6'] },
+  chef: { label: 'Chef', tag: 'Adult', defaultColor: '#EF4444', swatches: ['#EF4444', '#F97316', '#3B82F6', '#10B981', '#8B5CF6'] },
+  grandpa: { label: 'Grandpa', tag: 'Elder', defaultColor: '#92400E', swatches: ['#92400E', '#64748B', '#0F766E', '#B45309', '#475569'] },
+  grandma: { label: 'Grandma', tag: 'Elder', defaultColor: '#A855F7', swatches: ['#A855F7', '#EC4899', '#14B8A6', '#D97706', '#64748B'] },
   king: { label: 'King', tag: 'Royal', defaultColor: '#DC2626', swatches: ['#DC2626', '#7C3AED', '#1D4ED8', '#B45309', '#059669'] },
   queen: { label: 'Queen', tag: 'Royal', defaultColor: '#9333EA', swatches: ['#9333EA', '#E11D48', '#2563EB', '#D97706', '#0D9488'] },
   prince: { label: 'Prince', tag: 'Royal', defaultColor: '#2563EB', swatches: ['#2563EB', '#DC2626', '#7C3AED', '#059669', '#D97706'] },
@@ -511,7 +520,7 @@ export const CHARACTER_META: Record<
   fairy: { label: 'Fairy', tag: 'Fantasy', defaultColor: '#F472B6', swatches: ['#F472B6', '#38BDF8', '#34D399', '#C084FC', '#FBBF24'] },
   angel: { label: 'Angel', tag: 'Fantasy', defaultColor: '#F8FAFC', swatches: ['#F8FAFC', '#BAE6FD', '#FEF08A', '#E9D5FF', '#FBCFE8'] },
   witch: { label: 'Witch', tag: 'Fantasy', defaultColor: '#7C3AED', swatches: ['#7C3AED', '#16A34A', '#DC2626', '#1E293B', '#DB2777'] },
-  wizard: { label: 'Wizard', tag: 'Fantasy', defaultColor: '#4F46E5', swatches: ['#4F46E5', '#7C3AED', '#0284C7', '#B45309', '#059669'] },
+  wizard: { label: 'Wizard', tag: 'Elder', defaultColor: '#4F46E5', swatches: ['#4F46E5', '#7C3AED', '#0284C7', '#B45309', '#059669'] },
   superhero: { label: 'Superhero', tag: 'Fantasy', defaultColor: '#EF4444', swatches: ['#EF4444', '#2563EB', '#10B981', '#F59E0B', '#7C3AED'] },
   robot: { label: 'Robot', tag: 'Sci-Fi', defaultColor: '#38BDF8', swatches: ['#38BDF8', '#F59E0B', '#10B981', '#F43F5E', '#A855F7'] },
 };
@@ -566,6 +575,7 @@ export const HANDHELD_ITEM_META: Array<{ id: HandheldItemKind; label: string }> 
   { id: 'none', label: 'Empty Hand' },
   { id: 'book', label: 'Book' },
   { id: 'stick', label: 'Wooden Stick' },
+  { id: 'walkingStick', label: 'Walking Stick' },
   { id: 'gun', label: 'Toy Gun' },
   { id: 'cricketBat', label: 'Cricket Bat' },
   { id: 'football', label: 'Football' },
