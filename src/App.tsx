@@ -268,10 +268,7 @@ export function App() {
   // AI Director state
   const [aiTargetSceneId, setAiTargetSceneId] = useState<string | null>(null);
   const [aiPromptDraft, setAiPromptDraft] = useState<string>('');
-  const [aiSelectedCharIds, setAiSelectedCharIds] = useState<string[]>([
-    'boy',
-    'girl',
-  ]);
+  const [aiSelectedCharIds, setAiSelectedCharIds] = useState<string[]>([]);
   const [rebuildingSceneId, setRebuildingSceneId] = useState<string | null>(null);
   const [isAiGenerating, setIsAiGenerating] = useState<boolean>(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -539,25 +536,49 @@ export function App() {
           }
         }
 
-        // Actor voiceover or TTS cue once inside actor clip window
+        // Actor voiceover or step-level TTS cue inside clip & step windows
         for (const actor of seg.scene.actors) {
-          if (
-            scLocalT >= actor.startTime &&
-            scLocalT <= actor.endTime
-          ) {
-            const actKey = `actor-voice:${seg.id}:${actor.id}`;
-            if (!cuedRef.current.has(actKey)) {
-              cuedRef.current.add(actKey);
-              if (actor.audio?.url) {
+          if (scLocalT >= actor.startTime && scLocalT <= actor.endTime) {
+            if (actor.audio?.url) {
+              const actKey = `actor-voice:${seg.id}:${actor.id}`;
+              if (!cuedRef.current.has(actKey)) {
+                cuedRef.current.add(actKey);
                 audioManagerRef.current?.playSceneAudio(
                   actor.audio.url,
                   Math.max(0, scLocalT - actor.startTime)
                 );
-              } else if (actor.dialogue.trim()) {
+              }
+            } else if (actor.steps && actor.steps.length > 0) {
+              const sIdx = actor.steps.findIndex(
+                (st) => scLocalT >= st.startTime && scLocalT <= st.endTime
+              );
+              const activeStep = sIdx >= 0 ? actor.steps[sIdx] : null;
+              const line = (activeStep?.dialogue || '').trim();
+              if (activeStep && line) {
+                const stepKey = `actor-step:${seg.id}:${actor.id}:${sIdx}`;
+                if (!cuedRef.current.has(stepKey)) {
+                  cuedRef.current.add(stepKey);
+                  audioManagerRef.current?.speakDialogueTTS(
+                    line,
+                    () => setTtsSpeakingActorId(actor.id),
+                    () =>
+                      setTtsSpeakingActorId((curr) =>
+                        curr === actor.id ? null : curr
+                      )
+                  );
+                }
+              }
+            } else if (actor.dialogue.trim()) {
+              const actKey = `actor-voice:${seg.id}:${actor.id}`;
+              if (!cuedRef.current.has(actKey)) {
+                cuedRef.current.add(actKey);
                 audioManagerRef.current?.speakDialogueTTS(
                   actor.dialogue,
                   () => setTtsSpeakingActorId(actor.id),
-                  () => setTtsSpeakingActorId((curr) => (curr === actor.id ? null : curr))
+                  () =>
+                    setTtsSpeakingActorId((curr) =>
+                      curr === actor.id ? null : curr
+                    )
                 );
               }
             }
@@ -812,22 +833,14 @@ export function App() {
               if (a.id !== actorId) return a;
               const dx = x - a.x;
               const dy = y - a.y;
-              const syncedCues = a.actionCues?.map((c, idx) => ({
-                ...c,
-                x:
-                  idx === 0
-                    ? x
-                    : typeof c.x === 'number'
-                      ? Math.max(0.05, Math.min(0.95, Number((c.x + dx).toFixed(4))))
-                      : x,
-                y:
-                  idx === 0
-                    ? y
-                    : typeof c.y === 'number'
-                      ? Math.max(0.18, Math.min(0.96, Number((c.y + dy).toFixed(4))))
-                      : y,
+              const syncedSteps = a.steps?.map((st) => ({
+                ...st,
+                fromX: Math.max(0.05, Math.min(0.95, Number((st.fromX + dx).toFixed(4)))),
+                fromY: Math.max(0.18, Math.min(0.96, Number((st.fromY + dy).toFixed(4)))),
+                toX: Math.max(0.05, Math.min(0.95, Number((st.toX + dx).toFixed(4)))),
+                toY: Math.max(0.18, Math.min(0.96, Number((st.toY + dy).toFixed(4)))),
               }));
-              return { ...a, x, y, actionCues: syncedCues };
+              return { ...a, x, y, steps: syncedSteps };
             }),
           };
         })
@@ -853,7 +866,7 @@ export function App() {
                 moveToY: by,
                 flipX,
                 activity: a.activity === 'Run' ? 'Run' : 'Walk',
-                actionCues: undefined,
+                steps: undefined,
               };
             }),
           };
@@ -911,7 +924,7 @@ export function App() {
                 next.moveToY = next.y;
               }
 
-              // Manual activity, speed, or walk-path edits clear multi-step AI cues so playback matches edit 100%
+              // Manual activity, speed, or walk-path edits clear multi-step AI steps so playback matches edit 100%
               const structuralEdit =
                 patch.activity !== undefined ||
                 patch.hasMotionPath !== undefined ||
@@ -920,10 +933,10 @@ export function App() {
                 patch.speed !== undefined;
 
               if (structuralEdit) {
-                next.actionCues = undefined;
-              } else if (next.actionCues && next.actionCues.length > 0) {
-                next.actionCues = next.actionCues.map((c) => ({
-                  ...c,
+                next.steps = undefined;
+              } else if (next.steps && next.steps.length > 0) {
+                next.steps = next.steps.map((st) => ({
+                  ...st,
                   ...(patch.flipX !== undefined ? { flipX: patch.flipX } : {}),
                   ...(patch.expression !== undefined
                     ? { expression: patch.expression }
@@ -1351,6 +1364,7 @@ export function App() {
           variationSeed: opts.variationSeed,
           targetDuration: existing ? existing.duration : undefined,
           previousSummary: opts.previousSummary,
+          existingStageActors: existing?.actors,
         });
 
         const nextScene = buildScene2DFromAiResult(raw, {
@@ -1358,6 +1372,7 @@ export function App() {
           selectedCharacterIds: opts.selectedCharacterIds,
           variationCount: opts.variationSeed,
           existingScene: existing,
+          preserveStageActors: existing?.actors,
         });
 
         let targetStartTime = totalDuration;
@@ -1412,24 +1427,50 @@ export function App() {
       setActiveTab(null);
       return;
     }
+    const stageCharKinds = activeScene.actors
+      .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
+      .map((a) => a.kind);
+
     if (activeScene.aiPromptText?.trim()) {
       setAiTargetSceneId(activeScene.id);
       setAiPromptDraft(activeScene.aiPromptText);
-      if (activeScene.selectedCharacterIds?.length) {
-        setAiSelectedCharIds(activeScene.selectedCharacterIds);
-      }
+      setAiSelectedCharIds(
+        stageCharKinds.length > 0
+          ? stageCharKinds
+          : activeScene.selectedCharacterIds || []
+      );
+    } else if (activeScene.actors.length > 0) {
+      // Preserve active stage cast automatically so user characters (e.g. 2 Girls) are animated directly!
+      setAiTargetSceneId(activeScene.id);
+      setAiSelectedCharIds(stageCharKinds);
     } else {
-      setAiTargetSceneId(activeScene.actors.length === 0 ? activeScene.id : null);
+      setAiTargetSceneId(activeScene.id);
+      setAiSelectedCharIds([]);
     }
     setActiveTab('aiDirector');
   }, [activeTab, activeScene]);
 
-  const handleToggleAiChar = useCallback((charKind: string) => {
+  const handleAddAiChar = useCallback((charKind: string) => {
     setAiSelectedCharIds((prev) =>
-      prev.includes(charKind)
-        ? prev.filter((id) => id !== charKind)
-        : [...prev, charKind]
+      prev.length >= 4 ? [...prev.slice(1), charKind] : [...prev, charKind]
     );
+  }, []);
+
+  const handleRemoveAiCharAt = useCallback((index: number) => {
+    setAiSelectedCharIds((prev) => prev.filter((_, i) => i !== index));
+  }, []);
+
+  const handleUseStageCast = useCallback(() => {
+    const stageCharKinds = activeScene.actors
+      .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
+      .map((a) => a.kind);
+    setAiTargetSceneId(activeScene.id);
+    setAiSelectedCharIds(stageCharKinds);
+    pushNotice(`Using ${activeScene.actors.length} stage actor(s) for AI Director`);
+  }, [activeScene, pushNotice]);
+
+  const handleClearAiCast = useCallback(() => {
+    setAiSelectedCharIds([]);
   }, []);
 
   const handleSubmitAiDirector = useCallback(() => {
@@ -1450,12 +1491,13 @@ export function App() {
     (sceneId: string) => {
       const target = scenes.find((s) => s.id === sceneId);
       if (!target || !target.aiPromptText?.trim() || isAiGenerating) return;
+      const stageChars = target.actors
+        .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
+        .map((a) => a.kind);
       const charIds =
-        target.selectedCharacterIds && target.selectedCharacterIds.length > 0
-          ? target.selectedCharacterIds
-          : target.actors
-              .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
-              .map((a) => a.kind);
+        stageChars.length > 0
+          ? stageChars
+          : target.selectedCharacterIds || [];
       const nextVar = (target.aiVariationCount ?? 0) + 1;
       void runAiDirector({
         targetSceneId: target.id,
@@ -1482,11 +1524,9 @@ export function App() {
         .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
         .map((a) => a.kind);
       setAiSelectedCharIds(
-        target.selectedCharacterIds && target.selectedCharacterIds.length > 0
-          ? target.selectedCharacterIds
-          : fallbackChars.length > 0
-            ? fallbackChars
-            : ['boy', 'girl']
+        fallbackChars.length > 0
+          ? fallbackChars
+          : target.selectedCharacterIds || []
       );
       setActiveSceneId(target.id);
       setActiveTab('aiDirector');
@@ -1671,7 +1711,10 @@ export function App() {
         isAiGenerating={isAiGenerating}
         aiError={aiError}
         onChangeAiPrompt={setAiPromptDraft}
-        onToggleAiChar={handleToggleAiChar}
+        onAddAiChar={handleAddAiChar}
+        onRemoveAiCharAt={handleRemoveAiCharAt}
+        onUseStageCast={handleUseStageCast}
+        onClearAiCast={handleClearAiCast}
         onSetAiTargetSceneId={setAiTargetSceneId}
         onSubmitAiDirector={handleSubmitAiDirector}
         onSetActiveTab={setActiveTab}

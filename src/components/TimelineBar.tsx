@@ -22,12 +22,35 @@ import {
   X,
 } from 'lucide-react';
 import {
+  Animation2DState,
   BACKGROUND_META,
   EFFECTS_2D_META,
   Effect2DId,
   Scene2D,
+  SceneActor2D,
   SelectionTarget,
 } from '../types/studio2d';
+
+const SHORT_STEP_ACT: Partial<Record<Animation2DState, string>> = {
+  'Talk (Lip-Sync)': 'Talk',
+  'Fight / Punch': 'Fight',
+  'Scared / Shiver': 'Scared',
+  'Fall Down': 'Fall',
+  'Pray / Namaste': 'Pray',
+  'Read Book': 'Read',
+  'Phone Call': 'Call',
+};
+
+function formatActorTrackLabel(actor: SceneActor2D): string {
+  if (actor.steps && actor.steps.length > 1) {
+    const seq = actor.steps
+      .map((s) => SHORT_STEP_ACT[s.activity] ?? s.activity)
+      .join(' → ');
+    return `${actor.name} • ${seq}`;
+  }
+  const single = SHORT_STEP_ACT[actor.activity] ?? actor.activity;
+  return `${actor.name} • ${single}${actor.hasMotionPath ? ' →' : ''}`;
+}
 
 interface TimelineBarProps {
   scenes: Scene2D[];
@@ -86,6 +109,7 @@ interface DraggableClipBarProps {
   label: string;
   barClass: string;
   selected?: boolean;
+  stepDividerFracs?: number[];
   onClick?: () => void;
   onChangeRange: (nextStart: number, nextEnd: number) => void;
   onDelete?: () => void;
@@ -100,6 +124,7 @@ function DraggableClipBar({
   label,
   barClass,
   selected,
+  stepDividerFracs,
   onClick,
   onChangeRange,
   onDelete,
@@ -175,6 +200,16 @@ function DraggableClipBar({
       >
         <span className="w-0.5 h-4 bg-white/80 rounded-full" />
       </div>
+
+      {stepDividerFracs &&
+        stepDividerFracs.map((frac, idx) => (
+          <span
+            key={idx}
+            aria-hidden="true"
+            style={{ left: `${Math.round(frac * 100)}%` }}
+            className="pointer-events-none absolute top-0.5 bottom-0.5 w-px bg-white/30"
+          />
+        ))}
 
       <span className="relative z-10 truncate px-1.5 flex-1 font-semibold">
         {label}
@@ -358,7 +393,10 @@ export function TimelineBar({
   const voiceActors = useMemo(
     () =>
       (activeScene?.actors || []).filter(
-        (a) => a.dialogue.trim().length > 0 || Boolean(a.audio)
+        (a) =>
+          a.dialogue.trim().length > 0 ||
+          Boolean(a.audio) ||
+          Boolean(a.steps?.some((s) => (s.dialogue || '').trim().length > 0))
       ),
     [activeScene?.actors]
   );
@@ -703,6 +741,18 @@ export function TimelineBar({
                     selection?.kind === 'actor'
                       ? selection.actorId === actor.id
                       : actor.id === selectedActorId;
+                  const clipSpan = Math.max(0.2, actor.endTime - actor.startTime);
+                  const stepDividerFracs =
+                    actor.steps && actor.steps.length > 1
+                      ? actor.steps
+                          .slice(1)
+                          .map((s) =>
+                            Math.max(
+                              0.05,
+                              Math.min(0.95, (s.startTime - actor.startTime) / clipSpan)
+                            )
+                          )
+                      : undefined;
                   return (
                     <div
                       key={`act-${actor.id}`}
@@ -715,9 +765,8 @@ export function TimelineBar({
                         duration={activeScene.duration}
                         sceneOffsetPx={activeSceneOffsetPx}
                         pxPerSec={PIXELS_PER_SEC}
-                        label={`${actor.name} · ${actor.activity}${
-                          actor.hasMotionPath ? ' →' : ''
-                        }`}
+                        label={formatActorTrackLabel(actor)}
+                        stepDividerFracs={stepDividerFracs}
                         barClass="bg-sky-500/22 border-sky-400/60 text-sky-100 hover:bg-sky-500/32"
                         selected={isActorSelected}
                         onClick={() =>
@@ -822,7 +871,13 @@ export function TimelineBar({
                       sceneOffsetPx={activeSceneOffsetPx}
                       pxPerSec={PIXELS_PER_SEC}
                       label={`💬 ${actor.name}: ${
-                        actor.dialogue.trim() || actor.audio?.name || 'Voice'
+                        actor.steps
+                          ?.map((s) => (s.dialogue || '').trim())
+                          .filter(Boolean)
+                          .join(' / ') ||
+                        actor.dialogue.trim() ||
+                        actor.audio?.name ||
+                        'Voice'
                       }`}
                       barClass="bg-emerald-500/20 border-emerald-400/60 text-emerald-100 hover:bg-emerald-500/30"
                       selected={

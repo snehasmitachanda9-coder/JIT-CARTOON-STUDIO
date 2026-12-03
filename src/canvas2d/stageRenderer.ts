@@ -55,45 +55,43 @@ export function computeActorRuntimeState(
   let dialogue = actor.dialogue;
   let handItem = actor.handItem ?? null;
 
-  if (actor.actionCues && actor.actionCues.length > 0) {
-    const sorted = actor.actionCues;
-    const activeCue =
-      sorted.find((c) => localTime >= c.startTime && localTime <= c.endTime) ||
+  if (actor.steps && actor.steps.length > 0) {
+    const sorted = [...actor.steps].sort((a, b) => a.startTime - b.startTime);
+    const activeStep =
+      sorted.find((s) => localTime >= s.startTime && localTime <= s.endTime) ||
       (localTime < sorted[0].startTime
         ? sorted[0]
-        : sorted[sorted.length - 1]);
+        : [...sorted].reverse().find((s) => localTime >= s.endTime) ||
+          sorted[sorted.length - 1]);
 
-    const cStart = activeCue.startTime;
-    const cEnd = Math.max(cStart + 0.15, activeCue.endTime);
-    const sx = clamp(activeCue.x ?? actor.x, 0.04, 0.96);
-    const sy = clamp(activeCue.y ?? actor.y, 0.16, 0.97);
-    if (
-      typeof activeCue.moveToX === 'number' ||
-      typeof activeCue.moveToY === 'number'
-    ) {
-      const rawT =
-        localTime <= cStart
-          ? 0
-          : localTime >= cEnd
-            ? 1
-            : (localTime - cStart) / (cEnd - cStart);
-      const u = clamp(rawT, 0, 1);
-      const tx = clamp(activeCue.moveToX ?? sx, 0.04, 0.96);
-      const ty = clamp(activeCue.moveToY ?? sy, 0.16, 0.97);
-      normX = sx + (tx - sx) * u;
-      normY = sy + (ty - sy) * u;
-    } else {
-      normX = sx;
-      normY = sy;
+    const sStart = activeStep.startTime;
+    const sEnd = Math.max(sStart + 0.05, activeStep.endTime);
+    const rawT =
+      localTime <= sStart
+        ? 0
+        : localTime >= sEnd
+          ? 1
+          : (localTime - sStart) / (sEnd - sStart);
+    const u = clamp(rawT, 0, 1);
+
+    const sx = clamp(activeStep.fromX, 0.04, 0.96);
+    const sy = clamp(activeStep.fromY, 0.16, 0.97);
+    const tx = clamp(activeStep.toX, 0.04, 0.96);
+    const ty = clamp(activeStep.toY, 0.16, 0.97);
+
+    normX = sx + (tx - sx) * u;
+    normY = sy + (ty - sy) * u;
+
+    if (typeof activeStep.flipX === 'boolean') {
+      flipX = activeStep.flipX;
+    } else if (Math.abs(tx - sx) > 0.015) {
+      flipX = tx < sx;
     }
 
-    if (typeof activeCue.flipX === 'boolean') {
-      flipX = activeCue.flipX;
-    }
-    activity = inActiveWindow ? activeCue.activity : 'Idle';
-    if (activeCue.expression) expression = activeCue.expression;
-    if (typeof activeCue.dialogue === 'string') dialogue = activeCue.dialogue;
-    if (activeCue.handItem !== undefined) handItem = activeCue.handItem;
+    activity = inActiveWindow ? activeStep.activity : 'Idle';
+    if (activeStep.expression) expression = activeStep.expression;
+    if (typeof activeStep.dialogue === 'string') dialogue = activeStep.dialogue;
+    if (activeStep.handItem !== undefined) handItem = activeStep.handItem;
   } else if (
     actor.hasMotionPath &&
     typeof actor.moveToX === 'number' &&

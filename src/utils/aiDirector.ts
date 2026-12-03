@@ -1,6 +1,6 @@
 import {
-  ActorActionCue2D,
   ActorHandItem2D,
+  ActorStep2D,
   Animation2DState,
   BACKGROUND_META,
   BackgroundId,
@@ -56,17 +56,29 @@ function detectHandItemFromPrompt(prompt: string): ActorHandItem2D | null {
   const s = prompt.toLowerCase();
   const rules: Array<{ id: BuiltinHandItemId; label: string; re: RegExp }> = [
     { id: 'umbrella', label: 'Umbrella', re: /\bumbrella\b|ছাতা/ },
-    { id: 'phone', label: 'Phone', re: /\b(phone|mobile|smartphone|call)\b|ফোন|মোবাইল/ },
+    {
+      id: 'phone',
+      label: 'Phone',
+      re: /\b(phone|mobile|smartphone|call)\b|ফোন|মোবাইল/,
+    },
     { id: 'bag', label: 'Bag', re: /\b(bag|backpack|schoolbag)\b|ব্যাগ/ },
     { id: 'book', label: 'Book', re: /\b(book|notebook|study)\b|বই/ },
     { id: 'teaCup', label: 'Tea Cup', re: /\b(tea|cup|coffee)\b|চা|কাপ/ },
     { id: 'stick', label: 'Stick', re: /\b(stick|cane|staff)\b|লাঠি/ },
     { id: 'flower', label: 'Flower', re: /\b(flower|rose|bouquet)\b|ফুল|গোলাপ/ },
     { id: 'mic', label: 'Mic', re: /\b(mic|microphone|sing)\b|মাইক|গান/ },
-    { id: 'money', label: 'Money', re: /\b(money|cash|dollar|taka)\b|টাকা|পয়সা|পয়সা/ },
+    {
+      id: 'money',
+      label: 'Money',
+      re: /\b(money|cash|dollar|taka)\b|টাকা|পয়সা|পয়সা/,
+    },
     { id: 'gift', label: 'Gift', re: /\b(gift|present|box)\b|উপহার|গিফট/ },
     { id: 'torch', label: 'Torch', re: /\b(torch|flashlight|lantern)\b|টর্চ|আলো/ },
-    { id: 'batSword', label: 'Bat/Sword', re: /\b(bat|cricket|sword)\b|ব্যাট|তলোয়ার|তলোয়ার/ },
+    {
+      id: 'batSword',
+      label: 'Bat/Sword',
+      re: /\b(bat|cricket|sword)\b|ব্যাট|তলোয়ার|তলোয়ার/,
+    },
   ];
   for (const r of rules) {
     if (r.re.test(s)) {
@@ -90,6 +102,7 @@ export interface DirectSceneRequest {
   variationSeed: number;
   targetDuration?: number;
   previousSummary?: string;
+  existingStageActors?: SceneActor2D[];
 }
 
 export function summarizeSceneForRebuild(scene: Scene2D): string {
@@ -146,16 +159,20 @@ function detectStepTagsInClause(clause: string): StoryStepTag[] {
 
   const rules: Array<{ tag: StoryStepTag; re: RegExp }> = [
     {
+      tag: 'walk',
+      re: /\b(walk|walking|walked|approach|approaching|approached|meet|meeting|come\s+closer|move\s+closer|come\s+near|come|coming|go)\b|হাঁটা|হাঁট|হেঁটে|কাছাকাছি|কাছে|এগিয়ে|আসছে/,
+    },
+    {
       tag: 'fight',
-      re: /\b(fight|fighting|punch|hit|hits|brawl|quarrel|slap|kick)\b|মারামারি|লড়াই|লড়াই|ঝগড়া|ঝগড়া|ঘুষি|মার/,
+      re: /\b(fight|fighting|fought|punch|punching|hit|hits|brawl|quarrel|argue|slap|kick|beat)\b|মারামারি|লড়াই|লড়াই|ঝগড়া|ঝগড়া|ঘুষি|মার/,
     },
     {
       tag: 'push',
-      re: /\b(push|pushing|shove)\b|ধাক্কা|ঠেলে/,
+      re: /\b(push|pushing|pushed|shove|shoving)\b|ধাক্কা|ঠেলে/,
     },
     {
       tag: 'rescue',
-      re: /\b(rescue|save|saved|saving|help)\b|বাঁচা|উদ্ধার|সাহায্য/,
+      re: /\b(rescue|rescued|save|saved|saving|help)\b|বাঁচা|উদ্ধার|সাহায্য/,
     },
     {
       tag: 'swim',
@@ -163,71 +180,67 @@ function detectStepTagsInClause(clause: string): StoryStepTag[] {
     },
     {
       tag: 'hug',
-      re: /\b(hug|hugging|hugs|embrace|cuddle|forgive|friendly)\b|জড়িয়ে|জড়িয়ে|কোলাকুলি|গলা মিলিয়ে|মিল/,
+      re: /\b(hug|hugging|hugged|hugs|embrace|cuddle|forgive|friendly)\b|জড়িয়ে|জড়িয়ে|কোলাকুলি|গলা মিলিয়ে|মিল/,
     },
     {
       tag: 'clap',
-      re: /\b(clap|clapping|applaud|cheer)\b|হাততালি|তালি|সাবাশ/,
+      re: /\b(clap|clapping|clapped|applaud|cheer)\b|হাততালি|তালি|সাবাশ/,
     },
     {
       tag: 'dance',
-      re: /\b(dance|dancing|party)\b|নাচ|নাচছে/,
+      re: /\b(dance|dancing|danced|party)\b|নাচ|নাচছে/,
     },
     {
       tag: 'cry',
-      re: /\b(cry|crying|weep|sobbing)\b|কান্না|কাঁদ|কাদ/,
+      re: /\b(cry|crying|cried|weep|sobbing)\b|কান্না|কাঁদ|কাদ/,
     },
     {
       tag: 'laugh',
-      re: /\b(laugh|laughing|smile|smiling|giggle)\b|হাসি|হাস|মজা/,
+      re: /\b(laugh|laughing|laughed|smile|smiling|giggle)\b|হাসি|হাস|মজা/,
     },
     {
       tag: 'chase',
-      re: /\b(chase|chasing|run|running)\b|তাড়া|তাড়া|দৌড়|দৌড়/,
+      re: /\b(chase|chasing|chased|run|running|ran)\b|তাড়া|তাড়া|দৌড়|দৌড়/,
     },
     {
       tag: 'jump',
-      re: /\b(jump|jumping|hop|leap)\b|লাফ|লাফা/,
+      re: /\b(jump|jumping|jumped|hop|leap)\b|লাফ|লাফা/,
     },
     {
       tag: 'fall',
-      re: /\b(fall|falling|fell|slip|trip)\b|পড়ে|পড়ে/,
+      re: /\b(fall|falling|fell|slip|slipped|trip)\b|পড়ে|পড়ে/,
     },
     {
       tag: 'scared',
       re: /\b(scared|afraid|fear|shiver|terrified)\b|ভয়|ভয়|কাঁপ/,
     },
     {
-      tag: 'walk',
-      re: /\b(walk|walking|come|approach|meet|go)\b|হাঁটা|হাঁট|হেঁটে|এগিয়ে|আসছে/,
-    },
-    {
       tag: 'eat',
-      re: /\b(eat|eating|dinner|lunch|breakfast|food)\b|খাওয়া|খাওয়া|খাবার/,
+      re: /\b(eat|eating|ate|dinner|lunch|breakfast|food)\b|খাওয়া|খাওয়া|খাবার/,
     },
     {
       tag: 'drink',
-      re: /\b(drink|drinking|tea|coffee|juice)\b|চা|পান/,
+      re: /\b(drink|drinking|drank|tea|coffee|juice)\b|চা|পান/,
     },
     {
       tag: 'sleep',
-      re: /\b(sleep|sleeping|nap|tired)\b|ঘুম/,
+      re: /\b(sleep|sleeping|slept|nap|tired)\b|ঘুম/,
     },
     {
       tag: 'read',
-      re: /\b(read|reading|study|book)\b|পড়া|পড়া|বই/,
+      re: /\b(read|reading|study|studying|book)\b|পড়া|পড়া|বই/,
     },
     {
       tag: 'write',
-      re: /\b(write|writing|draw)\b|লেখা|লিখ/,
+      re: /\b(write|writing|wrote|draw)\b|লেখা|লিখ/,
     },
     {
       tag: 'phone',
-      re: /\b(phone|call|calling|mobile)\b|ফোন/,
+      re: /\b(phone|call|calling|called|mobile)\b|ফোন/,
     },
     {
       tag: 'think',
-      re: /\b(think|thinking|wonder|idea)\b|ভাব|চিন্তা/,
+      re: /\b(think|thinking|thought|wonder|idea)\b|ভাব|চিন্তা/,
     },
     {
       tag: 'pray',
@@ -235,7 +248,7 @@ function detectStepTagsInClause(clause: string): StoryStepTag[] {
     },
     {
       tag: 'drive',
-      re: /\b(drive|driving|ride|car|bus)\b|গাড়ি|গাড়ি|চালানো/,
+      re: /\b(drive|driving|drove|ride|car|bus)\b|গাড়ি|গাড়ি|চালানো/,
     },
     {
       tag: 'exercise',
@@ -243,11 +256,11 @@ function detectStepTagsInClause(clause: string): StoryStepTag[] {
     },
     {
       tag: 'fly',
-      re: /\b(fly|flying|soar)\b|উড়|উড়/,
+      re: /\b(fly|flying|flew|soar)\b|উড়|উড়/,
     },
     {
       tag: 'talk',
-      re: /\b(talk|talking|speak|chat|discuss|say|tell)\b|কথা|বলা|গল্প/,
+      re: /\b(talk|talking|talked|speak|chat|discuss|say|tell)\b|কথা|বলা|গল্প/,
     },
   ];
 
@@ -262,10 +275,9 @@ function detectStepTagsInClause(clause: string): StoryStepTag[] {
 }
 
 function parseSequentialStorySteps(prompt: string): ParsedStoryStep[] {
-  // Strip noisy wrapper phrases like "after fight" -> replace "after <word>" cleanly while preserving sequence order
   const rawClauses = prompt
     .split(
-      /(?:\b(?:and\s+then|and\s+after\s+that|after\s+that|and\s+after|afterwards|then|later|next|finally|and)\b|তারপরে|তারপর|এরপর|পরে|এবং|আর|[,;।!?])/gi
+      /(?:\b(?:and\s+then|and\s+after\s+that|after\s+that|and\s+after|afterwards|then|later|next|finally|make\s+them|let\s+them|so\s+they|and|as|when|while)\b|তারপরে|তারপর|এরপর|পরে|এসে|গিয়ে|গিয়ে|করে|দিয়ে|দিয়ে|এবং|আর|[,;।!?])/gi
     )
     .map((c) => c.trim())
     .filter(Boolean);
@@ -274,7 +286,6 @@ function parseSequentialStorySteps(prompt: string): ParsedStoryStep[] {
   for (const clause of rawClauses) {
     const found = detectStepTagsInClause(clause);
     for (const tag of found) {
-      // Avoid duplicate repeat caused by "after fight they hug" ("fight" already added as previous phase)
       if (orderedTags[orderedTags.length - 1] !== tag) {
         orderedTags.push(tag);
       }
@@ -286,17 +297,17 @@ function parseSequentialStorySteps(prompt: string): ParsedStoryStep[] {
   }
 
   const defaultDurations: Record<StoryStepTag, number> = {
-    fight: 2.5,
-    hug: 2.0,
+    fight: 3.5,
+    hug: 2.2,
     clap: 2.0,
-    push: 2.0,
-    swim: 2.5,
+    push: 2.2,
+    swim: 2.6,
     rescue: 2.5,
-    dance: 2.5,
+    dance: 2.6,
     cry: 2.2,
     laugh: 2.0,
-    chase: 2.5,
-    walk: 2.4,
+    chase: 2.6,
+    walk: 2.5,
     jump: 2.0,
     eat: 2.2,
     drink: 2.0,
@@ -305,7 +316,7 @@ function parseSequentialStorySteps(prompt: string): ParsedStoryStep[] {
     write: 2.4,
     phone: 2.2,
     think: 2.0,
-    scared: 2.0,
+    scared: 2.2,
     fall: 2.0,
     pray: 2.2,
     drive: 2.6,
@@ -417,29 +428,49 @@ function detectEffectsFromPrompt(
   return out;
 }
 
-function resolveCastKinds(
-  prompt: string,
-  selectedCharacterIds: string[]
-): Character2DKind[] {
-  const validSelected = selectedCharacterIds.filter((id) =>
-    VALID_CHARS.has(id)
-  ) as Character2DKind[];
-
-  if (validSelected.length >= 2) {
-    return validSelected.slice(0, 4);
-  }
-  if (validSelected.length === 1) {
-    const first = validSelected[0];
-    const needsPartner =
-      /\b(each other|both|they|friend|friends|fight|hug|rescue|save|talk|together)\b|একে অপর|তারা|দুজন|বন্ধু|মারামারি|জড়িয়ে|জড়িয়ে|বাঁচা/.test(
-        prompt.toLowerCase()
-      );
-    if (needsPartner) {
-      const partner: Character2DKind = first === 'girl' ? 'boy' : 'girl';
-      return [first, partner];
+function detectDuplicateRoleCount(prompt: string): Character2DKind[] {
+  const s = prompt.toLowerCase();
+  const pluralRules: Array<{ kind: Character2DKind; re: RegExp }> = [
+    {
+      kind: 'studentGirl',
+      re: /\b(both|two|2)\s+(the\s+)?(student\s*girls?|school\s*girls?)\b/,
+    },
+    {
+      kind: 'studentBoy',
+      re: /\b(both|two|2)\s+(the\s+)?(student\s*boys?|school\s*boys?)\b/,
+    },
+    {
+      kind: 'girl',
+      re: /\b(both|two|2)\s+(the\s+)?girls?\b|দুটি\s*মেয়ে|দুটি\s*মেয়ে|দুজন\s*মেয়ে|দুজন\s*মেয়ে|দুই\s*মেয়ে|দুই\s*মেয়ে/,
+    },
+    {
+      kind: 'boy',
+      re: /\b(both|two|2)\s+(the\s+)?boys?\b|দুটি\s*ছেলে|দুজন\s*ছেলে|দুই\s*ছেলে/,
+    },
+    {
+      kind: 'kid',
+      re: /\b(both|two|2)\s+(the\s+)?kids?\b|দুটি\s*বাচ্চা|দুজন\s*বাচ্চা/,
+    },
+    {
+      kind: 'villagerWoman',
+      re: /\b(both|two|2)\s+(the\s+)?women\b|দুজন\s*মহিলা/,
+    },
+    {
+      kind: 'villagerMan',
+      re: /\b(both|two|2)\s+(the\s+)?men\b|দুজন\s*লোক/,
+    },
+  ];
+  for (const r of pluralRules) {
+    if (r.re.test(s)) {
+      return [r.kind, r.kind];
     }
-    return [first];
   }
+  return [];
+}
+
+function resolveCastKindsFromPrompt(prompt: string): Character2DKind[] {
+  const dupes = detectDuplicateRoleCount(prompt);
+  if (dupes.length > 0) return dupes;
 
   const s = prompt.toLowerCase();
   const picked: Character2DKind[] = [];
@@ -459,8 +490,8 @@ function resolveCastKinds(
     { kind: 'cow', re: /\bcow\b|গরু/ },
     { kind: 'lion', re: /\blion|tiger\b|সিংহ|বাঘ/ },
     { kind: 'grandfather', re: /\bgrandpa|grandfather|old man\b|দাদু/ },
-    { kind: 'girl', re: /\bgirl\b|মিনা|মেয়ে|মেয়ে/ },
-    { kind: 'boy', re: /\bboy\b|রাজু|ছেলে/ },
+    { kind: 'girl', re: /\bgirls?\b|মিনা|মেয়ে|মেয়ে/ },
+    { kind: 'boy', re: /\bboys?\b|রাজু|ছেলে/ },
   ];
 
   for (const r of roleMap) {
@@ -469,21 +500,143 @@ function resolveCastKinds(
     }
   }
 
-  if (picked.length === 0) return ['boy', 'girl'];
-  if (picked.length === 1) {
-    picked.push(picked[0] === 'boy' ? 'girl' : 'boy');
+  const impliesTwo =
+    /\b(both|each other|they|fight|hug|rescue|push|chase|approach)\b|দুজন|দুটি|একে অপর|তারা|মারামারি|জড়িয়ে|জড়িয়ে|কাছাকাছি/.test(
+      s
+    );
+
+  if (picked.length === 0) {
+    return impliesTwo ? ['girl', 'girl'] : ['boy'];
+  }
+  if (picked.length === 1 && impliesTwo) {
+    // If prompt only named one role + "both / each other", match that same role (e.g. "girls" -> two girls)
+    if (/\bgirls\b|\bboys\b|\bkids\b|\bboth\b|দুজন|দুটি/.test(s)) {
+      return [picked[0], picked[0]];
+    }
+    return [picked[0], picked[0] === 'girl' ? 'boy' : 'girl'];
   }
   return picked.slice(0, 4);
 }
 
+interface ResolvedCastMember {
+  sourceActor?: SceneActor2D;
+  kind: Character2DKind;
+  name: string;
+  actorType: 'character' | 'prop';
+  propKind?: Prop2DKind;
+}
+
+function assignNumberedNames(members: ResolvedCastMember[]): ResolvedCastMember[] {
+  const counts = new Map<string, number>();
+  for (const m of members) {
+    const key = `${m.actorType}:${m.name}`;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const seen = new Map<string, number>();
+  return members.map((m) => {
+    const key = `${m.actorType}:${m.name}`;
+    const total = counts.get(key) || 1;
+    if (total <= 1) return m;
+    const idx = (seen.get(key) || 0) + 1;
+    seen.set(key, idx);
+    return { ...m, name: `${m.name} ${idx}` };
+  });
+}
+
+function resolveCastMembers(
+  prompt: string,
+  selectedCharacterIds: string[],
+  existingStageActors?: SceneActor2D[]
+): ResolvedCastMember[] {
+  const validSelected = selectedCharacterIds.filter((id) =>
+    VALID_CHARS.has(id)
+  ) as Character2DKind[];
+
+  // 1. Strict preservation of existing stage actors when present & matching selection
+  if (existingStageActors && existingStageActors.length > 0) {
+    const stageCharKinds = existingStageActors
+      .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
+      .map((a) => String(a.kind));
+
+    const selectedMatchesStage =
+      validSelected.length === 0 ||
+      (validSelected.length === stageCharKinds.length &&
+        validSelected.every((k, i) => k === stageCharKinds[i]));
+
+    if (selectedMatchesStage) {
+      const stageMembers: ResolvedCastMember[] = existingStageActors.map((a) => ({
+        sourceActor: a,
+        actorType: a.actorType,
+        kind:
+          a.actorType === 'character' && VALID_CHARS.has(a.kind)
+            ? (a.kind as Character2DKind)
+            : 'girl',
+        propKind:
+          a.actorType === 'prop' && VALID_PROPS.has(a.kind)
+            ? (a.kind as Prop2DKind)
+            : undefined,
+        name: a.name,
+      }));
+      return assignNumberedNames(stageMembers);
+    }
+  }
+
+  // 2. Explicit user-selected cast list (preserving duplicates such as ['girl', 'girl'])
+  if (validSelected.length > 0) {
+    let finalKinds = [...validSelected];
+    if (finalKinds.length === 1) {
+      const needsPartner =
+        /\b(each other|both|they|friends?|fight|hug|rescue|push|approach)\b|একে অপর|তারা|দুজন|দুটি|মারামারি|জড়িয়ে|জড়িয়ে|কাছাকাছি/.test(
+          prompt.toLowerCase()
+        );
+      if (needsPartner) {
+        const dupes = detectDuplicateRoleCount(prompt);
+        if (dupes.length >= 2 && dupes[0] === finalKinds[0]) {
+          finalKinds = dupes;
+        } else if (/\bboth\b|দুজন|দুটি/.test(prompt.toLowerCase())) {
+          finalKinds = [finalKinds[0], finalKinds[0]];
+        } else {
+          finalKinds = [finalKinds[0], finalKinds[0] === 'girl' ? 'boy' : 'girl'];
+        }
+      }
+    }
+    return assignNumberedNames(
+      finalKinds.slice(0, 4).map((kind, idx) => ({
+        sourceActor: existingStageActors?.[idx],
+        actorType: 'character',
+        kind,
+        name: CHARACTER_2D_META[kind]?.label || 'Character',
+      }))
+    );
+  }
+
+  // 3. Auto-detect cast strictly from prompt
+  const detected = resolveCastKindsFromPrompt(prompt);
+  return assignNumberedNames(
+    detected.map((kind) => ({
+      actorType: 'character',
+      kind,
+      name: CHARACTER_2D_META[kind]?.label || 'Character',
+    }))
+  );
+}
+
 function getStepDialogue(
   tag: StoryStepTag,
+  nextTag: StoryStepTag | undefined,
   actorIdx: number,
   isBangla: boolean,
   variationSeed: number
 ): string {
   const v = variationSeed % 3;
+  const leadsToConflict = nextTag === 'fight' || nextTag === 'push';
+
   if (isBangla) {
+    if (tag === 'walk' && leadsToConflict) {
+      const c0 = ['সরে দাঁড়াও, রাস্তা ছাড়ো!', 'তোমার সাহস তো কম না!'];
+      const c1 = ['তুমি আগে সরো!', 'কী বলতে চাইছো?!'];
+      return (actorIdx % 2 === 0 ? c0 : c1)[v % 2];
+    }
     const bnMap: Record<StoryStepTag, [string[], string[]]> = {
       fight: [
         ['এই নে! সাবধান!', 'আমাকে রাগিও না!', 'তুই শুরু করেছিস!'],
@@ -491,7 +644,7 @@ function getStepDialogue(
       ],
       hug: [
         ['সরি বন্ধু! এসো কোলাকুলি করি!', 'আর ঝগড়া করব না!', 'আমরা তো ভালো বন্ধু!'],
-        ['মাফ করে দিলাম বন্ধু!', 'চল আবার মিল হয়ে যাই!', 'তুমি আমার সেরা বন্ধু!'],
+        ['মাফ করে দিলাম!', 'চল আবার মিল হয়ে যাই!', 'তুমি আমার সেরা বন্ধু!'],
       ],
       clap: [
         ['দারুণ! আমরা এখন সেরা বন্ধু!', 'সাবাশ! খুব মজা হলো!', 'হাততালি দাও সবাই!'],
@@ -503,18 +656,18 @@ function getStepDialogue(
       ],
       swim: [
         ['বাঁচাও! জলের স্রোত অনেক বেশি!', 'সাঁতার কেটে আসছি!'],
-        ['আমি জল খুব ভালোবাসি!', 'তাড়াতাড়ি হাত ধরো!'],
+        ['তাড়াতাড়ি হাত ধরো!', 'সাঁতার দিচ্ছি!'],
       ],
       rescue: [
         ['ভয় পেয়ো না, আমি বাঁচাচ্ছি!', 'হাত ধরো, তুলে নিচ্ছি!'],
-        ['তুমি বেঁচে গেছো বন্ধু!', 'ধন্যবাদ আমার জীবন বাঁচানোর জন্য!'],
+        ['তুমি বেঁচে গেছো!', 'ধন্যবাদ আমাকে বাঁচানোর জন্য!'],
       ],
       dance: [
         ['চল একসাথে নাচি!', 'দারুণ গান বাজছে!'],
         ['নাচের তালে মেতে ওঠো!', 'কী আনন্দ!'],
       ],
       cry: [
-        ['আমার খুব মন খারাপ...', 'কেউ আমাকে সাহায্য করো!'],
+        ['আমার খুব মন খারাপ...', 'কেউ সাহায্য করো!'],
         ['দয়া করে কাঁদবে না!', 'সব ঠিক হয়ে যাবে!'],
       ],
       laugh: [
@@ -526,26 +679,65 @@ function getStepDialogue(
         ['ধরতে পারবে না আমাকে!', 'হাহা! ছুটছি!'],
       ],
       walk: [
-        ['চল সামনে এগিয়ে যাই!', 'আজকের আবহাওয়া দারুণ!'],
-        ['আমিও আসছি তোমার সাথে!', 'চল হাঁটতে হাঁটতে গল্প করি!'],
+        ['এগিয়ে আসছি!', 'সামনে যাচ্ছি!'],
+        ['আমিও আসছি!', 'দেখি কী হচ্ছে!'],
       ],
       jump: [
         ['লাফ দাও আকাশ ছোঁব!', 'ইয়াহু! কী মজা!'],
         ['দেখো কত উঁচুতে লাফ দিই!', 'দারুণ!'],
       ],
-      eat: [['খাবারটা দারুণ মজার!', 'একসাথে খাই চল!'], ['হুম, খুব সুস্বাদু!', 'আরো নেবে নাকি?']],
-      drink: [['গরম চা দারুণ লাগছে!', 'চল চা খাই!'], ['আহ, খুব তৃপ্তি পেলাম!', 'দারুণ!']],
-      sleep: [['খুব ঘুম পাচ্ছে...', 'শুভ রাত্রি!'], ['যাই একটু ঘুমিয়ে নিই...', 'জিরিয়ে নিচ্ছি...']],
-      read: [['মন দিয়ে বই পড়ছি!', 'দারুণ গল্পের বই!'], ['এই অধ্যায়টা খুব কাজের!', 'পড়া শেষ করি!']],
-      write: [['নোট লিখে নিচ্ছি!', 'সুন্দর হাতের লেখা!'], ['আমিও লিখছি!', 'দারুণ হয়েছে!']],
-      phone: [['হ্যালো, কেমন আছো?', 'একটু পর কথা বলছি!'], ['হ্যালো, এখনই আসছি!', 'ঠিক আছে!']],
-      think: [['হুম... কী করা যায়?', 'একটা বুদ্ধি এসেছে!'], ['ভাবছি সমাধান কী!', 'আচ্ছা তাই নাকি?']],
-      scared: [['ওরে বাবা! খুব ভয় লাগছে!', 'এটা কী শব্দ?!'], ['ভয় পেয়ো না, পাশে আছি!', 'সাবধান!']],
-      fall: [['উফ! পড়ে গেলাম!', 'পা পিছলে গেছে!'], ['সাবধান! ঠিক আছো তো?', 'হাত ধরো!']],
-      pray: [['নমস্কার! সবাই ভালো থাকুক!', 'শুভ সকাল!'], ['নমস্কার বন্ধু!', 'সবার মঙ্গল হোক!']],
-      drive: [['চলো গাড়ি নিয়ে ঘুরি!', 'সিটবেল্ট পরে নাও!'], ['দারুণ রাস্তা!', 'সাবধানে চালাও!']],
-      exercise: [['এক দুই তিন, ব্যায়াম শুরু!', 'শরীর সুস্থ রাখি!'], ['দারুণ এনার্জি!', 'চলতে থাকুক!']],
-      fly: [['দেখো আমি আকাশে উড়ছি!', 'উপরে কী সুন্দর দৃশ্য!'], ['সাবাশ হিরো!', 'উড়ে চলো!']],
+      eat: [
+        ['খাবারটা দারুণ মজার!', 'একসাথে খাই চল!'],
+        ['হুম, খুব সুস্বাদু!', 'আরো নেবে নাকি?'],
+      ],
+      drink: [
+        ['গরম চা দারুণ লাগছে!', 'চল চা খাই!'],
+        ['আহ, খুব তৃপ্তি পেলাম!', 'দারুণ!'],
+      ],
+      sleep: [
+        ['খুব ঘুম পাচ্ছে...', 'শুভ রাত্রি!'],
+        ['যাই একটু ঘুমিয়ে নিই...', 'জিরিয়ে নিচ্ছি...'],
+      ],
+      read: [
+        ['মন দিয়ে বই পড়ছি!', 'দারুণ গল্পের বই!'],
+        ['এই অধ্যায়টা খুব কাজের!', 'পড়া শেষ করি!'],
+      ],
+      write: [
+        ['নোট লিখে নিচ্ছি!', 'সুন্দর হাতের লেখা!'],
+        ['আমিও লিখছি!', 'দারুণ হয়েছে!'],
+      ],
+      phone: [
+        ['হ্যালো, কেমন আছো?', 'একটু পর কথা বলছি!'],
+        ['হ্যালো, এখনই আসছি!', 'ঠিক আছে!'],
+      ],
+      think: [
+        ['হুম... কী করা যায়?', 'একটা বুদ্ধি এসেছে!'],
+        ['ভাবছি সমাধান কী!', 'আচ্ছা তাই নাকি?'],
+      ],
+      scared: [
+        ['ওরে বাবা! খুব ভয় লাগছে!', 'এটা কী শব্দ?!'],
+        ['ভয় পেয়ো না, পাশে আছি!', 'সাবধান!'],
+      ],
+      fall: [
+        ['উফ! পড়ে গেলাম!', 'পা পিছলে গেছে!'],
+        ['সাবধান! ঠিক আছো তো?', 'হাত ধরো!'],
+      ],
+      pray: [
+        ['নমস্কার! সবাই ভালো থাকুক!', 'শুভ সকাল!'],
+        ['নমস্কার!', 'সবার মঙ্গল হোক!'],
+      ],
+      drive: [
+        ['চলো গাড়ি নিয়ে ঘুরি!', 'সিটবেল্ট পরে নাও!'],
+        ['দারুণ রাস্তা!', 'সাবধানে চালাও!'],
+      ],
+      exercise: [
+        ['এক দুই তিন, ব্যায়াম শুরু!', 'শরীর সুস্থ রাখি!'],
+        ['দারুণ এনার্জি!', 'চলতে থাকুক!'],
+      ],
+      fly: [
+        ['দেখো আমি আকাশে উড়ছি!', 'উপরে কী সুন্দর দৃশ্য!'],
+        ['সাবাশ হিরো!', 'উড়ে চলো!'],
+      ],
       talk: [
         ['হ্যালো! কেমন আছো আজ?', 'আজকে দারুণ একটা দিন!'],
         ['আমি খুব ভালো আছি!', 'চল নতুন কিছু করি!'],
@@ -556,26 +748,32 @@ function getStepDialogue(
     return bank[v % bank.length];
   }
 
+  if (tag === 'walk' && leadsToConflict) {
+    const c0 = ['Hey! Step out of my way!', 'Watch where you are going!', 'You better stop right there!'];
+    const c1 = ['Make me! Look out!', 'Excuse me?! Move aside!', 'I am not backing down!'];
+    return (actorIdx % 2 === 0 ? c0 : c1)[v % 3];
+  }
+
   const enMap: Record<StoryStepTag, [string[], string[]]> = {
     fight: [
-      ['Take that! Watch out!', 'Hey! Why did you push me?!', 'Let us settle this!'],
-      ['Not so fast!', 'Whoa, stop fighting!', 'I can block that!'],
+      ['Take that! Watch out!', 'Hey! Why did you do that?!', 'Let us settle this right now!'],
+      ['Not so fast — take this!', 'Whoa, try and block this!', 'I will not lose!'],
     ],
     hug: [
-      ['Sorry buddy! Let us hug it out!', 'Forgive me, friend!', 'We are better as friends!'],
-      ['No more fighting — big hug!', 'You are still my best pal!', 'Friends forever!'],
+      ['Sorry! Let us hug it out!', 'Forgive me!', 'No more fighting!'],
+      ['Big hug — friends again!', 'We are best pals!', 'Friends forever!'],
     ],
     clap: [
-      ['Yay! Three cheers for friendship!', 'Clap along everyone!', 'Best team ever!'],
-      ['Awesome! We made up!', 'Woohoo! Great job buddy!', 'Hip hip hooray!'],
+      ['Yay! Three cheers for us!', 'Clap along everyone!', 'Best team ever!'],
+      ['Awesome! Great teamwork!', 'Woohoo! Great job!', 'Hip hip hooray!'],
     ],
     push: [
       ['Move aside!', 'Hey, watch where you step!'],
-      ['Don’t shove me!', 'Whoa, easy there!'],
+      ['Do not shove me!', 'Whoa, back off!'],
     ],
     swim: [
       ['Help! The river current is strong!', 'Splashing through the waves!'],
-      ['Hold on! Swim toward the shore!', 'Keep paddling!'],
+      ['Hold on! Swim toward shore!', 'Keep paddling!'],
     ],
     rescue: [
       ['Grab my hand — I have got you!', 'Hang tight, pulling you up!'],
@@ -583,14 +781,14 @@ function getStepDialogue(
     ],
     dance: [
       ['Let us dance to the beat!', 'Best moves in town!'],
-      ['Grooving together!', 'So much fun!'],
+      ['Grooving right beside you!', 'So much fun!'],
     ],
     cry: [
       ['Oh no, I feel so sad...', 'Sniff... why did that happen?'],
-      ['Please do not cry, I am here!', 'Everything will be okay!'],
+      ['Please do not cry!', 'Everything will be okay!'],
     ],
     laugh: [
-      ['Haha! That was hilarious!', 'What a happy moment!'],
+      ['Haha! That was hilarious!', 'What a funny moment!'],
       ['Hahaha! Love that smile!', 'Best laugh all day!'],
     ],
     chase: [
@@ -598,29 +796,68 @@ function getStepDialogue(
       ['Running super fast!', 'Wait for me!'],
     ],
     walk: [
-      ['Let us walk together!', 'What a lovely stroll!'],
-      ['Coming right beside you!', 'Lead the way!'],
+      ['Heading straight over!', 'Coming across now!'],
+      ['Stepping up right now!', 'Almost there!'],
     ],
     jump: [
       ['Jump as high as the sky!', 'Wheee!'],
       ['Watch this super leap!', 'Boing!'],
     ],
-    eat: [['Yum! This tastes amazing!', 'Lunch time!'], ['Delicious treat!', 'Pass a bite!']],
-    drink: [['Refreshing cup of tea!', 'Cheers!'], ['So warm and tasty!', 'Mmm!']],
-    sleep: [['Getting so sleepy... Zzz', 'Time for a cozy nap!'], ['Sweet dreams...', 'Rest tight!']],
-    read: [['Reading this cool chapter!', 'Stories are awesome!'], ['Learning so much!', 'Great book!']],
-    write: [['Writing down all my ideas!', 'Check out this note!'], ['Taking careful notes!', 'Done!']],
-    phone: [['Hey! Calling you right now!', 'Can you hear me?'], ['On my way soon!', 'Talk shortly!']],
-    think: [['Hmm... let me think!', 'Aha, I have an idea!'], ['Wonder how this works...', 'Clever plan!']],
-    scared: [['Yikes! That startled me!', 'W-what was that?!'], ['Stay close, be brave!', 'Whoa!']],
-    fall: [['Whoa! Oops, I slipped!', 'Ouch!'], ['Are you okay?! Grab my hand!', 'Watch your step!']],
-    pray: [['Namaste! Peace and kindness!', 'Wishing everyone joy!'], ['Greetings friend!', 'Blessings!']],
-    drive: [['Buckle up, let us roll!', 'Cruising down the road!'], ['Great driving!', 'Beep beep!']],
-    exercise: [['One, two, three — stretch!', 'Staying super fit!'], ['Keep jumping!', 'Full energy!']],
-    fly: [['Up, up, and away!', 'Look at the view from up here!'], ['Flying like a hero!', 'Amazing!']],
+    eat: [
+      ['Yum! This tastes amazing!', 'Meal time!'],
+      ['Delicious treat!', 'Pass a bite!'],
+    ],
+    drink: [
+      ['Refreshing cup of tea!', 'Cheers!'],
+      ['So warm and tasty!', 'Mmm!'],
+    ],
+    sleep: [
+      ['Getting so sleepy... Zzz', 'Time for a cozy nap!'],
+      ['Sweet dreams...', 'Rest tight!'],
+    ],
+    read: [
+      ['Reading this cool chapter!', 'Stories are awesome!'],
+      ['Learning so much!', 'Great book!'],
+    ],
+    write: [
+      ['Writing down all my ideas!', 'Check out this note!'],
+      ['Taking careful notes!', 'Done!'],
+    ],
+    phone: [
+      ['Hey! Calling you right now!', 'Can you hear me?'],
+      ['On my way soon!', 'Talk shortly!'],
+    ],
+    think: [
+      ['Hmm... let me think!', 'Aha, I have an idea!'],
+      ['Wonder how this works...', 'Clever plan!'],
+    ],
+    scared: [
+      ['Yikes! That startled me!', 'W-what was that?!'],
+      ['Stay close, be brave!', 'Whoa!'],
+    ],
+    fall: [
+      ['Whoa! Oops, I slipped!', 'Ouch!'],
+      ['Are you okay?! Grab my hand!', 'Watch your step!'],
+    ],
+    pray: [
+      ['Namaste! Peace and kindness!', 'Wishing everyone joy!'],
+      ['Greetings!', 'Blessings!'],
+    ],
+    drive: [
+      ['Buckle up, let us roll!', 'Cruising down the road!'],
+      ['Great driving!', 'Beep beep!'],
+    ],
+    exercise: [
+      ['One, two, three — stretch!', 'Staying super fit!'],
+      ['Keep jumping!', 'Full energy!'],
+    ],
+    fly: [
+      ['Up, up, and away!', 'Look at the view from up here!'],
+      ['Flying like a hero!', 'Amazing!'],
+    ],
     talk: [
-      ['Hey friend! Great to see you today!', 'What a wonderful day!'],
-      ['So glad we are hanging out!', 'Let us make an awesome cartoon!'],
+      ['Hey there! Great to see you!', 'What a lovely day!'],
+      ['So glad we met up!', 'Look at what is happening!'],
     ],
   };
   const [e0, e1] = enMap[tag];
@@ -628,131 +865,125 @@ function getStepDialogue(
   return bank[v % bank.length];
 }
 
-function stepToVisualState(
-  tag: StoryStepTag,
+function buildActorStepsFromTags(
+  steps: Array<{ tag: StoryStepTag; startTime: number; endTime: number }>,
   actorIdx: number,
   groundY: number,
   totalActors: number,
   swapSides: boolean,
-  jitterX: number
-): {
-  activity: Animation2DState;
-  expression: Expression2D;
-  x: number;
-  y: number;
-  moveToX: number;
-  moveToY: number;
-  flipX: boolean;
-} {
+  jitterX: number,
+  handItem: ActorHandItem2D | null,
+  isBangla: boolean,
+  variationSeed: number,
+  existingActor?: SceneActor2D
+): ActorStep2D[] {
   const isLeft = swapSides ? actorIdx % 2 === 1 : actorIdx % 2 === 0;
   const sideSign = isLeft ? -1 : 1;
   const spread = totalActors > 2 ? 0.06 * Math.floor(actorIdx / 2) : 0;
 
-  switch (tag) {
-    case 'fight':
-    case 'push': {
-      const startX = clamp(0.5 + sideSign * (0.2 + spread) + jitterX, 0.14, 0.86);
-      const endX = clamp(0.5 + sideSign * (0.075 + spread * 0.5), 0.16, 0.84);
-      return {
-        activity: tag === 'push' ? 'Push' : 'Fight / Punch',
-        expression: 'Angry',
-        x: startX,
-        y: groundY,
-        moveToX: endX,
-        moveToY: groundY,
-        flipX: !isLeft, // Left faces right (false), Right faces left (true)
-      };
+  // Initial anchor before Phase 0 runs
+  const firstTag = steps[0]?.tag || 'talk';
+  let curX =
+    firstTag === 'walk'
+      ? clamp(0.5 + sideSign * (0.31 + spread) + jitterX * 0.5, 0.14, 0.86)
+      : firstTag === 'chase'
+        ? isLeft
+          ? 0.18
+          : 0.34
+        : firstTag === 'hug'
+          ? clamp(0.5 + sideSign * (0.06 + spread * 0.3), 0.18, 0.82)
+          : clamp(0.5 + sideSign * (0.2 + spread) + jitterX, 0.14, 0.86);
+
+  if (existingActor && totalActors <= 2 && firstTag !== 'walk' && firstTag !== 'chase') {
+    // Keep roughly left/right ordering if existing actors were deliberately placed apart
+    const distFromCenter = Math.abs(existingActor.x - 0.5);
+    if (distFromCenter > 0.08 && Math.sign(existingActor.x - 0.5) === sideSign) {
+      curX = clamp(existingActor.x, 0.14, 0.86);
     }
-    case 'hug': {
-      const closeX = clamp(0.5 + sideSign * (0.045 + spread * 0.4), 0.2, 0.8);
-      return {
-        activity: 'Hug',
-        expression: 'Love Eyes',
-        x: closeX,
-        y: groundY,
-        moveToX: closeX,
-        moveToY: groundY,
-        flipX: !isLeft,
-      };
-    }
-    case 'clap': {
-      const poseX = clamp(0.5 + sideSign * (0.12 + spread), 0.15, 0.85);
-      return {
-        activity: 'Clap',
-        expression: 'Laughing',
-        x: poseX,
-        y: groundY,
-        moveToX: poseX,
-        moveToY: groundY,
-        flipX: !isLeft,
-      };
-    }
-    case 'swim': {
+  }
+  let curY = firstTag === 'fly' ? 0.42 : groundY;
+
+  const built: ActorStep2D[] = [];
+
+  for (let sIdx = 0; sIdx < steps.length; sIdx++) {
+    const seg = steps[sIdx];
+    const nextTag = steps[sIdx + 1]?.tag;
+    const prevTag = sIdx > 0 ? steps[sIdx - 1]?.tag : undefined;
+    const tag = seg.tag;
+
+    let fromX = curX;
+    let fromY = curY;
+    let toX = curX;
+    let toY = groundY;
+    let flipX = !isLeft; // Left side faces right (false); Right side faces left (true)
+    let activity: Animation2DState = 'Talk (Lip-Sync)';
+    let expression: Expression2D = 'Happy';
+
+    if (tag === 'walk') {
+      activity = 'Walk';
+      const leadsConflict = nextTag === 'fight' || nextTag === 'push';
+      expression = leadsConflict ? 'Angry' : 'Happy';
+      const targetOffset = leadsConflict ? 0.08 + spread * 0.4 : 0.11 + spread * 0.5;
+      toX = clamp(0.5 + sideSign * targetOffset, 0.16, 0.84);
+      toY = groundY;
+      if (Math.abs(toX - fromX) > 0.015) {
+        flipX = toX < fromX;
+      }
+    } else if (tag === 'fight' || tag === 'push') {
+      activity = tag === 'push' ? 'Push' : 'Fight / Punch';
+      expression = 'Angry';
+      // If we just walked/approached, stay right at the center clash zone without teleporting!
+      const combatOffset = 0.075 + spread * 0.45;
+      toX = clamp(0.5 + sideSign * combatOffset, 0.18, 0.82);
+      toY = groundY;
+      if (prevTag !== 'walk') {
+        fromX = prevTag
+          ? curX
+          : clamp(0.5 + sideSign * (0.2 + spread) + jitterX, 0.14, 0.86);
+      }
+      flipX = !isLeft;
+    } else if (tag === 'hug') {
+      activity = 'Hug';
+      expression = 'Love Eyes';
+      toX = clamp(0.5 + sideSign * (0.045 + spread * 0.35), 0.2, 0.8);
+      toY = groundY;
+      flipX = !isLeft;
+    } else if (tag === 'clap') {
+      activity = 'Clap';
+      expression = 'Laughing';
+      toX = clamp(0.5 + sideSign * (0.13 + spread * 0.5), 0.16, 0.84);
+      toY = groundY;
+      flipX = !isLeft;
+    } else if (tag === 'swim') {
       const swimmer = actorIdx % 2 === 0;
-      const sx = clamp(0.5 + sideSign * 0.14 + jitterX, 0.16, 0.84);
-      return {
-        activity: swimmer ? 'Swim' : 'Wave',
-        expression: swimmer ? 'Surprised' : 'Scared',
-        x: sx,
-        y: swimmer ? Math.min(0.8, groundY - 0.03) : groundY,
-        moveToX: clamp(sx - sideSign * 0.08, 0.16, 0.84),
-        moveToY: swimmer ? Math.min(0.8, groundY - 0.03) : groundY,
-        flipX: !isLeft,
-      };
-    }
-    case 'rescue': {
+      activity = swimmer ? 'Swim' : 'Wave';
+      expression = swimmer ? 'Surprised' : 'Scared';
+      toY = swimmer ? Math.min(0.8, groundY - 0.03) : groundY;
+      fromY = toY;
+      toX = clamp(fromX - sideSign * 0.08, 0.16, 0.84);
+      flipX = !isLeft;
+    } else if (tag === 'rescue') {
       const rescuer = actorIdx % 2 === 1;
-      const rx = clamp(0.5 + sideSign * 0.12, 0.16, 0.84);
-      return {
-        activity: rescuer ? 'Wave' : 'Hug',
-        expression: 'Happy',
-        x: rx,
-        y: groundY,
-        moveToX: clamp(0.5 + sideSign * 0.06, 0.18, 0.82),
-        moveToY: groundY,
-        flipX: !isLeft,
-      };
-    }
-    case 'chase': {
-      const sx = isLeft ? 0.18 : 0.34;
-      const ex = isLeft ? 0.68 : 0.84;
-      return {
-        activity: 'Run',
-        expression: isLeft ? 'Angry' : 'Surprised',
-        x: sx,
-        y: groundY,
-        moveToX: ex,
-        moveToY: groundY,
-        flipX: false,
-      };
-    }
-    case 'walk': {
-      const sx = clamp(0.5 + sideSign * 0.28, 0.14, 0.86);
-      const ex = clamp(0.5 + sideSign * 0.11, 0.18, 0.82);
-      return {
-        activity: 'Walk',
-        expression: 'Happy',
-        x: sx,
-        y: groundY,
-        moveToX: ex,
-        moveToY: groundY,
-        flipX: !isLeft,
-      };
-    }
-    case 'fly': {
-      const sx = clamp(0.5 + sideSign * 0.24, 0.16, 0.84);
-      const ex = clamp(0.5 - sideSign * 0.2, 0.16, 0.84);
-      return {
-        activity: 'Fly',
-        expression: 'Happy',
-        x: sx,
-        y: 0.42,
-        moveToX: ex,
-        moveToY: 0.36,
-        flipX: ex < sx,
-      };
-    }
-    default: {
+      activity = rescuer ? 'Wave' : 'Hug';
+      expression = 'Happy';
+      toX = clamp(0.5 + sideSign * 0.07, 0.18, 0.82);
+      toY = groundY;
+      flipX = !isLeft;
+    } else if (tag === 'chase') {
+      activity = 'Run';
+      expression = isLeft ? 'Angry' : 'Surprised';
+      fromX = sIdx === 0 ? (isLeft ? 0.18 : 0.34) : curX;
+      toX = isLeft ? 0.68 : 0.84;
+      toY = groundY;
+      flipX = toX < fromX;
+    } else if (tag === 'fly') {
+      activity = 'Fly';
+      expression = 'Happy';
+      fromY = sIdx === 0 ? 0.42 : curY;
+      toX = clamp(0.5 - sideSign * 0.2, 0.16, 0.84);
+      toY = 0.36;
+      flipX = toX < fromX;
+    } else {
       const mapAct: Record<string, Animation2DState> = {
         dance: 'Dance',
         cry: 'Cry',
@@ -781,18 +1012,40 @@ function stepToVisualState(
         fall: 'Surprised',
         sleep: 'Sad',
       };
-      const px = clamp(0.5 + sideSign * (0.14 + spread) + jitterX, 0.15, 0.85);
-      return {
-        activity: mapAct[tag] || 'Talk (Lip-Sync)',
-        expression: mapExpr[tag] || 'Happy',
-        x: px,
-        y: groundY,
-        moveToX: px,
-        moveToY: groundY,
-        flipX: !isLeft,
-      };
+      activity = mapAct[tag] || 'Talk (Lip-Sync)';
+      expression = mapExpr[tag] || 'Happy';
+      toX = clamp(fromX, 0.15, 0.85);
+      toY = groundY;
+      flipX = !isLeft;
     }
+
+    const dialogue = getStepDialogue(
+      tag,
+      nextTag,
+      actorIdx,
+      isBangla,
+      variationSeed + sIdx
+    );
+
+    built.push({
+      startTime: seg.startTime,
+      endTime: seg.endTime,
+      fromX: Number(fromX.toFixed(3)),
+      fromY: Number(fromY.toFixed(3)),
+      toX: Number(toX.toFixed(3)),
+      toY: Number(toY.toFixed(3)),
+      flipX,
+      activity,
+      expression,
+      handItem: actorIdx === 0 ? handItem : existingActor?.handItem ?? null,
+      dialogue,
+    });
+
+    curX = toX;
+    curY = toY;
   }
+
+  return built;
 }
 
 export function generateLocalSmartStoryScene(
@@ -800,13 +1053,17 @@ export function generateLocalSmartStoryScene(
 ): Record<string, unknown> {
   const prompt = req.prompt.trim();
   const isBangla = /[\u0980-\u09FF]/.test(prompt);
-  const steps = parseSequentialStorySteps(prompt);
-  const bg = detectBackgroundFromPrompt(prompt, steps, req.variationSeed);
-  const effects = detectEffectsFromPrompt(prompt, steps);
-  const castKinds = resolveCastKinds(prompt, req.selectedCharacterIds);
+  const parsedSteps = parseSequentialStorySteps(prompt);
+  const bg = detectBackgroundFromPrompt(prompt, parsedSteps, req.variationSeed);
+  const effects = detectEffectsFromPrompt(prompt, parsedSteps);
+  const castMembers = resolveCastMembers(
+    prompt,
+    req.selectedCharacterIds,
+    req.existingStageActors
+  );
   const groundY = BACKGROUND_META[bg]?.groundY ?? 0.84;
 
-  const rawTotal = steps.reduce((acc, s) => acc + s.duration, 0);
+  const rawTotal = parsedSteps.reduce((acc, s) => acc + s.duration, 0);
   const targetDur = req.targetDuration
     ? req.targetDuration
     : clamp(Math.round(rawTotal * 10) / 10, 5, 16);
@@ -814,17 +1071,14 @@ export function generateLocalSmartStoryScene(
 
   const swapSides = req.variationSeed % 2 === 1;
   const jitterX =
-    req.variationSeed === 0
-      ? 0
-      : ((req.variationSeed % 3) - 1) * 0.03;
+    req.variationSeed === 0 ? 0 : ((req.variationSeed % 3) - 1) * 0.03;
 
-  // Build synchronized sequential timeline cues for each character
   let cursor = 0;
-  const timedSteps = steps.map((st, idx) => {
+  const timedSteps = parsedSteps.map((st, idx) => {
     const segDur = st.duration * scaleDur;
     const startTime = Number(cursor.toFixed(2));
     const endTime =
-      idx === steps.length - 1
+      idx === parsedSteps.length - 1
         ? targetDur
         : Number((cursor + segDur).toFixed(2));
     cursor = endTime;
@@ -833,58 +1087,48 @@ export function generateLocalSmartStoryScene(
 
   const detectedHandItem = detectHandItemFromPrompt(prompt);
 
-  const actors = castKinds.map((kind, actorIdx) => {
-    const label = CHARACTER_2D_META[kind]?.label || 'Character';
-    const actorHandItem = actorIdx === 0 ? detectedHandItem : null;
-    const actionCues: ActorActionCue2D[] = timedSteps.map((seg, sIdx) => {
-      const vis = stepToVisualState(
-        seg.tag,
-        actorIdx,
-        groundY,
-        castKinds.length,
-        swapSides,
-        jitterX
-      );
-      const dialogue =
-        actorIdx === sIdx % Math.min(2, castKinds.length) || timedSteps.length > 1
-          ? getStepDialogue(seg.tag, actorIdx, isBangla, req.variationSeed + sIdx)
-          : '';
-      return {
-        startTime: seg.startTime,
-        endTime: seg.endTime,
-        activity: vis.activity,
-        expression: vis.expression,
-        dialogue,
-        x: vis.x,
-        y: vis.y,
-        moveToX: vis.moveToX,
-        moveToY: vis.moveToY,
-        flipX: vis.flipX,
-        handItem: actorHandItem,
-      };
-    });
-
-    const first = actionCues[0];
+  const actors = castMembers.map((member, actorIdx) => {
+    const existingActor = member.sourceActor;
+    const steps = buildActorStepsFromTags(
+      timedSteps,
+      actorIdx,
+      groundY,
+      castMembers.length,
+      swapSides,
+      jitterX,
+      detectedHandItem,
+      isBangla,
+      req.variationSeed,
+      existingActor
+    );
+    const first = steps[0];
     return {
-      actorType: 'character',
-      kind,
-      name: label,
-      x: first.x ?? 0.4,
-      y: first.y ?? groundY,
-      scale: 1,
+      id: existingActor?.id,
+      actorType: member.actorType,
+      kind: member.propKind ?? member.kind,
+      name: member.name,
+      customImageUrl: existingActor?.customImageUrl,
+      accentColor:
+        existingActor?.accentColor ||
+        (member.actorType === 'prop' && member.propKind
+          ? PROP_2D_META[member.propKind]?.defaultColor
+          : CHARACTER_2D_META[member.kind]?.defaultColor),
+      scale: existingActor?.scale ?? 1,
+      x: first.fromX,
+      y: first.fromY,
       flipX: Boolean(first.flipX),
       activity: first.activity,
       expression: first.expression || 'Happy',
       dialogue: first.dialogue || '',
-      hasMotionPath: Boolean(
-        first.moveToX !== undefined && first.moveToX !== first.x
-      ),
-      moveToX: first.moveToX,
-      moveToY: first.moveToY,
-      handItem: actorHandItem,
+      hasMotionPath:
+        Math.abs(first.toX - first.fromX) > 0.015 ||
+        Math.abs(first.toY - first.fromY) > 0.015,
+      moveToX: first.toX,
+      moveToY: first.toY,
+      handItem: first.handItem ?? null,
       startTime: 0,
       endTime: targetDur,
-      actionCues,
+      steps,
     };
   });
 
@@ -909,7 +1153,13 @@ export async function requestAiDirectedScene(
   req: DirectSceneRequest
 ): Promise<Record<string, unknown>> {
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 8500);
+  const timeoutId = window.setTimeout(() => controller.abort(), 9000);
+
+  const existingCastPayload = (req.existingStageActors || []).map((a) => ({
+    name: a.name,
+    actorType: a.actorType,
+    kind: a.kind,
+  }));
 
   try {
     const res = await fetch('/api/ai/direct-scene', {
@@ -919,6 +1169,7 @@ export async function requestAiDirectedScene(
       body: JSON.stringify({
         prompt: req.prompt,
         selectedCharacterIds: req.selectedCharacterIds,
+        existingCast: existingCastPayload,
         variationSeed: req.variationSeed,
         targetDuration: req.targetDuration,
         previousSummary: req.previousSummary,
@@ -929,17 +1180,119 @@ export async function requestAiDirectedScene(
       const data = (await res.json().catch(() => null)) as {
         scene?: Record<string, unknown>;
       } | null;
-      if (data?.scene && Array.isArray(data.scene.actors) && data.scene.actors.length > 0) {
+      if (
+        data?.scene &&
+        Array.isArray(data.scene.actors) &&
+        data.scene.actors.length > 0
+      ) {
         return data.scene;
       }
     }
   } catch {
-    // Offline, static Vercel 404, 403, 429, or 503 rate-limit -> seamlessly use Local Smart Story Engine!
+    // Offline, static Vercel, missing key, 404, 429, or 503 -> seamless Local Smart Story Engine
   } finally {
     window.clearTimeout(timeoutId);
   }
 
   return generateLocalSmartStoryScene(req);
+}
+
+function normalizeStepsArray(
+  rawList: unknown[],
+  duration: number,
+  fallbackX: number,
+  fallbackY: number,
+  fallbackActivity: Animation2DState,
+  fallbackExpression: Expression2D,
+  fallbackHandItem: ActorHandItem2D | null,
+  existingDurationMismatch: boolean
+): ActorStep2D[] {
+  const rawMaxEnd = rawList.reduce<number>((mx, item) => {
+    const e =
+      item && typeof (item as Record<string, unknown>).endTime === 'number'
+        ? Number((item as Record<string, unknown>).endTime)
+        : 0;
+    return Math.max(mx, e);
+  }, 0);
+
+  const scaleTime =
+    existingDurationMismatch && rawMaxEnd > 0.2 && Math.abs(rawMaxEnd - duration) > 0.15
+      ? duration / rawMaxEnd
+      : 1;
+
+  let prevX = fallbackX;
+  let prevY = fallbackY;
+
+  return rawList.map((rawStep) => {
+    const c = (rawStep || {}) as Record<string, unknown>;
+    const startTime =
+      typeof c.startTime === 'number' && Number.isFinite(c.startTime)
+        ? clamp(Number((c.startTime * scaleTime).toFixed(2)), 0, duration)
+        : 0;
+    const endTime =
+      typeof c.endTime === 'number' && Number.isFinite(c.endTime)
+        ? clamp(
+            Number((c.endTime * scaleTime).toFixed(2)),
+            Math.min(duration, startTime + 0.2),
+            duration
+          )
+        : duration;
+
+    // Support both new steps schema (fromX, fromY, toX, toY) and legacy cues (x, y, moveToX, moveToY)
+    const fromXRaw =
+      typeof c.fromX === 'number' && Number.isFinite(c.fromX)
+        ? c.fromX
+        : typeof c.x === 'number' && Number.isFinite(c.x)
+          ? c.x
+          : prevX;
+    const fromYRaw =
+      typeof c.fromY === 'number' && Number.isFinite(c.fromY)
+        ? c.fromY
+        : typeof c.y === 'number' && Number.isFinite(c.y)
+          ? c.y
+          : prevY;
+
+    const toXRaw =
+      typeof c.toX === 'number' && Number.isFinite(c.toX)
+        ? c.toX
+        : typeof c.moveToX === 'number' && Number.isFinite(c.moveToX)
+          ? c.moveToX
+          : fromXRaw;
+    const toYRaw =
+      typeof c.toY === 'number' && Number.isFinite(c.toY)
+        ? c.toY
+        : typeof c.moveToY === 'number' && Number.isFinite(c.moveToY)
+          ? c.moveToY
+          : fromYRaw;
+
+    const fromX = clamp(Number(fromXRaw.toFixed(3)), 0.08, 0.92);
+    const fromY = clamp(Number(fromYRaw.toFixed(3)), 0.22, 0.94);
+    const toX = clamp(Number(toXRaw.toFixed(3)), 0.08, 0.92);
+    const toY = clamp(Number(toYRaw.toFixed(3)), 0.22, 0.94);
+
+    prevX = toX;
+    prevY = toY;
+
+    return {
+      startTime,
+      endTime,
+      fromX,
+      fromY,
+      toX,
+      toY,
+      flipX: typeof c.flipX === 'boolean' ? c.flipX : undefined,
+      activity: VALID_ACTIVITIES.has(String(c.activity))
+        ? (String(c.activity) as Animation2DState)
+        : fallbackActivity,
+      expression: VALID_EXPRESSIONS.has(String(c.expression))
+        ? (String(c.expression) as Expression2D)
+        : fallbackExpression,
+      handItem:
+        c.handItem !== undefined ? parseAiHandItem(c.handItem) : fallbackHandItem,
+      dialogue:
+        typeof c.dialogue === 'string' ? c.dialogue.trim().slice(0, 140) : '',
+    };
+  });
 }
 
 export function buildScene2DFromAiResult(
@@ -949,16 +1302,18 @@ export function buildScene2DFromAiResult(
     selectedCharacterIds: string[];
     variationCount: number;
     existingScene?: Scene2D | null;
+    preserveStageActors?: SceneActor2D[];
   }
 ): Scene2D {
   const existing = options.existingScene ?? null;
+  const stagePool =
+    options.preserveStageActors ?? existing?.actors ?? [];
 
   const rawBg = typeof raw.backgroundId === 'string' ? raw.backgroundId : '';
   const backgroundId: BackgroundId = VALID_BGS.has(rawBg)
     ? (rawBg as BackgroundId)
     : existing?.backgroundId || 'village';
 
-  // When replacing an existing scene in place, preserve its exact timeline duration!
   const rawDur =
     typeof raw.duration === 'number' && Number.isFinite(raw.duration)
       ? clamp(Number(raw.duration.toFixed(1)), 4, 20)
@@ -981,181 +1336,215 @@ export function buildScene2DFromAiResult(
 
   const groundY = BACKGROUND_META[backgroundId]?.groundY ?? 0.84;
 
+  // Enforce strict cast preservation: check if stagePool should lock actor identities & sprites
+  const validSelected = options.selectedCharacterIds.filter((id) =>
+    VALID_CHARS.has(id)
+  ) as Character2DKind[];
+
+  const stageCharKinds = stagePool
+    .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
+    .map((a) => String(a.kind));
+
+  const lockToStagePool =
+    stagePool.length > 0 &&
+    (validSelected.length === 0 ||
+      (validSelected.length === stageCharKinds.length &&
+        validSelected.every((k, i) => k === stageCharKinds[i])));
+
   const rawActors = Array.isArray(raw.actors) ? raw.actors : [];
-  const generatedActors: SceneActor2D[] = rawActors
-    .slice(0, 6)
-    .map((item, idx) => {
-      const a = (item || {}) as Record<string, unknown>;
-      const isProp = a.actorType === 'prop' && VALID_PROPS.has(String(a.kind));
-      const actorType: 'character' | 'prop' = isProp ? 'prop' : 'character';
+  const usedStageIds = new Set<string>();
 
-      let kind: Character2DKind | Prop2DKind;
-      if (isProp) {
-        kind = String(a.kind) as Prop2DKind;
-      } else {
-        const cand = String(a.kind || '');
-        if (VALID_CHARS.has(cand)) {
-          kind = cand as Character2DKind;
-        } else if (
-          options.selectedCharacterIds[idx] &&
-          VALID_CHARS.has(options.selectedCharacterIds[idx])
-        ) {
-          kind = options.selectedCharacterIds[idx] as Character2DKind;
-        } else {
-          kind = idx % 2 === 0 ? 'boy' : 'girl';
-        }
-      }
+  const targetCount = lockToStagePool
+    ? stagePool.length
+    : Math.max(rawActors.length, validSelected.length > 0 ? validSelected.length : 0);
 
-      const defaultColor =
-        actorType === 'character'
+  const builtActors: SceneActor2D[] = [];
+
+  for (let idx = 0; idx < Math.min(6, targetCount); idx++) {
+    const rawItem = rawActors[idx] ?? rawActors[idx % Math.max(1, rawActors.length)];
+    const a = ((rawItem && typeof rawItem === 'object' ? rawItem : {}) as Record<
+      string,
+      unknown
+    >);
+
+    const lockedActor = lockToStagePool ? stagePool[idx] : undefined;
+    if (lockedActor) usedStageIds.add(lockedActor.id);
+
+    let actorType: 'character' | 'prop';
+    let kind: Character2DKind | Prop2DKind;
+
+    if (lockedActor) {
+      actorType = lockedActor.actorType;
+      kind = lockedActor.kind;
+    } else if (validSelected[idx]) {
+      actorType = 'character';
+      kind = validSelected[idx];
+    } else if (a.actorType === 'prop' && VALID_PROPS.has(String(a.kind))) {
+      actorType = 'prop';
+      kind = String(a.kind) as Prop2DKind;
+    } else {
+      const cand = String(a.kind || '');
+      actorType = 'character';
+      kind = VALID_CHARS.has(cand)
+        ? (cand as Character2DKind)
+        : idx % 2 === 0
+          ? 'girl'
+          : 'boy';
+    }
+
+    const defaultColor =
+      lockedActor?.accentColor ||
+      (kind === 'customSprite'
+        ? '#38BDF8'
+        : actorType === 'character'
           ? CHARACTER_2D_META[kind as Character2DKind].defaultColor
-          : PROP_2D_META[kind as Prop2DKind].defaultColor;
-      const fallbackLabel =
-        actorType === 'character'
+          : PROP_2D_META[kind as Prop2DKind].defaultColor);
+
+    const fallbackLabel =
+      lockedActor?.name ||
+      (kind === 'customSprite'
+        ? 'Custom'
+        : actorType === 'character'
           ? CHARACTER_2D_META[kind as Character2DKind].label
-          : PROP_2D_META[kind as Prop2DKind].label;
+          : PROP_2D_META[kind as Prop2DKind].label);
 
-      const x =
-        typeof a.x === 'number' && Number.isFinite(a.x)
-          ? clamp(Number(a.x.toFixed(3)), 0.1, 0.9)
-          : clamp(0.24 + idx * 0.22, 0.15, 0.85);
-      const y =
-        typeof a.y === 'number' && Number.isFinite(a.y)
-          ? clamp(Number(a.y.toFixed(3)), 0.25, 0.93)
-          : groundY;
-      const scale =
-        typeof a.scale === 'number' && Number.isFinite(a.scale)
-          ? clamp(Number(a.scale.toFixed(2)), 0.65, 1.45)
-          : 1;
+    const x =
+      typeof a.x === 'number' && Number.isFinite(a.x)
+        ? clamp(Number(a.x.toFixed(3)), 0.08, 0.92)
+        : clamp(lockedActor?.x ?? 0.24 + idx * 0.26, 0.12, 0.88);
+    const y =
+      typeof a.y === 'number' && Number.isFinite(a.y)
+        ? clamp(Number(a.y.toFixed(3)), 0.22, 0.94)
+        : lockedActor?.y ?? groundY;
+    const scale =
+      lockedActor?.scale ??
+      (typeof a.scale === 'number' && Number.isFinite(a.scale)
+        ? clamp(Number(a.scale.toFixed(2)), 0.65, 1.45)
+        : 1);
 
-      const activity: Animation2DState = VALID_ACTIVITIES.has(String(a.activity))
-        ? (String(a.activity) as Animation2DState)
-        : 'Idle';
-      const expression: Expression2D = VALID_EXPRESSIONS.has(String(a.expression))
-        ? (String(a.expression) as Expression2D)
-        : 'Happy';
+    const activity: Animation2DState = VALID_ACTIVITIES.has(String(a.activity))
+      ? (String(a.activity) as Animation2DState)
+      : 'Idle';
+    const expression: Expression2D = VALID_EXPRESSIONS.has(String(a.expression))
+      ? (String(a.expression) as Expression2D)
+      : 'Happy';
 
-      const startTime =
-        typeof a.startTime === 'number' && Number.isFinite(a.startTime)
-          ? clamp(Number(a.startTime.toFixed(1)), 0, Math.max(0, duration - 0.8))
-          : 0;
-      const endTime =
-        typeof a.endTime === 'number' && Number.isFinite(a.endTime)
-          ? clamp(Number(a.endTime.toFixed(1)), startTime + 0.6, duration)
-          : duration;
+    const startTime =
+      typeof a.startTime === 'number' && Number.isFinite(a.startTime)
+        ? clamp(Number(a.startTime.toFixed(1)), 0, Math.max(0, duration - 0.8))
+        : 0;
+    const endTime =
+      typeof a.endTime === 'number' && Number.isFinite(a.endTime)
+        ? clamp(Number(a.endTime.toFixed(1)), startTime + 0.6, duration)
+        : duration;
 
-      const hasMotionPath = Boolean(
-        a.hasMotionPath &&
-          typeof a.moveToX === 'number' &&
-          Number.isFinite(a.moveToX)
-      );
-      const moveToX = hasMotionPath
-        ? clamp(Number((a.moveToX as number).toFixed(3)), 0.1, 0.9)
-        : undefined;
-      const moveToY = hasMotionPath
-        ? typeof a.moveToY === 'number' && Number.isFinite(a.moveToY)
-          ? clamp(Number((a.moveToY as number).toFixed(3)), 0.25, 0.93)
-          : y
-        : undefined;
+    const topHandItem =
+      parseAiHandItem(a.handItem) ?? lockedActor?.handItem ?? null;
 
-      const topHandItem = parseAiHandItem(a.handItem);
+    const rawStepsInput = Array.isArray(a.steps)
+      ? a.steps
+      : Array.isArray(a.actionCues)
+        ? a.actionCues
+        : null;
 
-      // Parse optional multi-phase actionCues cleanly
-      let actionCues: ActorActionCue2D[] | undefined;
-      if (Array.isArray(a.actionCues) && a.actionCues.length > 0) {
-        const cueRawDur = a.actionCues.reduce((mx, c) => {
-          const e =
-            c && typeof (c as Record<string, unknown>).endTime === 'number'
-              ? Number((c as Record<string, unknown>).endTime)
-              : 0;
-          return Math.max(mx, e);
-        }, 0);
-        const cueScale =
-          existing && cueRawDur > 0.2 && Math.abs(cueRawDur - duration) > 0.15
-            ? duration / cueRawDur
-            : 1;
-
-        actionCues = a.actionCues.map((rawCue) => {
-          const c = (rawCue || {}) as Record<string, unknown>;
-          const cs =
-            typeof c.startTime === 'number' && Number.isFinite(c.startTime)
-              ? clamp(Number((c.startTime * cueScale).toFixed(2)), 0, duration)
-              : 0;
-          const ce =
-            typeof c.endTime === 'number' && Number.isFinite(c.endTime)
-              ? clamp(
-                  Number((c.endTime * cueScale).toFixed(2)),
-                  Math.min(duration, cs + 0.2),
-                  duration
-                )
-              : duration;
-          return {
-            startTime: cs,
-            endTime: ce,
-            activity: VALID_ACTIVITIES.has(String(c.activity))
-              ? (String(c.activity) as Animation2DState)
-              : activity,
-            expression: VALID_EXPRESSIONS.has(String(c.expression))
-              ? (String(c.expression) as Expression2D)
-              : expression,
-            dialogue:
-              typeof c.dialogue === 'string' ? c.dialogue.trim().slice(0, 140) : '',
-            x:
-              typeof c.x === 'number' && Number.isFinite(c.x)
-                ? clamp(Number(c.x.toFixed(3)), 0.1, 0.9)
-                : x,
-            y:
-              typeof c.y === 'number' && Number.isFinite(c.y)
-                ? clamp(Number(c.y.toFixed(3)), 0.25, 0.93)
-                : y,
-            moveToX:
-              typeof c.moveToX === 'number' && Number.isFinite(c.moveToX)
-                ? clamp(Number(c.moveToX.toFixed(3)), 0.1, 0.9)
-                : undefined,
-            moveToY:
-              typeof c.moveToY === 'number' && Number.isFinite(c.moveToY)
-                ? clamp(Number(c.moveToY.toFixed(3)), 0.25, 0.93)
-                : undefined,
-            flipX: typeof c.flipX === 'boolean' ? c.flipX : undefined,
-            handItem:
-              c.handItem !== undefined ? parseAiHandItem(c.handItem) : topHandItem,
-          };
-        });
-      }
-
-      return {
-        id: uid('actor2d'),
-        actorType,
-        kind,
-        name:
-          typeof a.name === 'string' && a.name.trim()
-            ? a.name.trim().slice(0, 26)
-            : fallbackLabel,
+    let steps: ActorStep2D[];
+    if (rawStepsInput && rawStepsInput.length > 0) {
+      steps = normalizeStepsArray(
+        rawStepsInput,
+        duration,
         x,
         y,
-        scale,
-        flipX: Boolean(a.flipX),
-        expression,
         activity,
-        speed: 1,
-        hasMotionPath,
-        moveToX,
-        moveToY,
-        handItem: topHandItem,
-        dialogue:
-          typeof a.dialogue === 'string' ? a.dialogue.trim().slice(0, 140) : '',
-        accentColor: defaultColor,
-        audio: null,
-        startTime,
-        endTime,
-        actionCues,
-      };
-    });
+        expression,
+        topHandItem,
+        Boolean(existing)
+      );
+    } else {
+      const toX =
+        a.hasMotionPath && typeof a.moveToX === 'number' && Number.isFinite(a.moveToX)
+          ? clamp(Number(a.moveToX.toFixed(3)), 0.08, 0.92)
+          : x;
+      const toY =
+        a.hasMotionPath && typeof a.moveToY === 'number' && Number.isFinite(a.moveToY)
+          ? clamp(Number(a.moveToY.toFixed(3)), 0.22, 0.94)
+          : y;
+      steps = [
+        {
+          startTime,
+          endTime,
+          fromX: x,
+          fromY: y,
+          toX,
+          toY,
+          flipX: Boolean(a.flipX),
+          activity,
+          expression,
+          handItem: topHandItem,
+          dialogue:
+            typeof a.dialogue === 'string' ? a.dialogue.trim().slice(0, 140) : '',
+        },
+      ];
+    }
 
-  // Preserve any custom-uploaded user sprites on the scene when rebuilding in place
-  const preservedCustomSprites = existing
-    ? existing.actors.filter((a) => a.kind === 'customSprite')
-    : [];
+    const first = steps[0];
+    const firstMoves =
+      Math.abs(first.toX - first.fromX) > 0.015 ||
+      Math.abs(first.toY - first.fromY) > 0.015;
+
+    builtActors.push({
+      id: lockedActor?.id || uid('actor2d'),
+      actorType,
+      kind,
+      name:
+        lockedActor?.name ||
+        (typeof a.name === 'string' && a.name.trim()
+          ? a.name.trim().slice(0, 26)
+          : fallbackLabel),
+      customImageUrl: lockedActor?.customImageUrl,
+      x: first.fromX,
+      y: first.fromY,
+      scale,
+      flipX:
+        typeof first.flipX === 'boolean' ? first.flipX : Boolean(a.flipX),
+      expression: first.expression || expression,
+      activity: first.activity || activity,
+      speed: lockedActor?.speed ?? 1,
+      hasMotionPath: firstMoves,
+      moveToX: firstMoves ? first.toX : undefined,
+      moveToY: firstMoves ? first.toY : undefined,
+      handItem: first.handItem ?? topHandItem,
+      dialogue:
+        typeof first.dialogue === 'string'
+          ? first.dialogue
+          : typeof a.dialogue === 'string'
+            ? a.dialogue.trim().slice(0, 140)
+            : '',
+      accentColor: defaultColor,
+      audio: lockedActor?.audio ?? null,
+      startTime: 0,
+      endTime: duration,
+      steps,
+    });
+  }
+
+  // Ensure duplicate default names (e.g. two Girls without custom numbers) read Girl 1, Girl 2
+  const nameCounts = new Map<string, number>();
+  for (const act of builtActors) {
+    nameCounts.set(act.name, (nameCounts.get(act.name) || 0) + 1);
+  }
+  const seenNames = new Map<string, number>();
+  const finalActors = builtActors.map((act) => {
+    const cnt = nameCounts.get(act.name) || 1;
+    if (cnt <= 1) return act;
+    const idx = (seenNames.get(act.name) || 0) + 1;
+    seenNames.set(act.name, idx);
+    return { ...act, name: `${act.name} ${idx}` };
+  });
+
+  // Also preserve any unused custom-uploaded sprites from existing stage
+  const extraCustomSprites = stagePool.filter(
+    (a) => a.kind === 'customSprite' && !usedStageIds.has(a.id)
+  );
 
   return {
     id: existing ? existing.id : uid('sc'),
@@ -1163,14 +1552,19 @@ export function buildScene2DFromAiResult(
     backgroundId,
     customBackground: existing?.customBackground ?? null,
     duration,
-    actors: [...generatedActors, ...preservedCustomSprites],
+    actors: [...finalActors, ...extraCustomSprites],
     audio: existing?.audio ?? null,
     bgm: existing?.bgm ?? null,
     bgmVolume: existing?.bgmVolume ?? 0.35,
     effects,
     effectIntensity,
     aiPromptText: options.promptText.trim(),
-    selectedCharacterIds: [...options.selectedCharacterIds],
+    selectedCharacterIds:
+      options.selectedCharacterIds.length > 0
+        ? [...options.selectedCharacterIds]
+        : finalActors
+            .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
+            .map((a) => a.kind),
     aiVariationCount: options.variationCount,
   };
 }

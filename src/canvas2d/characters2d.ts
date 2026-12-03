@@ -313,15 +313,17 @@ function computeHumanPose(
     }
     case 'Fight / Punch': {
       const punch = Math.max(0, Math.sin(t * 7.5));
-      pose.torsoLean = 0.16 * punch;
-      pose.leftHip = 0.28;
-      pose.rightHip = -0.32;
+      const kick = Math.max(0, -Math.sin(t * 7.5)) * 0.85;
+      pose.hipY = -kick * 0.04;
+      pose.torsoLean = 0.18 * punch - 0.12 * kick;
+      pose.leftHip = 0.28 + kick * 0.15;
+      pose.rightHip = -0.32 - kick * 0.95;
       pose.leftKnee = 0.18;
-      pose.rightKnee = 0.25;
-      pose.rightShoulder = -1.35 * punch - 0.55 * (1 - punch);
-      pose.rightElbow = -0.1 * punch - 1.2 * (1 - punch);
-      pose.leftShoulder = -0.75;
-      pose.leftElbow = -1.35;
+      pose.rightKnee = 0.25 + kick * 0.2;
+      pose.rightShoulder = -1.45 * punch - 0.65 * (1 - punch);
+      pose.rightElbow = -0.08 * punch - 1.25 * (1 - punch);
+      pose.leftShoulder = -0.82 - punch * 0.35;
+      pose.leftElbow = -1.35 + punch * 0.45;
       break;
     }
     case 'Fall Down': {
@@ -1908,7 +1910,7 @@ function drawHuman2D(
     ctx.restore();
   } else if (options.activity === 'Fight / Punch') {
     const punchPeak = Math.sin(options.poseTime * 7.5);
-    if (punchPeak > 0.45) {
+    if (punchPeak > 0.25) {
       ctx.save();
       ctx.rotate(pose.rightShoulder);
       ctx.translate(0, upperArmLen);

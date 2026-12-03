@@ -101,76 +101,122 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
         : 6;
 
     const actors: SceneActor2D[] = Array.isArray(s.actors)
-      ? s.actors.map((a, aIdx) => ({
-          id: typeof a.id === 'string' && a.id ? a.id : `actor-${Date.now()}-${aIdx}`,
-          actorType: a.actorType === 'prop' ? 'prop' : 'character',
-          kind: a.kind || 'boy',
-          name: typeof a.name === 'string' && a.name ? a.name : 'Character',
-          customImageUrl:
-            typeof a.customImageUrl === 'string' && a.customImageUrl
-              ? a.customImageUrl
-              : undefined,
-          x: typeof a.x === 'number' && Number.isFinite(a.x) ? a.x : 0.5,
-          y: typeof a.y === 'number' && Number.isFinite(a.y) ? a.y : 0.83,
-          scale: typeof a.scale === 'number' && Number.isFinite(a.scale) ? a.scale : 1,
-          flipX: Boolean(a.flipX),
-          expression: a.expression || 'Happy',
-          activity: a.activity || 'Idle',
-          speed: typeof a.speed === 'number' && Number.isFinite(a.speed) ? a.speed : 1,
-          hasMotionPath: Boolean(a.hasMotionPath),
-          moveToX: typeof a.moveToX === 'number' ? a.moveToX : undefined,
-          moveToY: typeof a.moveToY === 'number' ? a.moveToY : undefined,
-          handItem:
-            a.handItem && typeof a.handItem === 'object' && a.handItem.id !== 'none'
-              ? {
-                  id: a.handItem.id,
-                  label: typeof a.handItem.label === 'string' ? a.handItem.label : 'Item',
-                  customImageUrl:
-                    typeof a.handItem.customImageUrl === 'string'
-                      ? a.handItem.customImageUrl
-                      : undefined,
-                  scale:
-                    typeof a.handItem.scale === 'number' &&
-                    Number.isFinite(a.handItem.scale)
-                      ? a.handItem.scale
-                      : 1,
-                  rotationDeg:
-                    typeof a.handItem.rotationDeg === 'number' &&
-                    Number.isFinite(a.handItem.rotationDeg)
-                      ? a.handItem.rotationDeg
-                      : 0,
-                }
-              : null,
-          dialogue: typeof a.dialogue === 'string' ? a.dialogue : '',
-          bubbleText: typeof a.bubbleText === 'string' ? a.bubbleText : undefined,
-          accentColor: typeof a.accentColor === 'string' ? a.accentColor : '#3B82F6',
-          audio: a.audio ?? null,
-          startTime:
-            typeof a.startTime === 'number' && Number.isFinite(a.startTime)
-              ? Math.max(0, Math.min(dur - 0.3, a.startTime))
-              : 0,
-          endTime:
-            typeof a.endTime === 'number' && Number.isFinite(a.endTime)
-              ? Math.max(0.4, Math.min(dur, a.endTime))
-              : dur,
-          actionCues: Array.isArray(a.actionCues)
-            ? a.actionCues
-                .filter((c) => c && typeof c === 'object')
-                .map((c) => ({
-                  startTime: typeof c.startTime === 'number' ? c.startTime : 0,
-                  endTime: typeof c.endTime === 'number' ? c.endTime : dur,
-                  activity: c.activity || 'Idle',
-                  expression: c.expression,
-                  dialogue: typeof c.dialogue === 'string' ? c.dialogue : undefined,
-                  x: typeof c.x === 'number' ? c.x : undefined,
-                  y: typeof c.y === 'number' ? c.y : undefined,
-                  moveToX: typeof c.moveToX === 'number' ? c.moveToX : undefined,
-                  moveToY: typeof c.moveToY === 'number' ? c.moveToY : undefined,
-                  flipX: typeof c.flipX === 'boolean' ? c.flipX : undefined,
-                  handItem: c.handItem ?? undefined,
-                }))
-            : undefined,
-        }))
+      ? s.actors.map((rawActor, aIdx) => {
+          const a = (rawActor || {}) as Partial<SceneActor2D> & {
+            actionCues?: Array<Record<string, unknown>>;
+          };
+          const ax = typeof a.x === 'number' && Number.isFinite(a.x) ? a.x : 0.5;
+          const ay = typeof a.y === 'number' && Number.isFinite(a.y) ? a.y : 0.83;
+          const rawSteps = Array.isArray(a.steps)
+            ? a.steps
+            : Array.isArray(a.actionCues)
+              ? a.actionCues
+              : null;
+
+          const normalizedSteps = rawSteps
+            ? rawSteps
+                .filter((st) => st && typeof st === 'object')
+                .map((st) => {
+                  const obj = st as unknown as Record<string, unknown>;
+                  const fx =
+                    typeof obj.fromX === 'number'
+                      ? obj.fromX
+                      : typeof obj.x === 'number'
+                        ? obj.x
+                        : ax;
+                  const fy =
+                    typeof obj.fromY === 'number'
+                      ? obj.fromY
+                      : typeof obj.y === 'number'
+                        ? obj.y
+                        : ay;
+                  const tx =
+                    typeof obj.toX === 'number'
+                      ? obj.toX
+                      : typeof obj.moveToX === 'number'
+                        ? obj.moveToX
+                        : fx;
+                  const ty =
+                    typeof obj.toY === 'number'
+                      ? obj.toY
+                      : typeof obj.moveToY === 'number'
+                        ? obj.moveToY
+                        : fy;
+                  return {
+                    startTime: typeof obj.startTime === 'number' ? obj.startTime : 0,
+                    endTime: typeof obj.endTime === 'number' ? obj.endTime : dur,
+                    fromX: fx,
+                    fromY: fy,
+                    toX: tx,
+                    toY: ty,
+                    flipX: typeof obj.flipX === 'boolean' ? obj.flipX : undefined,
+                    activity: (obj.activity as SceneActor2D['activity']) || 'Idle',
+                    expression: obj.expression as SceneActor2D['expression'],
+                    handItem:
+                      obj.handItem !== undefined
+                        ? (obj.handItem as SceneActor2D['handItem'])
+                        : undefined,
+                    dialogue:
+                      typeof obj.dialogue === 'string' ? obj.dialogue : undefined,
+                  };
+                })
+            : undefined;
+
+          return {
+            id: typeof a.id === 'string' && a.id ? a.id : `actor-${Date.now()}-${aIdx}`,
+            actorType: a.actorType === 'prop' ? 'prop' : 'character',
+            kind: a.kind || 'boy',
+            name: typeof a.name === 'string' && a.name ? a.name : 'Character',
+            customImageUrl:
+              typeof a.customImageUrl === 'string' && a.customImageUrl
+                ? a.customImageUrl
+                : undefined,
+            x: ax,
+            y: ay,
+            scale: typeof a.scale === 'number' && Number.isFinite(a.scale) ? a.scale : 1,
+            flipX: Boolean(a.flipX),
+            expression: a.expression || 'Happy',
+            activity: a.activity || 'Idle',
+            speed: typeof a.speed === 'number' && Number.isFinite(a.speed) ? a.speed : 1,
+            hasMotionPath: Boolean(a.hasMotionPath),
+            moveToX: typeof a.moveToX === 'number' ? a.moveToX : undefined,
+            moveToY: typeof a.moveToY === 'number' ? a.moveToY : undefined,
+            handItem:
+              a.handItem && typeof a.handItem === 'object' && a.handItem.id !== 'none'
+                ? {
+                    id: a.handItem.id,
+                    label: typeof a.handItem.label === 'string' ? a.handItem.label : 'Item',
+                    customImageUrl:
+                      typeof a.handItem.customImageUrl === 'string'
+                        ? a.handItem.customImageUrl
+                        : undefined,
+                    scale:
+                      typeof a.handItem.scale === 'number' &&
+                      Number.isFinite(a.handItem.scale)
+                        ? a.handItem.scale
+                        : 1,
+                    rotationDeg:
+                      typeof a.handItem.rotationDeg === 'number' &&
+                      Number.isFinite(a.handItem.rotationDeg)
+                        ? a.handItem.rotationDeg
+                        : 0,
+                  }
+                : null,
+            dialogue: typeof a.dialogue === 'string' ? a.dialogue : '',
+            bubbleText: typeof a.bubbleText === 'string' ? a.bubbleText : undefined,
+            accentColor: typeof a.accentColor === 'string' ? a.accentColor : '#3B82F6',
+            audio: a.audio ?? null,
+            startTime:
+              typeof a.startTime === 'number' && Number.isFinite(a.startTime)
+                ? Math.max(0, Math.min(dur - 0.3, a.startTime))
+                : 0,
+            endTime:
+              typeof a.endTime === 'number' && Number.isFinite(a.endTime)
+                ? Math.max(0.4, Math.min(dur, a.endTime))
+                : dur,
+            steps: normalizedSteps,
+          };
+        })
       : [];
 
     const effects: Effect2DId[] | undefined = Array.isArray(s.effects)

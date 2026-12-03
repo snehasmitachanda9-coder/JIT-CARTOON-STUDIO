@@ -414,6 +414,16 @@ Place 2 to 4 actors per scene on ground coordinates X in [-3.5, 3.5], Z in [-2.5
           .filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
           .slice(0, 8)
       : [];
+    const existingCast: Array<{ name?: string; actorType?: string; kind?: string }> = Array.isArray(
+      req.body?.existingCast
+    )
+      ? (req.body.existingCast as unknown[])
+          .filter(
+            (c): c is { name?: string; actorType?: string; kind?: string } =>
+              Boolean(c && typeof c === 'object')
+          )
+          .slice(0, 8)
+      : [];
     const variationSeed =
       typeof req.body?.variationSeed === 'number' && Number.isFinite(req.body.variationSeed)
         ? Math.max(0, Math.floor(req.body.variationSeed))
@@ -442,7 +452,7 @@ Place 2 to 4 actors per scene on ground coordinates X in [-3.5, 3.5], Z in [-2.5
     const hasBengali = /[\u0980-\u09FF]/.test(prompt);
     const variationNotes =
       variationSeed > 0
-        ? `REBUILD VARIATION #${variationSeed}: Generate a noticeably FRESH variation of the exact same prompt! Vary character X/Y positions, flipX facing directions, walk-path destinations (moveToX/moveToY), staggered actor startTime/endTime entrances, expressive facial expressions, nuanced activity choices, and fresh natural dialogue phrasing—while keeping every story event and selected character true to the prompt.${
+        ? `REBUILD VARIATION #${variationSeed}: Generate a noticeably FRESH variation of the exact same prompt! Vary character X/Y positions, flipX facing directions, walk-path destinations, expressive facial expressions, nuanced activity choices, and fresh natural dialogue phrasing—while keeping every story event and selected character strictly true to the prompt.${
             previousSummary ? `\nAvoid repeating this previous layout & dialogue verbatim: ${previousSummary}` : ''
           }`
         : 'Create the primary, clearest animated staging for the prompt.';
@@ -451,21 +461,31 @@ Place 2 to 4 actors per scene on ground coordinates X in [-3.5, 3.5], Z in [-2.5
       ? `IMPORTANT: Set scene duration to EXACTLY ${targetDuration} seconds so timeline alignment stays locked.`
       : 'Choose a natural scene duration between 5 and 12 seconds.';
 
+    const castInstruction =
+      existingCast.length > 0
+        ? `STRICT CAST PRESERVATION: The stage ALREADY contains these exact characters/props in order: ${existingCast
+            .map(
+              (c, idx) =>
+                `#${idx + 1} "${String(c.name || 'Character')}" (${String(c.actorType || 'character')}:${String(c.kind || 'girl')})`
+            )
+            .join(', ')}. NEVER swap, replace, or turn two Girls into a Boy and Girl! Return the EXACT same actors in the exact same order.`
+        : selectedCharacterIds.length > 0
+          ? `STRICT SELECTED CAST: Use these EXACT character kinds in order (preserve duplicates such as two 'girl's!): ${selectedCharacterIds.join(', ')}. NEVER swap a selected kind for another.`
+          : 'Detect the exact cast mentioned in the prompt (including plurals like "both girls" or "দুটি মেয়ে" = two "girl" actors!). Never insert random unrelated characters.';
+
     try {
       const response = await generateWithFallback(ai, {
         contents: `Direct a lively 2D animated cartoon scene for this user prompt:
 "${prompt}"
 
-Selected cast characters requested by user: ${
-          selectedCharacterIds.length > 0 ? selectedCharacterIds.join(', ') : 'Auto-pick best matching characters (1 to 3)'
-        }.
+${castInstruction}
 ${durationInstruction}
 ${variationNotes}
 
 Language rule: ${
           hasBengali
-            ? 'The prompt uses Bengali. Write natural, expressive Bengali dialogue and scene title (with optional short English labels if needed).'
-            : 'Match the language and tone of the prompt cleanly in dialogue and scene title.'
+            ? 'The prompt uses Bengali. Write natural, expressive Bengali dialogue and scene title (matching the story emotion).'
+            : 'Match the language, emotion, and tone of the prompt accurately in dialogue and scene title. Never use generic filler phrases like "Let us walk together".'
         }
 
 Strict allowed values:
@@ -477,12 +497,19 @@ Strict allowed values:
 - expressions: Happy, Sad, Angry, Laughing, Cry, Surprised, Scared, Love Eyes
 - optional handItem object (when character holds something): { id: one of "none"|"phone"|"umbrella"|"bag"|"book"|"teaCup"|"stick"|"flower"|"mic"|"money"|"gift"|"torch"|"batSword", label: string, scale: 1, rotationDeg: 0 }
 - Stage coordinate space: x in [0.14, 0.86], y in [0.68, 0.89] (ground level ~0.82-0.86; birds flying can use y ~0.35), scale in [0.82, 1.2], flipX false = facing right, true = facing left.
-- If a character has multiple sequential actions ("fight and after fight hug and clap"), populate actionCues with ordered segments [startTime, endTime, activity, expression, dialogue, x, y, moveToX, moveToY, flipX, handItem] spanning [0, duration]!
-- If a character walks/runs across stage, set hasMotionPath=true and provide moveToX, moveToY distinct from x, y.
-- Stagger actor startTime and endTime inside [0, duration] so conversations and entrances flow naturally!`,
+- CRITICAL SEQUENTIAL TIMELINE RULES ("steps" array on EVERY actor):
+  * ALWAYS populate "steps" as ordered chronological keyframes spanning [0, duration] with NO gaps and NO teleporting (step[i].fromX = step[i-1].toX)!
+  * Example: If prompt says "as both the girls approach each other make them fight" (duration 6s):
+    - Left Girl (#1):
+      Step 1 (0.0 -> 2.5s): fromX 0.18, fromY 0.84 -> toX 0.42, toY 0.84, flipX false, activity "Walk", expression "Angry", confrontational dialogue
+      Step 2 (2.5 -> 6.0s): fromX 0.42, fromY 0.84 -> toX 0.42, toY 0.84, flipX false, activity "Fight / Punch", expression "Angry", fight dialogue
+    - Right Girl (#2):
+      Step 1 (0.0 -> 2.5s): fromX 0.82, fromY 0.84 -> toX 0.58, toY 0.84, flipX true, activity "Walk", expression "Angry", confrontational dialogue
+      Step 2 (2.5 -> 6.0s): fromX 0.58, fromY 0.84 -> toX 0.58, toY 0.84, flipX true, activity "Fight / Punch", expression "Angry", fight dialogue
+  * Never switch to unrelated happy/friendly activities or "Let us walk together" if the prompt asks for conflict/crying/fear!`,
         config: {
           systemInstruction:
-            'You are the AI Cartoon Director for JIT 2D Cartoon Studio. Output crisp, visually expressive 2D cartoon staging JSON with zero markdown.',
+            'You are the AI Cartoon Director for JIT 2D Cartoon Studio. Output crisp, deterministically sequenced 2D cartoon staging JSON with zero markdown.',
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
           responseSchema: {
@@ -525,22 +552,31 @@ Strict allowed values:
                     },
                     startTime: { type: Type.NUMBER },
                     endTime: { type: Type.NUMBER },
-                    actionCues: {
+                    steps: {
                       type: Type.ARRAY,
                       items: {
                         type: Type.OBJECT,
                         properties: {
                           startTime: { type: Type.NUMBER },
                           endTime: { type: Type.NUMBER },
+                          fromX: { type: Type.NUMBER },
+                          fromY: { type: Type.NUMBER },
+                          toX: { type: Type.NUMBER },
+                          toY: { type: Type.NUMBER },
+                          flipX: { type: Type.BOOLEAN },
                           activity: { type: Type.STRING },
                           expression: { type: Type.STRING },
                           dialogue: { type: Type.STRING },
-                          x: { type: Type.NUMBER },
-                          y: { type: Type.NUMBER },
-                          moveToX: { type: Type.NUMBER },
-                          moveToY: { type: Type.NUMBER },
-                          flipX: { type: Type.BOOLEAN },
                         },
+                        required: [
+                          'startTime',
+                          'endTime',
+                          'fromX',
+                          'fromY',
+                          'toX',
+                          'toY',
+                          'activity',
+                        ],
                       },
                     },
                   },
@@ -556,6 +592,7 @@ Strict allowed values:
                     'dialogue',
                     'startTime',
                     'endTime',
+                    'steps',
                   ],
                 },
               },

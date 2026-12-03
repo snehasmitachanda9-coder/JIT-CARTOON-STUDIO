@@ -200,22 +200,22 @@ export interface SceneActor2D {
   /** Clip start & end inside scene (seconds) */
   startTime: number;
   endTime: number;
-  /** Optional sequential multi-step action cues (e.g. 0-2.5s Fight -> 2.5-4.5s Hug -> 4.5-6.5s Clap) */
-  actionCues?: ActorActionCue2D[];
+  /** Single source of truth deterministic timeline steps for this actor */
+  steps?: ActorStep2D[];
 }
 
-export interface ActorActionCue2D {
+export interface ActorStep2D {
   startTime: number;
   endTime: number;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  flipX?: boolean;
   activity: Animation2DState;
   expression?: Expression2D;
-  dialogue?: string;
-  x?: number;
-  y?: number;
-  moveToX?: number;
-  moveToY?: number;
-  flipX?: boolean;
   handItem?: ActorHandItem2D | null;
+  dialogue?: string;
 }
 
 export type SelectionTarget =

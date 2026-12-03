@@ -70,7 +70,10 @@ interface BottomDockProps {
   isAiGenerating: boolean;
   aiError: string | null;
   onChangeAiPrompt: (text: string) => void;
-  onToggleAiChar: (charKind: string) => void;
+  onAddAiChar: (charKind: string) => void;
+  onRemoveAiCharAt: (index: number) => void;
+  onUseStageCast: () => void;
+  onClearAiCast: () => void;
   onSetAiTargetSceneId: (sceneId: string | null) => void;
   onSubmitAiDirector: () => void;
   onSetActiveTab: (tab: DockTab) => void;
@@ -218,7 +221,10 @@ export function BottomDock({
   isAiGenerating,
   aiError,
   onChangeAiPrompt,
-  onToggleAiChar,
+  onAddAiChar,
+  onRemoveAiCharAt,
+  onUseStageCast,
+  onClearAiCast,
   onSetAiTargetSceneId,
   onSubmitAiDirector,
   onSetActiveTab,
@@ -1410,7 +1416,7 @@ export function BottomDock({
                         type="button"
                         onClick={() =>
                           onChangeAiPrompt(
-                            'গ্রামের রাস্তায় রাজু ও মিনা মারামারি করছে, তারপর তারা দুজন জড়িয়ে ধরে হাততালি দিচ্ছে।'
+                            'দুটি মেয়ে কাছাকাছি এসে মারামারি করছে'
                           )
                         }
                         className="h-7 px-2 rounded-lg bg-[#161F32] hover:bg-[#1E2B45] border border-white/10 text-[10px] text-sky-200 cursor-pointer"
@@ -1421,12 +1427,12 @@ export function BottomDock({
                         type="button"
                         onClick={() =>
                           onChangeAiPrompt(
-                            'They fight each other and after fight they hug and clap.'
+                            'As both the girls approach each other make them fight'
                           )
                         }
                         className="h-7 px-2 rounded-lg bg-[#161F32] hover:bg-[#1E2B45] border border-white/10 text-[10px] text-amber-200 cursor-pointer"
                       >
-                        Multi-Step Demo
+                        Walk → Fight Demo
                       </button>
                     </div>
                   )}
@@ -1437,25 +1443,75 @@ export function BottomDock({
                   value={aiPromptDraft}
                   onChange={(e) => onChangeAiPrompt(e.target.value)}
                   maxLength={1500}
-                  placeholder="Describe your scene in Bangla or English (e.g. 'they fight each other and after fight they hug and clap' or 'রাজু ও মিনা মারামারি করে পরে জড়িয়ে ধরে হাততালি দিচ্ছে')"
+                  placeholder="Describe your scene in Bangla or English (e.g. 'As both the girls approach each other make them fight' or 'দুটি মেয়ে কাছাকাছি এসে মারামারি করছে')"
                   className="w-full px-3 py-2 rounded-xl bg-[#070A11] border border-violet-400/35 focus:border-violet-400 text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none resize-none"
                 />
 
-                {/* Cast Character Selection */}
-                <div className="space-y-1">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Select Cast Characters ({aiSelectedCharIds.length} selected)
+                {/* Multi-Instance Cast Selection + Stage Cast Preservation */}
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Cast ({aiSelectedCharIds.length === 0 ? 'Auto-detect from prompt' : `${aiSelectedCharIds.length} selected — tap again to add duplicate`})
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {scene.actors.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={onUseStageCast}
+                          className="h-6 px-2 rounded-md bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-[10px] font-semibold cursor-pointer"
+                        >
+                          Use Stage Cast ({scene.actors.length})
+                        </button>
+                      )}
+                      {aiSelectedCharIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={onClearAiCast}
+                          className="h-6 px-2 rounded-md bg-white/8 hover:bg-white/15 text-slate-300 text-[10px] font-semibold cursor-pointer"
+                        >
+                          Clear (Auto)
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {aiSelectedCharIds.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {aiSelectedCharIds.map((kind, slotIdx) => {
+                        const meta = CHARACTER_2D_META[kind as Character2DKind];
+                        return (
+                          <span
+                            key={`${kind}-${slotIdx}`}
+                            className="inline-flex items-center gap-1 h-7 pl-2 pr-1 rounded-lg bg-violet-500/30 border border-violet-300/70 text-[11px] font-bold text-white"
+                          >
+                            <span>
+                              #{slotIdx + 1} {meta?.label ?? kind}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onRemoveAiCharAt(slotIdx)}
+                              aria-label={`Remove ${meta?.label ?? kind} #${slotIdx + 1}`}
+                              className="w-5 h-5 rounded hover:bg-rose-500 flex items-center justify-center cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                     {CHARACTER_KINDS_LIST.map((kind) => {
-                      const active = aiSelectedCharIds.includes(kind);
+                      const count = aiSelectedCharIds.filter((c) => c === kind).length;
+                      const active = count > 0;
                       const meta = CHARACTER_2D_META[kind];
                       const thumb = actorThumbs[`character:${kind}`];
                       return (
                         <button
                           key={kind}
                           type="button"
-                          onClick={() => onToggleAiChar(kind)}
+                          onClick={() => onAddAiChar(kind)}
                           className={`min-h-[36px] pl-1.5 pr-2.5 py-1 rounded-xl border flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
                             active
                               ? 'bg-violet-500/30 border-violet-300 text-white'
@@ -1474,8 +1530,10 @@ export function BottomDock({
                           <span className="text-[11px] font-semibold whitespace-nowrap">
                             {meta.label}
                           </span>
-                          {active && (
-                            <Check className="w-3 h-3 text-emerald-300 shrink-0" />
+                          {count > 0 && (
+                            <span className="px-1 py-0.5 rounded bg-emerald-500/30 text-emerald-200 text-[10px] font-bold">
+                              ×{count}
+                            </span>
                           )}
                         </button>
                       );
