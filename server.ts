@@ -110,10 +110,27 @@ async function generateWithFallback(
   ai: GoogleGenAI,
   params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>
 ) {
-  return await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    ...params,
-  });
+  try {
+    return await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      ...params,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (
+      msg.includes('503') ||
+      msg.includes('429') ||
+      msg.includes('404') ||
+      msg.toLowerCase().includes('unavailable') ||
+      msg.toLowerCase().includes('high demand')
+    ) {
+      return await ai.models.generateContent({
+        model: 'gemini-3.1-flash-lite',
+        ...params,
+      });
+    }
+    throw err;
+  }
 }
 
 async function startServer() {
@@ -456,9 +473,10 @@ Strict allowed values:
 - effects (optional array from): day, night, rain, snow, smoke, wind, ice, love, balloons, lightning, fire, confetti, sparkles
 - character kinds (actorType="character"): boy, girl, studentBoy, studentGirl, teacher, teacherFemale, businessman, doctor, nurse, police, farmer, chef, shopkeeper, villagerMan, villagerWoman, kid, baby, grandfather, superhero, princess, monster, dog, cat, bird, cow, lion
 - prop kinds (actorType="prop"): table, diningTable, chair, sofa, bed, tv, car, bus, bicycle, motorcycle, boat, villageHut, cityBuilding, tree, flower, phone, laptop, schoolBoard, foodPlate, teaCup, moneyBag, giftBox, football, umbrella, fireCamp
-- activities: Idle, Walk, Run, Talk (Lip-Sync), Sit, Wave, Point, Dance, Jump, Eat, Drink, Sleep, Read Book, Write, Phone Call, Clap, Think, Scared / Shiver, Fight / Punch, Fall Down, Pray / Namaste, Drive, Exercise, Fly
+- activities: Idle, Walk, Run, Talk (Lip-Sync), Sit, Wave, Point, Dance, Jump, Eat, Drink, Sleep, Read Book, Write, Phone Call, Clap, Think, Scared / Shiver, Fight / Punch, Fall Down, Pray / Namaste, Drive, Exercise, Fly, Hug, Push, Swim
 - expressions: Happy, Sad, Angry, Laughing, Cry, Surprised, Scared, Love Eyes
 - Stage coordinate space: x in [0.14, 0.86], y in [0.68, 0.89] (ground level ~0.82-0.86; birds flying can use y ~0.35), scale in [0.82, 1.2], flipX false = facing right, true = facing left.
+- If a character has multiple sequential actions ("fight and after fight hug and clap"), populate actionCues with ordered segments [startTime, endTime, activity, expression, dialogue, x, y, moveToX, moveToY, flipX] spanning [0, duration]!
 - If a character walks/runs across stage, set hasMotionPath=true and provide moveToX, moveToY distinct from x, y.
 - Stagger actor startTime and endTime inside [0, duration] so conversations and entrances flow naturally!`,
         config: {
@@ -497,6 +515,24 @@ Strict allowed values:
                     moveToY: { type: Type.NUMBER },
                     startTime: { type: Type.NUMBER },
                     endTime: { type: Type.NUMBER },
+                    actionCues: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          startTime: { type: Type.NUMBER },
+                          endTime: { type: Type.NUMBER },
+                          activity: { type: Type.STRING },
+                          expression: { type: Type.STRING },
+                          dialogue: { type: Type.STRING },
+                          x: { type: Type.NUMBER },
+                          y: { type: Type.NUMBER },
+                          moveToX: { type: Type.NUMBER },
+                          moveToY: { type: Type.NUMBER },
+                          flipX: { type: Type.BOOLEAN },
+                        },
+                      },
+                    },
                   },
                   required: [
                     'actorType',

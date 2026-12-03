@@ -96,7 +96,10 @@ export type Animation2DState =
   | 'Pray / Namaste'
   | 'Drive'
   | 'Exercise'
-  | 'Fly';
+  | 'Fly'
+  | 'Hug'
+  | 'Push'
+  | 'Swim';
 
 export type Expression2D =
   | 'Happy'
@@ -168,6 +171,21 @@ export interface SceneActor2D {
   /** Clip start & end inside scene (seconds) */
   startTime: number;
   endTime: number;
+  /** Optional sequential multi-step action cues (e.g. 0-2.5s Fight -> 2.5-4.5s Hug -> 4.5-6.5s Clap) */
+  actionCues?: ActorActionCue2D[];
+}
+
+export interface ActorActionCue2D {
+  startTime: number;
+  endTime: number;
+  activity: Animation2DState;
+  expression?: Expression2D;
+  dialogue?: string;
+  x?: number;
+  y?: number;
+  moveToX?: number;
+  moveToY?: number;
+  flipX?: boolean;
 }
 
 export interface Scene2D {
@@ -514,6 +532,9 @@ export const CHARACTER_ANIMATIONS_2D: Animation2DState[] = [
   'Drive',
   'Exercise',
   'Fly',
+  'Hug',
+  'Push',
+  'Swim',
 ];
 
 export const PROP_ANIMATIONS_2D: Animation2DState[] = [

@@ -48,8 +48,49 @@ export function computeActorRuntimeState(
   let normX = clamp(actor.x, 0.04, 0.96);
   let normY = clamp(actor.y, 0.16, 0.97);
   let flipX = Boolean(actor.flipX);
+  let activity = inActiveWindow ? actor.activity : 'Idle';
+  let expression = actor.expression;
+  let dialogue = actor.dialogue;
 
-  if (
+  if (actor.actionCues && actor.actionCues.length > 0) {
+    const sorted = actor.actionCues;
+    const activeCue =
+      sorted.find((c) => localTime >= c.startTime && localTime <= c.endTime) ||
+      (localTime < sorted[0].startTime
+        ? sorted[0]
+        : sorted[sorted.length - 1]);
+
+    const cStart = activeCue.startTime;
+    const cEnd = Math.max(cStart + 0.15, activeCue.endTime);
+    const sx = clamp(activeCue.x ?? actor.x, 0.04, 0.96);
+    const sy = clamp(activeCue.y ?? actor.y, 0.16, 0.97);
+    if (
+      typeof activeCue.moveToX === 'number' ||
+      typeof activeCue.moveToY === 'number'
+    ) {
+      const rawT =
+        localTime <= cStart
+          ? 0
+          : localTime >= cEnd
+            ? 1
+            : (localTime - cStart) / (cEnd - cStart);
+      const u = clamp(rawT, 0, 1);
+      const tx = clamp(activeCue.moveToX ?? sx, 0.04, 0.96);
+      const ty = clamp(activeCue.moveToY ?? sy, 0.16, 0.97);
+      normX = sx + (tx - sx) * u;
+      normY = sy + (ty - sy) * u;
+    } else {
+      normX = sx;
+      normY = sy;
+    }
+
+    if (typeof activeCue.flipX === 'boolean') {
+      flipX = activeCue.flipX;
+    }
+    activity = inActiveWindow ? activeCue.activity : 'Idle';
+    if (activeCue.expression) expression = activeCue.expression;
+    if (typeof activeCue.dialogue === 'string') dialogue = activeCue.dialogue;
+  } else if (
     actor.hasMotionPath &&
     typeof actor.moveToX === 'number' &&
     typeof actor.moveToY === 'number'
@@ -67,7 +108,6 @@ export function computeActorRuntimeState(
     }
   }
 
-  const activity = inActiveWindow ? actor.activity : 'Idle';
   const poseTime = localTime * speed;
 
   // Deterministic eye blinking (around every 3.4s for 140ms)
@@ -81,8 +121,8 @@ export function computeActorRuntimeState(
   } else if (
     inActiveWindow &&
     (isTtsSpeaking ||
-      actor.activity === 'Talk (Lip-Sync)' ||
-      (actor.dialogue.trim().length > 0 && actor.audio))
+      activity === 'Talk (Lip-Sync)' ||
+      (dialogue.trim().length > 0 && actor.audio))
   ) {
     lipOpen = Math.max(
       0,
@@ -97,6 +137,8 @@ export function computeActorRuntimeState(
     normY,
     flipX,
     activity,
+    expression,
+    dialogue,
     poseTime,
     blinkClosed,
     lipOpen,
@@ -205,17 +247,17 @@ export function renderSceneAtTime(
   for (const item of resolved) {
     const { actor, state, cx, cy } = item;
     const showBubble =
-      actor.dialogue.trim().length > 0 &&
+      state.dialogue.trim().length > 0 &&
       (state.inActiveWindow || options.isEditing);
 
     const bounds = drawActor2D(ctx, actor, cx, cy, width, height, state.flipX, {
       activity: state.activity,
-      expression: actor.expression,
+      expression: state.expression,
       poseTime: state.poseTime,
       blinkClosed: state.blinkClosed,
       lipOpen: state.lipOpen,
       showBubble,
-      dialogueText: actor.dialogue,
+      dialogueText: state.dialogue,
       onCustomImageReady: options.onCustomImageReady,
     });
 

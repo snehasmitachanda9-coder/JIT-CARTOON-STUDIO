@@ -110,6 +110,9 @@ const ACTIVITY_EMOJI: Record<Animation2DState, string> = {
   Drive: '🚗',
   Exercise: '🏋️',
   Fly: '🦸',
+  Hug: '🫂',
+  Push: '🫸',
+  Swim: '🏊',
 };
 
 const ACTIVITY_SHORT_LABEL: Partial<Record<Animation2DState, string>> = {
@@ -420,7 +423,7 @@ export function BottomDock({
             <span className="text-xs font-bold text-amber-300 truncate">
               {activeTab === 'library' && 'Characters, Props & Custom Image Upload'}
               {activeTab === 'background' && 'Scene Background & Photo Upload'}
-              {activeTab === 'action' && '24 Actions & 8 Facial Expressions'}
+              {activeTab === 'action' && '24+ Actions & 8 Facial Expressions'}
               {activeTab === 'walk' && 'Walk Path (Start Point → Destination)'}
               {activeTab === 'effects' && 'Scene Weather & Animated Effects'}
               {activeTab === 'voice' && 'Voiceover, Lip-Sync & Music'}
@@ -442,7 +445,11 @@ export function BottomDock({
             </button>
           </div>
 
-          <div className="p-2.5 sm:p-3 overflow-y-auto studio-scroll flex-1 space-y-2.5">
+          <div
+            className={`p-2.5 sm:p-3 overflow-y-auto studio-scroll flex-1 space-y-2.5 ${
+              activeTab === 'aiDirector' ? 'pb-24 max-h-[42vh]' : ''
+            }`}
+          >
             {/* 1. + CHARACTER & PROPS + CUSTOM SPRITE UPLOAD */}
             {activeTab === 'library' && (
               <div className="space-y-2.5">
@@ -1126,11 +1133,11 @@ export function BottomDock({
             {activeTab === 'aiDirector' && (
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => onSetAiTargetSceneId(null)}
-                      className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                      className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
                         aiTargetScene === null
                           ? 'bg-violet-500 text-white border-violet-300'
                           : 'bg-[#151D2E] text-slate-300 border-white/10 hover:border-white/25'
@@ -1141,13 +1148,36 @@ export function BottomDock({
                     <button
                       type="button"
                       onClick={() => onSetAiTargetSceneId(scene.id)}
-                      className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                      className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
                         aiTargetScene?.id === scene.id
                           ? 'bg-amber-500 text-slate-950 border-amber-300'
                           : 'bg-[#151D2E] text-slate-300 border-white/10 hover:border-white/25'
                       }`}
                     >
                       Rebuild &ldquo;{scene.title}&rdquo; ({scene.duration}s)
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isAiGenerating || !aiPromptDraft.trim()}
+                      onClick={onSubmitAiDirector}
+                      className="h-8 px-3.5 rounded-lg bg-gradient-to-r from-violet-500 to-amber-500 hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap"
+                    >
+                      {isAiGenerating ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>
+                            {aiTargetScene ? 'Rebuilding...' : 'Generating...'}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>
+                            {aiTargetScene ? '🔄 Rebuild Scene' : '✨ Generate Animation'}
+                          </span>
+                        </>
+                      )}
                     </button>
                   </div>
 
@@ -1157,7 +1187,7 @@ export function BottomDock({
                         type="button"
                         onClick={() =>
                           onChangeAiPrompt(
-                            'গ্রামের রাস্তায় রাজু ও মিনা হাসিমুখে কথা বলছে, হঠাৎ ঝুম বৃষ্টি নামল এবং বাজ পড়ল।'
+                            'গ্রামের রাস্তায় রাজু ও মিনা মারামারি করছে, তারপর তারা দুজন জড়িয়ে ধরে হাততালি দিচ্ছে।'
                           )
                         }
                         className="h-7 px-2 rounded-lg bg-[#161F32] hover:bg-[#1E2B45] border border-white/10 text-[10px] text-sky-200 cursor-pointer"
@@ -1168,12 +1198,12 @@ export function BottomDock({
                         type="button"
                         onClick={() =>
                           onChangeAiPrompt(
-                            'In a sunny park, a joyful superhero and dog dance together while balloons float in the sky.'
+                            'They fight each other and after fight they hug and clap.'
                           )
                         }
                         className="h-7 px-2 rounded-lg bg-[#161F32] hover:bg-[#1E2B45] border border-white/10 text-[10px] text-amber-200 cursor-pointer"
                       >
-                        English Sample
+                        Multi-Step Demo
                       </button>
                     </div>
                   )}
@@ -1184,7 +1214,7 @@ export function BottomDock({
                   value={aiPromptDraft}
                   onChange={(e) => onChangeAiPrompt(e.target.value)}
                   maxLength={1500}
-                  placeholder="Describe your scene in Bangla or English (e.g. রাজু আর মিনা ক্লাসরুমে কথা বলছে, তারপর মিনা নাচতে শুরু করল...)"
+                  placeholder="Describe your scene in Bangla or English (e.g. 'they fight each other and after fight they hug and clap' or 'রাজু ও মিনা মারামারি করে পরে জড়িয়ে ধরে হাততালি দিচ্ছে')"
                   className="w-full px-3 py-2 rounded-xl bg-[#070A11] border border-violet-400/35 focus:border-violet-400 text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none resize-none"
                 />
 
@@ -1231,35 +1261,10 @@ export function BottomDock({
                 </div>
 
                 {aiError && (
-                  <div className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200">
+                  <div className="px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-200">
                     {aiError}
                   </div>
                 )}
-
-                <div className="flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    disabled={isAiGenerating || !aiPromptDraft.trim()}
-                    onClick={onSubmitAiDirector}
-                    className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-violet-500 to-amber-500 hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-bold text-xs sm:text-sm flex items-center gap-2 cursor-pointer shadow-md"
-                  >
-                    {isAiGenerating ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>
-                          {aiTargetScene ? 'Rebuilding Scene...' : 'Generating Scene...'}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-4 h-4" />
-                        <span>
-                          {aiTargetScene ? '✨ Rebuild Scene' : '✨ Generate Scene'}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                </div>
               </div>
             )}
           </div>

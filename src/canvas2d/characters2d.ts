@@ -377,6 +377,46 @@ function computeHumanPose(
       pose.rightHip = 0.08;
       break;
     }
+    case 'Hug': {
+      const hugPulse = Math.sin(t * 4.5) * 0.08;
+      pose.hipY = 0.02;
+      pose.torsoLean = 0.14;
+      pose.headTilt = 0.14 + hugPulse * 0.25;
+      pose.leftShoulder = -1.25 + hugPulse;
+      pose.leftElbow = -0.55;
+      pose.rightShoulder = -1.35 - hugPulse;
+      pose.rightElbow = -0.62;
+      pose.leftHip = 0.06;
+      pose.rightHip = -0.06;
+      break;
+    }
+    case 'Push': {
+      const shove = (Math.sin(t * 6.5) + 1) * 0.5;
+      pose.hipY = 0.04;
+      pose.torsoLean = 0.22 + shove * 0.12;
+      pose.headTilt = -0.05;
+      pose.leftShoulder = -1.28 - shove * 0.28;
+      pose.leftElbow = -0.25 * shove - 0.7 * (1 - shove);
+      pose.rightShoulder = -1.35 - shove * 0.28;
+      pose.rightElbow = -0.25 * shove - 0.7 * (1 - shove);
+      pose.leftHip = -0.28;
+      pose.rightHip = 0.35;
+      pose.leftKnee = 0.28;
+      break;
+    }
+    case 'Swim': {
+      const stroke = t * 5.6;
+      pose.wholeBodyRot = Math.PI * 0.38;
+      pose.hipY = 0.12 + Math.sin(stroke) * 0.03;
+      pose.headTilt = -0.48;
+      pose.leftShoulder = -1.8 + Math.sin(stroke) * 0.95;
+      pose.leftElbow = -0.4;
+      pose.rightShoulder = -1.8 - Math.sin(stroke) * 0.95;
+      pose.rightElbow = -0.4;
+      pose.leftHip = Math.sin(stroke * 1.4) * 0.35;
+      pose.rightHip = -Math.sin(stroke * 1.4) * 0.35;
+      break;
+    }
     case 'Idle':
     default:
       break;
@@ -475,10 +515,21 @@ function computePetPose(activity: Animation2DState, t: number): PetPose2D {
     case 'Talk (Lip-Sync)':
     case 'Wave':
     case 'Point':
-    case 'Clap': {
+    case 'Clap':
+    case 'Hug':
+    case 'Push': {
       base.headPitch = Math.sin(t * 5) * 0.09;
-      base.legFR = activity === 'Wave' ? -0.9 + Math.sin(t * 9) * 0.25 : 0;
+      base.legFR = activity === 'Wave' || activity === 'Hug' ? -0.9 + Math.sin(t * 9) * 0.25 : 0;
       base.tailWag = Math.sin(t * 11) * 0.55;
+      break;
+    }
+    case 'Swim': {
+      const sp = t * 6.5;
+      base.jumpY = 0.05 + Math.sin(sp) * 0.04;
+      base.legFL = Math.sin(sp) * 0.7;
+      base.legFR = -Math.sin(sp) * 0.7;
+      base.legBL = -Math.sin(sp) * 0.65;
+      base.legBR = Math.sin(sp) * 0.65;
       break;
     }
     default:
@@ -1542,10 +1593,83 @@ function drawHuman2D(
     ctx.fillRect(-torsoW * 0.14, -torsoW * 0.22, torsoW * 0.28, torsoW * 0.32);
     ctx.strokeRect(-torsoW * 0.14, -torsoW * 0.22, torsoW * 0.28, torsoW * 0.32);
     ctx.restore();
+  } else if (options.activity === 'Fight / Punch') {
+    const punchPeak = Math.sin(options.poseTime * 7.5);
+    if (punchPeak > 0.45) {
+      ctx.save();
+      ctx.rotate(pose.rightShoulder);
+      ctx.translate(0, upperArmLen);
+      ctx.rotate(pose.rightElbow);
+      ctx.translate(0, foreArmLen + torsoW * 0.35);
+      // Comic impact starburst + POW!
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = '#EF4444';
+      ctx.lineWidth = Math.max(1.5, outlineW);
+      ctx.beginPath();
+      const spikes = 8;
+      for (let i = 0; i < spikes * 2; i++) {
+        const ang = (i * Math.PI) / spikes;
+        const rad = i % 2 === 0 ? torsoW * 0.72 : torsoW * 0.34;
+        const sx = Math.cos(ang) * rad;
+        const sy = Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#B91C1C';
+      ctx.font = `900 ${Math.max(8, Math.round(torsoW * 0.34))}px "Outfit", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('POW!', 0, 0);
+      ctx.restore();
+    }
+  } else if (options.activity === 'Hug') {
+    const floatH = (options.poseTime * 0.8) % 1;
+    ctx.save();
+    ctx.translate(torsoW * 0.55, -torsoH * (0.45 + floatH * 0.55));
+    ctx.globalAlpha = 0.85 * (1 - floatH * 0.5);
+    ctx.fillStyle = '#FB7185';
+    const hs = Math.max(5, torsoW * 0.25);
+    ctx.beginPath();
+    ctx.moveTo(0, hs * 0.35);
+    ctx.bezierCurveTo(-hs * 0.65, -hs * 0.2, -hs * 0.55, -hs * 0.85, 0, -hs * 0.4);
+    ctx.bezierCurveTo(hs * 0.55, -hs * 0.85, hs * 0.65, -hs * 0.2, 0, hs * 0.35);
+    ctx.fill();
+    ctx.restore();
   }
   ctx.restore();
 
   ctx.restore();
+
+  // Swim animated water ripple arcs horizontally beneath swimmer
+  if (options.activity === 'Swim') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
+    ctx.lineWidth = Math.max(2, outlineW * 1.15);
+    ctx.lineCap = 'round';
+    for (let w = 0; w < 2; w++) {
+      const yWave = -H * 0.12 + w * torsoW * 0.36;
+      ctx.beginPath();
+      ctx.moveTo(-torsoW * 1.45, yWave);
+      ctx.quadraticCurveTo(
+        -torsoW * 0.65,
+        yWave - torsoW * 0.2 * Math.sin(options.poseTime * 6 + w),
+        0,
+        yWave
+      );
+      ctx.quadraticCurveTo(
+        torsoW * 0.65,
+        yWave + torsoW * 0.2 * Math.sin(options.poseTime * 6 + w),
+        torsoW * 1.45,
+        yWave
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 
@@ -1570,15 +1694,17 @@ function drawCustomSprite2D(
     rot = 0.1 + Math.sin(t * 10) * 0.08;
   } else if (activity === 'Jump') {
     dy = -Math.sin(((t * 2.2) % 1) * Math.PI) * H * 0.25;
-  } else if (activity === 'Dance' || activity === 'Exercise') {
+  } else if (activity === 'Dance' || activity === 'Exercise' || activity === 'Clap') {
     dy = -Math.abs(Math.sin(t * 6.5)) * H * 0.08;
     rot = Math.sin(t * 6.5) * 0.1;
   } else if (activity === 'Talk (Lip-Sync)') {
     scaleY = 1 + Math.sin(t * 14) * 0.04;
     scaleX = 1 - Math.sin(t * 14) * 0.03;
-  } else if (activity === 'Fly') {
-    dy = -H * 0.25 + Math.sin(t * 4) * H * 0.06;
-    rot = 0.12;
+  } else if (activity === 'Fly' || activity === 'Swim') {
+    dy = -H * 0.15 + Math.sin(t * 4) * H * 0.06;
+    rot = activity === 'Swim' ? Math.PI * 0.35 : 0.12;
+  } else if (activity === 'Hug' || activity === 'Push') {
+    rot = 0.16 + Math.sin(t * 5) * 0.05;
   } else if (activity === 'Sleep' || activity === 'Fall Down') {
     rot = Math.PI * 0.45;
   } else if (activity === 'Scared / Shiver') {

@@ -120,6 +120,22 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
             typeof a.endTime === 'number' && Number.isFinite(a.endTime)
               ? Math.max(0.4, Math.min(dur, a.endTime))
               : dur,
+          actionCues: Array.isArray(a.actionCues)
+            ? a.actionCues
+                .filter((c) => c && typeof c === 'object')
+                .map((c) => ({
+                  startTime: typeof c.startTime === 'number' ? c.startTime : 0,
+                  endTime: typeof c.endTime === 'number' ? c.endTime : dur,
+                  activity: c.activity || 'Idle',
+                  expression: c.expression,
+                  dialogue: typeof c.dialogue === 'string' ? c.dialogue : undefined,
+                  x: typeof c.x === 'number' ? c.x : undefined,
+                  y: typeof c.y === 'number' ? c.y : undefined,
+                  moveToX: typeof c.moveToX === 'number' ? c.moveToX : undefined,
+                  moveToY: typeof c.moveToY === 'number' ? c.moveToY : undefined,
+                  flipX: typeof c.flipX === 'boolean' ? c.flipX : undefined,
+                }))
+            : undefined,
         }))
       : [];
 
