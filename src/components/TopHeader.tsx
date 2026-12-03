@@ -58,7 +58,7 @@ export function TopHeader({
 
           <div className="flex items-center gap-1.5 min-w-0">
             <h1 className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
-              JIT 2D Studio
+              JIT Studio
             </h1>
             {projectName.trim() && (
               <span className="hidden md:inline text-xs text-slate-400 truncate max-w-[180px]">

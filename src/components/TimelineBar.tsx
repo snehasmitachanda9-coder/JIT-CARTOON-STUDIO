@@ -150,20 +150,22 @@ function DraggableClipBar({
     <div
       style={{ left: `${leftPx}px`, width: `${widthPx}px` }}
       onPointerDown={(e) => startDrag(e, 'move')}
-      className={`group absolute top-0.5 bottom-0.5 rounded-md border flex items-center justify-between px-1 text-[10px] font-medium select-none cursor-grab active:cursor-grabbing overflow-hidden touch-none ${barClass} ${
-        selected ? 'ring-1 ring-amber-400 shadow-sm' : ''
+      className={`group absolute top-1 bottom-1 rounded-lg border flex items-center justify-between px-1.5 text-xs font-medium select-none cursor-grab active:cursor-grabbing overflow-hidden touch-none ${barClass} ${
+        selected ? 'ring-2 ring-amber-400 shadow-sm' : ''
       }`}
       title={`${label} (${clampedStart.toFixed(1)}s–${clampedEnd.toFixed(1)}s)`}
     >
       <div
         onPointerDown={(e) => startDrag(e, 'left')}
         aria-label="Trim start time"
-        className="relative z-10 w-2.5 h-full -ml-1 shrink-0 cursor-ew-resize bg-white/10 hover:bg-amber-400/60 flex items-center justify-center transition-colors"
+        className="relative z-10 w-3.5 h-full -ml-1.5 shrink-0 cursor-ew-resize bg-white/12 hover:bg-amber-400/70 flex items-center justify-center transition-colors"
       >
-        <span className="w-0.5 h-2.5 bg-white/75 rounded-full" />
+        <span className="w-0.5 h-4 bg-white/80 rounded-full" />
       </div>
 
-      <span className="relative z-10 truncate px-1 flex-1">{label}</span>
+      <span className="relative z-10 truncate px-1.5 flex-1 font-semibold">
+        {label}
+      </span>
 
       {onDelete && (
         <button
@@ -175,18 +177,18 @@ function DraggableClipBar({
           }}
           title={`Remove ${label}`}
           aria-label={`Delete ${label}`}
-          className="relative z-10 w-4 h-4 rounded hover:bg-rose-500/40 text-slate-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer mr-0.5"
+          className="relative z-10 w-6 h-6 rounded-md hover:bg-rose-500/40 text-slate-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer mr-1"
         >
-          <X className="w-2.5 h-2.5" />
+          <X className="w-3.5 h-3.5" />
         </button>
       )}
 
       <div
         onPointerDown={(e) => startDrag(e, 'right')}
         aria-label="Trim end time"
-        className="relative z-10 w-2.5 h-full -mr-1 shrink-0 cursor-ew-resize bg-white/10 hover:bg-amber-400/60 flex items-center justify-center transition-colors"
+        className="relative z-10 w-3.5 h-full -mr-1.5 shrink-0 cursor-ew-resize bg-white/12 hover:bg-amber-400/70 flex items-center justify-center transition-colors"
       >
-        <span className="w-0.5 h-2.5 bg-white/75 rounded-full" />
+        <span className="w-0.5 h-4 bg-white/80 rounded-full" />
       </div>
     </div>
   );
@@ -343,7 +345,7 @@ export function TimelineBar({
   return (
     <section
       aria-label="Playback and center-playhead timeline"
-      className="h-[26dvh] min-h-[130px] max-h-[210px] shrink-0 flex flex-col bg-[#0E131D] border-t border-white/10 z-20"
+      className="h-[28dvh] min-h-[154px] max-h-[240px] shrink-0 flex flex-col bg-[#0E131D] border-t border-white/10 z-20"
     >
       {/* Slim Playback Control Strip */}
       <div className="h-9 shrink-0 px-2.5 sm:px-4 flex items-center justify-between gap-2 border-b border-white/8 bg-[#111622]">
@@ -478,10 +480,10 @@ export function TimelineBar({
               ))}
             </div>
 
-            {/* 2. Scene Clips Track + End-of-Track '+' Scene Button */}
+            {/* 2. Scene Clips Track (44px) + '+ Add Scene' Button */}
             <div
-              className="relative h-9 border-b border-white/8 flex items-center"
-              style={{ width: `${totalContentWidthPx + 56}px` }}
+              className="relative h-11 border-b border-white/8 flex items-center"
+              style={{ width: `${totalContentWidthPx + 120}px` }}
             >
               {sceneLayouts.map(({ scene, index, leftPx, widthPx }) => {
                 const isActive = scene.id === activeSceneId;
@@ -507,28 +509,28 @@ export function TimelineBar({
                       }
                     }}
                     style={{ left: `${leftPx}px`, width: `${widthPx - 2}px` }}
-                    className={`absolute top-1 bottom-1 rounded-lg px-2 border flex items-center justify-between gap-1 cursor-pointer transition-colors ${
+                    className={`absolute top-1 bottom-1 rounded-lg px-2.5 border flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
                       isActive
-                        ? 'bg-[#1D263A] border-amber-500/80 text-amber-200'
+                        ? 'bg-[#1D263A] border-amber-500/85 text-amber-200'
                         : 'bg-[#141A28] border-white/12 text-slate-300 hover:border-white/25'
                     }`}
                   >
                     <div className="min-w-0 flex items-center gap-1.5">
-                      <span className="text-[11px] font-semibold truncate">
+                      <span className="text-xs font-bold truncate">
                         {scene.title || `Scene ${index + 1}`}
                       </span>
-                      <span className="text-[9px] font-mono-tabular text-amber-400 shrink-0">
+                      <span className="text-[10px] font-mono-tabular text-amber-400 shrink-0">
                         {scene.duration}s
                       </span>
-                      <span className="hidden md:inline text-[9px] text-slate-400 truncate max-w-[90px]">
-                        {bgLabel}
+                      <span className="hidden md:inline text-[10px] text-slate-400 truncate max-w-[100px]">
+                        · {bgLabel}
                       </span>
                       {hasAudio && (
-                        <Volume2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+                        <Volume2 className="w-3 h-3 text-emerald-400 shrink-0" />
                       )}
                     </div>
 
-                    {isActive && widthPx >= 130 && (
+                    {isActive && widthPx >= 135 && (
                       <div className="flex items-center gap-0.5 shrink-0">
                         <button
                           type="button"
@@ -538,9 +540,9 @@ export function TimelineBar({
                             onReorderScene(scene.id, -1);
                           }}
                           title="Move scene left"
-                          className="p-0.5 rounded hover:bg-white/10 disabled:opacity-25 text-slate-300 cursor-pointer"
+                          className="p-1 rounded hover:bg-white/10 disabled:opacity-25 text-slate-300 cursor-pointer"
                         >
-                          <ChevronLeft className="w-3 h-3" />
+                          <ChevronLeft className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
@@ -550,9 +552,9 @@ export function TimelineBar({
                             onReorderScene(scene.id, 1);
                           }}
                           title="Move scene right"
-                          className="p-0.5 rounded hover:bg-white/10 disabled:opacity-25 text-slate-300 cursor-pointer"
+                          className="p-1 rounded hover:bg-white/10 disabled:opacity-25 text-slate-300 cursor-pointer"
                         >
-                          <ChevronRight className="w-3 h-3" />
+                          <ChevronRight className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
@@ -561,9 +563,9 @@ export function TimelineBar({
                             onDuplicateScene(scene.id);
                           }}
                           title="Duplicate scene"
-                          className="p-0.5 rounded hover:bg-white/10 text-slate-300 cursor-pointer"
+                          className="p-1 rounded hover:bg-white/10 text-slate-300 cursor-pointer"
                         >
-                          <Copy className="w-2.5 h-2.5" />
+                          <Copy className="w-3 h-3" />
                         </button>
                         {scenes.length > 1 && (
                           <button
@@ -573,9 +575,9 @@ export function TimelineBar({
                               onDeleteScene(scene.id);
                             }}
                             title="Delete scene"
-                            className="p-0.5 rounded hover:bg-rose-500/25 text-slate-300 hover:text-rose-300 cursor-pointer"
+                            className="p-1 rounded hover:bg-rose-500/25 text-slate-300 hover:text-rose-300 cursor-pointer"
                           >
-                            <Trash2 className="w-2.5 h-2.5" />
+                            <Trash2 className="w-3 h-3" />
                           </button>
                         )}
                       </div>
@@ -584,27 +586,28 @@ export function TimelineBar({
                 );
               })}
 
-              {/* '+' Add New Scene Button -> opens Background Chooser Modal */}
+              {/* '+ Add Scene' Button -> opens Background Chooser Modal */}
               <button
                 type="button"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={onOpenAddSceneModal}
-                title="Add New Scene (Choose Background)"
-                aria-label="Add New Scene"
-                style={{ left: `${totalContentWidthPx + 6}px` }}
-                className="absolute top-1 bottom-1 w-9 rounded-lg border border-dashed border-amber-400/60 bg-[#161E2F] hover:bg-amber-500 hover:text-slate-950 text-amber-300 flex items-center justify-center cursor-pointer transition-colors"
+                title="Add New Scene"
+                aria-label="Add Scene"
+                style={{ left: `${totalContentWidthPx + 8}px` }}
+                className="absolute top-1 bottom-1 px-3 rounded-lg border border-dashed border-amber-400/65 bg-[#161E2F] hover:bg-amber-500 hover:text-slate-950 text-amber-300 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Scene</span>
               </button>
             </div>
 
-            {/* 3. Character & Prop Activity Clip Bars */}
+            {/* 3. Character & Activity Clip Bars (44px tracks) */}
             {activeScene && (
               <div className="py-1 space-y-1">
                 {activeScene.actors.map((actor) => (
                   <div
                     key={`act-${actor.id}`}
-                    className="relative h-6"
+                    className="relative h-11"
                     style={{ width: `${totalContentWidthPx}px` }}
                   >
                     <DraggableClipBar
@@ -616,7 +619,7 @@ export function TimelineBar({
                       label={`${actor.name} · ${actor.activity}${
                         actor.hasMotionPath ? ' →' : ''
                       }`}
-                      barClass="bg-sky-500/20 border-sky-400/55 text-sky-100 hover:bg-sky-500/30"
+                      barClass="bg-sky-500/22 border-sky-400/60 text-sky-100 hover:bg-sky-500/32"
                       selected={actor.id === selectedActorId}
                       onClick={() => onSelectActor(actor.id)}
                       onChangeRange={(ns, ne) =>
@@ -633,11 +636,11 @@ export function TimelineBar({
 
                 {activeScene.actors.length === 0 && (
                   <div
-                    className="h-6 flex items-center gap-1.5 text-[10px] text-slate-500 pl-2"
+                    className="h-11 flex items-center gap-2 text-xs text-slate-400 pl-2"
                     style={{ width: `${totalContentWidthPx}px` }}
                   >
-                    <Users className="w-3 h-3" />
-                    <span>Tap LIBRARY below to spawn 2D characters or props</span>
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Tap + Character below to drop characters onto stage</span>
                   </div>
                 )}
 
@@ -645,7 +648,7 @@ export function TimelineBar({
                 {voiceActors.map((actor) => (
                   <div
                     key={`voice-${actor.id}`}
-                    className="relative h-5"
+                    className="relative h-9"
                     style={{ width: `${totalContentWidthPx}px` }}
                   >
                     <DraggableClipBar
@@ -670,7 +673,7 @@ export function TimelineBar({
                 {/* Scene Narration / BGM Track Indicator */}
                 {(activeScene.audio || activeScene.bgm) && (
                   <div
-                    className="relative h-5 flex items-center"
+                    className="relative h-8 flex items-center"
                     style={{ width: `${totalContentWidthPx}px` }}
                   >
                     <div
@@ -678,12 +681,12 @@ export function TimelineBar({
                         left: `${activeSceneOffsetPx}px`,
                         width: `${activeScene.duration * PIXELS_PER_SEC}px`,
                       }}
-                      className="absolute top-0 bottom-0 rounded-md bg-violet-500/18 border border-violet-400/45 px-2 flex items-center gap-1.5 text-[10px] text-violet-200 truncate"
+                      className="absolute top-0 bottom-0 rounded-lg bg-violet-500/18 border border-violet-400/45 px-2.5 flex items-center gap-1.5 text-xs text-violet-200 truncate"
                     >
                       {activeScene.bgm ? (
-                        <Music className="w-2.5 h-2.5 shrink-0" />
+                        <Music className="w-3.5 h-3.5 shrink-0" />
                       ) : (
-                        <Mic className="w-2.5 h-2.5 shrink-0" />
+                        <Mic className="w-3.5 h-3.5 shrink-0" />
                       )}
                       <span className="truncate">
                         {activeScene.bgm?.name || activeScene.audio?.name}

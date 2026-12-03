@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { ArrowLeftRight, Sparkles, Trash2 } from 'lucide-react';
 import {
   AspectRatioMode,
   ExportProgress,
@@ -13,6 +14,8 @@ import {
 } from '../types/studio2d';
 import { renderSceneAtTime, RenderedActorHit } from '../canvas2d/stageRenderer';
 import { preloadCustomBackgroundImage } from '../canvas2d/backgrounds2d';
+
+export type WalkPathStep = 'start' | 'end' | null;
 
 export interface StageCanvas2DHandle {
   captureThumbnail: () => string;
@@ -33,13 +36,21 @@ interface StageCanvas2DProps {
   selectedActorId: string | null;
   isPlaying: boolean;
   localTime: number;
-  pickMotionTarget?: boolean;
+  walkPathStep: WalkPathStep;
   getLipSyncAmplitude: () => number;
   ttsSpeakingActorId?: string | null;
   onSelectActor: (id: string | null) => void;
   onMoveActor: (actorId: string, x: number, y: number) => void;
   onScaleActor: (actorId: string, scale: number) => void;
-  onSetMotionTarget?: (actorId: string, x: number, y: number) => void;
+  onWalkPathTap?: (
+    actorId: string,
+    step: 'start' | 'end',
+    x: number,
+    y: number
+  ) => void;
+  onQuickFlipActor: (actorId: string) => void;
+  onQuickOpenAction: (actorId: string) => void;
+  onQuickDeleteActor: (actorId: string) => void;
 }
 
 function getRatioCssAspect(ratio: AspectRatioMode): number {
@@ -62,13 +73,16 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       selectedActorId,
       isPlaying,
       localTime,
-      pickMotionTarget,
+      walkPathStep,
       getLipSyncAmplitude,
       ttsSpeakingActorId,
       onSelectActor,
       onMoveActor,
       onScaleActor,
-      onSetMotionTarget,
+      onWalkPathTap,
+      onQuickFlipActor,
+      onQuickOpenAction,
+      onQuickDeleteActor,
     },
     ref
   ) {
@@ -78,6 +92,11 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       w: 640,
       h: 360,
     });
+    const [pillAnchor, setPillAnchor] = useState<{
+      left: number;
+      top: number;
+    } | null>(null);
+
     const hitsRef = useRef<RenderedActorHit[]>([]);
     const dragStateRef = useRef<{
       mode: 'move' | 'scale' | 'none';
@@ -97,7 +116,6 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       dist: number;
       scale: number;
     } | null>(null);
-    const imageVersionRef = useRef(0);
     const [, setImageTick] = useState(0);
 
     // Measure available stage container & fit aspect ratio cleanly inside it
@@ -131,13 +149,12 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
     useEffect(() => {
       if (scene.customBackground?.url) {
         preloadCustomBackgroundImage(scene.customBackground.url, () => {
-          imageVersionRef.current += 1;
           setImageTick((v) => v + 1);
         });
       }
     }, [scene.customBackground?.url]);
 
-    // Continuous 60fps high-DPI canvas render loop (zero overlays inside stage!)
+    // Continuous 60fps high-DPI canvas render loop
     useEffect(() => {
       let rafId = 0;
       const drawFrame = () => {
@@ -154,7 +171,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
           if (ctx) {
             ctx.save();
             ctx.scale(dpr, dpr);
-            hitsRef.current = renderSceneAtTime(
+            const hits = renderSceneAtTime(
               ctx,
               stageSize.w,
               stageSize.h,
@@ -163,16 +180,40 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
               {
                 isEditing: !isPlaying,
                 selectedActorId,
-                pickMotionTarget,
+                pickMotionTarget: walkPathStep !== null,
                 lipSyncAmplitude: isPlaying ? getLipSyncAmplitude() : -1,
                 isTtsSpeakingActorId: isPlaying ? ttsSpeakingActorId : null,
                 onCustomImageReady: () => {
-                  imageVersionRef.current += 1;
                   setImageTick((v) => v + 1);
                 },
               }
             );
+            hitsRef.current = hits;
             ctx.restore();
+
+            if (!isPlaying && !walkPathStep && selectedActorId) {
+              const selHit = hits.find((h) => h.actorId === selectedActorId);
+              if (selHit) {
+                const pillW = 114;
+                const centerX = selHit.bounds.x + selHit.bounds.w / 2;
+                const clampedLeft = Math.max(
+                  6,
+                  Math.min(stageSize.w - pillW - 6, centerX - pillW / 2)
+                );
+                const top = Math.max(6, selHit.bounds.y - 46);
+                setPillAnchor((prev) =>
+                  prev &&
+                  Math.abs(prev.left - clampedLeft) < 0.75 &&
+                  Math.abs(prev.top - top) < 0.75
+                    ? prev
+                    : { left: clampedLeft, top }
+                );
+              } else {
+                setPillAnchor((prev) => (prev === null ? prev : null));
+              }
+            } else {
+              setPillAnchor((prev) => (prev === null ? prev : null));
+            }
           }
         }
         rafId = window.requestAnimationFrame(drawFrame);
@@ -186,12 +227,11 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       localTime,
       isPlaying,
       selectedActorId,
-      pickMotionTarget,
+      walkPathStep,
       getLipSyncAmplitude,
       ttsSpeakingActorId,
     ]);
 
-    // Convert pointer client coordinates to stage-local coordinates
     const toStageCoords = useCallback(
       (clientX: number, clientY: number) => {
         const canvas = canvasRef.current;
@@ -236,25 +276,25 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
         }
       }
 
-      // If user clicked "Pick Walk Destination B" mode, set destination directly
-      if (pickMotionTarget && selectedActorId && onSetMotionTarget) {
-        onSetMotionTarget(selectedActorId, nx, ny);
+      // Guided 2-tap Walk Path mode (Step 1: Start Point, Step 2: Walk-To Destination)
+      if (walkPathStep && selectedActorId && onWalkPathTap) {
+        onWalkPathTap(selectedActorId, walkPathStep, nx, ny);
         return;
       }
 
-      // 1. Check selected actor's corner resize handle first
+      // 1. Check all 4 corner resize handles on selected actor first
       if (selectedActorId) {
         const selHit = hitsRef.current.find((h) => h.actorId === selectedActorId);
         if (selHit) {
-          const pad = 6;
-          const kx = selHit.bounds.x + selHit.bounds.w + pad;
-          const ky = selHit.bounds.y + selHit.bounds.h + pad;
-          const distToKnob = Math.hypot(sx - kx, sy - ky);
-          if (distToKnob <= Math.max(22, selHit.handleR * 2)) {
+          const hitRadius = Math.max(20, selHit.handleR * 2.1);
+          const hitCorner = selHit.corners.some(
+            (c) => Math.hypot(sx - c.x, sy - c.y) <= hitRadius
+          );
+          if (hitCorner) {
             const actor = scene.actors.find((a) => a.id === selectedActorId);
             if (actor) {
               const cx = actor.x * stageSize.w;
-              const cy = actor.y * stageSize.h;
+              const cy = (actor.y - 0.14) * stageSize.h;
               dragStateRef.current = {
                 mode: 'scale',
                 actorId: actor.id,
@@ -265,7 +305,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
                 origScale: actor.scale || 1,
                 centerStageX: cx,
                 centerStageY: cy,
-                origDist: Math.max(24, Math.hypot(sx - cx, sy - cy)),
+                origDist: Math.max(22, Math.hypot(sx - cx, sy - cy)),
               };
               return;
             }
@@ -273,7 +313,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
         }
       }
 
-      // 2. Hit-test actors top-to-bottom (reverse of painter's draw order)
+      // 2. Hit-test actors top-to-bottom (front-to-back)
       let matchedId: string | null = null;
       for (let i = hitsRef.current.length - 1; i >= 0; i--) {
         const h = hitsRef.current[i];
@@ -314,7 +354,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
     };
 
     const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-      if (isPlaying) return;
+      if (isPlaying || walkPathStep) return;
       const { sx, sy } = toStageCoords(e.clientX, e.clientY);
 
       if (activeTouchesRef.current.has(e.pointerId)) {
@@ -340,8 +380,14 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       if (drag.mode === 'move') {
         const dx = (sx - drag.startPointerX) / Math.max(1, stageSize.w);
         const dy = (sy - drag.startPointerY) / Math.max(1, stageSize.h);
-        const nextX = Math.max(0.05, Math.min(0.95, Number((drag.origX + dx).toFixed(4))));
-        const nextY = Math.max(0.18, Math.min(0.96, Number((drag.origY + dy).toFixed(4))));
+        const nextX = Math.max(
+          0.05,
+          Math.min(0.95, Number((drag.origX + dx).toFixed(4)))
+        );
+        const nextY = Math.max(
+          0.18,
+          Math.min(0.96, Number((drag.origY + dy).toFixed(4)))
+        );
         onMoveActor(drag.actorId, nextX, nextY);
       } else if (drag.mode === 'scale') {
         const curDist = Math.max(
@@ -458,7 +504,6 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
             const elapsed = (performance.now() - startedAt) / 1000;
             const clamped = Math.min(totalDuration, elapsed);
 
-            // Resolve active scene & local time
             let acc = 0;
             let sceneIdx = scenes.length - 1;
             let sceneLocalTime = 0;
@@ -533,8 +578,10 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       >
         <div
           style={{ width: `${stageSize.w}px`, height: `${stageSize.h}px` }}
-          className={`relative rounded-lg overflow-hidden shadow-[0_8px_36px_rgba(0,0,0,0.65)] ring-1 ring-white/12 ${
-            pickMotionTarget ? 'cursor-crosshair ring-sky-400' : 'cursor-pointer'
+          className={`relative rounded-lg overflow-hidden shadow-[0_8px_36px_rgba(0,0,0,0.65)] ring-1 ${
+            walkPathStep
+              ? 'cursor-crosshair ring-sky-400'
+              : 'cursor-pointer ring-white/12'
           }`}
         >
           <canvas
@@ -545,6 +592,46 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
             onPointerCancel={handlePointerUpOrCancel}
             style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
           />
+
+          {/* Tiny floating 3-icon quick-action pill directly above selected character */}
+          {!isPlaying && !walkPathStep && selectedActorId && pillAnchor && (
+            <div
+              style={{
+                left: `${pillAnchor.left}px`,
+                top: `${pillAnchor.top}px`,
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute z-20 flex items-center gap-1 px-1.5 py-1 rounded-full bg-[#111622]/95 border border-amber-400/50 shadow-lg backdrop-blur-sm"
+            >
+              <button
+                type="button"
+                onClick={() => onQuickFlipActor(selectedActorId)}
+                title="Flip Left / Right"
+                aria-label="Flip character"
+                className="w-8 h-8 rounded-full hover:bg-white/12 text-sky-300 flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <ArrowLeftRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onQuickOpenAction(selectedActorId)}
+                title="Action & Expression"
+                aria-label="Choose character action"
+                className="w-8 h-8 rounded-full hover:bg-white/12 text-amber-300 flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <Sparkles className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onQuickDeleteActor(selectedActorId)}
+                title="Delete Character"
+                aria-label="Delete selected character"
+                className="w-8 h-8 rounded-full hover:bg-rose-500/25 text-rose-400 flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );

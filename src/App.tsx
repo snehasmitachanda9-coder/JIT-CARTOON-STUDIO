@@ -16,6 +16,7 @@ import {
 import {
   StageCanvas2D,
   StageCanvas2DHandle,
+  WalkPathStep,
 } from './components/StageCanvas2D';
 import { TopHeader } from './components/TopHeader';
 import { TimelineBar } from './components/TimelineBar';
@@ -240,7 +241,7 @@ export function App() {
   );
 
   const [activeTab, setActiveTab] = useState<DockTab>(null);
-  const [pickMotionTarget, setPickMotionTarget] = useState<boolean>(false);
+  const [walkPathStep, setWalkPathStep] = useState<WalkPathStep>(null);
 
   const [savedProjects, setSavedProjects] = useState<SavedProjectRecord2D[]>(() =>
     loadSavedProjects2D()
@@ -442,7 +443,7 @@ export function App() {
       audioManagerRef.current?.stop();
       return;
     }
-    setPickMotionTarget(false);
+    setWalkPathStep(null);
     cuedRef.current.clear();
     if (storyElapsed >= totalDuration - 0.05) {
       setStoryElapsed(0);
@@ -777,42 +778,45 @@ export function App() {
     [activeScene.id, commitScenes]
   );
 
-  const handleNudgeActor = useCallback(
-    (actorId: string, dx: number, dy: number) => {
-      commitScenes((prev) =>
-        prev.map((sc) =>
-          sc.id === activeScene.id
-            ? {
-                ...sc,
-                actors: sc.actors.map((a) =>
-                  a.id === actorId
-                    ? {
-                        ...a,
-                        x: Math.max(0.05, Math.min(0.95, a.x + dx)),
-                        y: Math.max(0.18, Math.min(0.96, a.y + dy)),
-                      }
-                    : a
-                ),
-              }
-            : sc
-        )
-      );
+  const handleWalkPathTap = useCallback(
+    (actorId: string, step: 'start' | 'end', x: number, y: number) => {
+      if (step === 'start') {
+        handleUpdateActor(actorId, {
+          x,
+          y,
+          hasMotionPath: false,
+        });
+        setWalkPathStep('end');
+        pushNotice('Start point set! Now tap where they walk to.');
+      } else {
+        handleUpdateActor(actorId, {
+          hasMotionPath: true,
+          moveToX: x,
+          moveToY: y,
+          activity:
+            selectedActor?.activity === 'Run' ? 'Run' : 'Walk',
+        });
+        setWalkPathStep(null);
+        pushNotice('Walk path recorded!');
+      }
     },
-    [activeScene.id, commitScenes]
+    [handleUpdateActor, selectedActor?.activity, pushNotice]
   );
 
-  const handleSetMotionTarget = useCallback(
-    (actorId: string, x: number, y: number) => {
-      handleUpdateActor(actorId, {
-        hasMotionPath: true,
-        moveToX: x,
-        moveToY: y,
-      });
-      setPickMotionTarget(false);
-      pushNotice('Walk-To destination B set!');
+  const handleQuickFlipActor = useCallback(
+    (actorId: string) => {
+      const target = activeScene.actors.find((a) => a.id === actorId);
+      if (!target) return;
+      handleUpdateActor(actorId, { flipX: !target.flipX });
     },
-    [handleUpdateActor, pushNotice]
+    [activeScene.actors, handleUpdateActor]
   );
+
+  const handleQuickOpenAction = useCallback((actorId: string) => {
+    setSelectedActorId(actorId);
+    setWalkPathStep(null);
+    setActiveTab('action');
+  }, []);
 
   const handleUpdateActorTiming = useCallback(
     (actorId: string, startTime: number, endTime: number) => {
@@ -1041,13 +1045,16 @@ export function App() {
           selectedActorId={selectedActorId}
           isPlaying={isPlaying}
           localTime={localTime}
-          pickMotionTarget={pickMotionTarget}
+          walkPathStep={walkPathStep}
           getLipSyncAmplitude={getLipSyncAmplitude}
           ttsSpeakingActorId={ttsSpeakingActorId}
           onSelectActor={(id) => setSelectedActorId(id)}
           onMoveActor={handleMoveActor}
           onScaleActor={handleScaleActor}
-          onSetMotionTarget={handleSetMotionTarget}
+          onWalkPathTap={handleWalkPathTap}
+          onQuickFlipActor={handleQuickFlipActor}
+          onQuickOpenAction={handleQuickOpenAction}
+          onQuickDeleteActor={handleDeleteActor}
         />
       </main>
 
@@ -1079,24 +1086,21 @@ export function App() {
         onStopPlayback={stopPlayback}
       />
 
-      {/* 4. Docked Bottom Toolbar & Tray */}
+      {/* 4. Docked 5-Button Beginner Toolbar & Tray */}
       <BottomDock
         activeTab={activeTab}
         scene={activeScene}
         selectedActor={selectedActor}
-        pickMotionTarget={pickMotionTarget}
+        walkPathStep={walkPathStep}
         onSetActiveTab={setActiveTab}
         onSelectActor={(id) => setSelectedActorId(id)}
         onSpawnCharacter={handleSpawnCharacter}
         onSpawnProp={handleSpawnProp}
         onUpdateScene={handleUpdateActiveScene}
         onUpdateActor={handleUpdateActor}
-        onNudgeActor={handleNudgeActor}
-        onTogglePickMotionTarget={(active) => setPickMotionTarget(active)}
+        onStartWalkPath={() => setWalkPathStep('start')}
+        onCancelWalkPath={() => setWalkPathStep(null)}
         onPreviewTTS={handlePreviewTTS}
-        onDeleteSelectedActor={() => {
-          if (selectedActorId) handleDeleteActor(selectedActorId);
-        }}
       />
 
       {/* Background Chooser Modal triggered when '+' clicked on Timeline */}

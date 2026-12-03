@@ -5,8 +5,7 @@ import { Scene2D, SceneActor2D } from '../types/studio2d';
 export interface RenderedActorHit {
   actorId: string;
   bounds: ActorBounds;
-  handleX: number;
-  handleY: number;
+  corners: Array<{ x: number; y: number }>;
   handleR: number;
 }
 
@@ -208,51 +207,46 @@ export function renderSceneAtTime(
       dialogueText: actor.dialogue,
     });
 
-    const handleR = Math.max(8, Math.min(13, width * 0.016));
-    const handleX = bounds.x + bounds.w;
-    const handleY = bounds.y + bounds.h;
+    const pad = 7;
+    const handleR = Math.max(7, Math.min(11, width * 0.015));
+    const bx0 = bounds.x - pad;
+    const by0 = bounds.y - pad;
+    const bx1 = bounds.x + bounds.w + pad;
+    const by1 = bounds.y + bounds.h + pad;
+    const corners = [
+      { x: bx0, y: by0 },
+      { x: bx1, y: by0 },
+      { x: bx0, y: by1 },
+      { x: bx1, y: by1 },
+    ];
 
     hits.push({
       actorId: actor.id,
       bounds,
-      handleX,
-      handleY,
+      corners,
       handleR,
     });
 
-    // Draw clean dashed bounding ring + corner scale handle strictly while editing
+    // Draw glowing selection box + 4 corner resize handles strictly while editing
     if (options.isEditing && options.selectedActorId === actor.id) {
       ctx.save();
-      const pad = 6;
+      ctx.shadowColor = 'rgba(245, 158, 11, 0.72)';
+      ctx.shadowBlur = 12;
       ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = Math.max(1.8, width * 0.0028);
-      ctx.setLineDash([6, 4]);
-      ctx.strokeRect(
-        bounds.x - pad,
-        bounds.y - pad,
-        bounds.w + pad * 2,
-        bounds.h + pad * 2
-      );
-      ctx.setLineDash([]);
+      ctx.lineWidth = Math.max(2, width * 0.003);
+      ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+      ctx.shadowBlur = 0;
 
-      // Bottom-right corner resize knob
-      const kx = bounds.x + bounds.w + pad;
-      const ky = bounds.y + bounds.h + pad;
-      ctx.fillStyle = '#F59E0B';
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(kx, ky, handleR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Tiny diagonal resize arrows inside knob
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(kx - 3.5, ky - 3.5);
-      ctx.lineTo(kx + 3.5, ky + 3.5);
-      ctx.stroke();
+      // 4 corner resize handles
+      for (const corner of corners) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = Math.max(2, width * 0.0032);
+        ctx.beginPath();
+        ctx.arc(corner.x, corner.y, handleR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }

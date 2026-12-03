@@ -1,23 +1,18 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowLeftRight,
-  ArrowRight,
-  ArrowUp,
   Check,
+  Footprints,
   Image as ImageIcon,
-  Layers,
-  Maximize2,
   Mic,
-  Move,
   Music,
-  Navigation,
+  Plus,
+  Route,
   Smile,
   Sparkles,
   Square,
   Trash2,
   Upload,
+  UserPlus,
   Volume2,
   X,
 } from 'lucide-react';
@@ -26,14 +21,11 @@ import {
   BACKGROUND_META,
   BackgroundId,
   CHARACTER_2D_META,
-  CHARACTER_ANIMATIONS_2D,
   CHARACTER_KINDS_LIST,
   Character2DKind,
   CustomBackground2D,
-  EXPRESSIONS_2D,
   Expression2D,
   PROP_2D_META,
-  PROP_ANIMATIONS_2D,
   PROP_KINDS_LIST,
   Prop2DKind,
   Scene2D,
@@ -42,13 +34,13 @@ import {
 import { getBackgroundThumbnailDataUrl } from '../canvas2d/backgrounds2d';
 import { getActor2DThumbnailDataUrl } from '../canvas2d/characters2d';
 import { MicRecordingSession, startMicRecording } from '../utils/audioManager';
+import { WalkPathStep } from './StageCanvas2D';
 
 export type DockTab =
   | 'library'
-  | 'scene'
-  | 'activity'
-  | 'move'
-  | 'flipSize'
+  | 'background'
+  | 'action'
+  | 'walk'
   | 'voice'
   | null;
 
@@ -56,36 +48,57 @@ interface BottomDockProps {
   activeTab: DockTab;
   scene: Scene2D;
   selectedActor: SceneActor2D | null;
-  pickMotionTarget: boolean;
+  walkPathStep: WalkPathStep;
   onSetActiveTab: (tab: DockTab) => void;
   onSelectActor: (id: string) => void;
   onSpawnCharacter: (kind: Character2DKind) => void;
   onSpawnProp: (kind: Prop2DKind) => void;
   onUpdateScene: (patch: Partial<Scene2D>) => void;
   onUpdateActor: (actorId: string, patch: Partial<SceneActor2D>) => void;
-  onNudgeActor: (actorId: string, dx: number, dy: number) => void;
-  onTogglePickMotionTarget: (active: boolean) => void;
+  onStartWalkPath: () => void;
+  onCancelWalkPath: () => void;
   onPreviewTTS: (text: string) => void;
-  onDeleteSelectedActor: () => void;
 }
 
 const ALL_BACKGROUNDS = Object.keys(BACKGROUND_META) as BackgroundId[];
+
+const QUICK_ACTION_PILLS: Array<{
+  label: string;
+  kind: 'activity' | 'expression';
+  activity?: Animation2DState;
+  expression?: Expression2D;
+  emoji: string;
+}> = [
+  { label: 'Idle', kind: 'activity', activity: 'Idle', emoji: '🧍' },
+  { label: 'Walk', kind: 'activity', activity: 'Walk', emoji: '🚶' },
+  { label: 'Run', kind: 'activity', activity: 'Run', emoji: '🏃' },
+  { label: 'Talk', kind: 'activity', activity: 'Talk (Lip-Sync)', emoji: '🗣️' },
+  { label: 'Sit', kind: 'activity', activity: 'Sit', emoji: '🪑' },
+  { label: 'Wave', kind: 'activity', activity: 'Wave', emoji: '👋' },
+  { label: 'Dance', kind: 'activity', activity: 'Dance', emoji: '💃' },
+  { label: 'Jump', kind: 'activity', activity: 'Jump', emoji: '⬆️' },
+  { label: 'Point', kind: 'activity', activity: 'Point', emoji: '👉' },
+  { label: 'Angry', kind: 'expression', expression: 'Angry', emoji: '😠' },
+  { label: 'Laugh', kind: 'expression', expression: 'Laughing', emoji: '😂' },
+  { label: 'Cry', kind: 'expression', expression: 'Sad', emoji: '😢' },
+  { label: 'Happy', kind: 'expression', expression: 'Happy', emoji: '😊' },
+  { label: 'Surprised', kind: 'expression', expression: 'Surprised', emoji: '😮' },
+];
 
 export function BottomDock({
   activeTab,
   scene,
   selectedActor,
-  pickMotionTarget,
+  walkPathStep,
   onSetActiveTab,
   onSelectActor,
   onSpawnCharacter,
   onSpawnProp,
   onUpdateScene,
   onUpdateActor,
-  onNudgeActor,
-  onTogglePickMotionTarget,
+  onStartWalkPath,
+  onCancelWalkPath,
   onPreviewTTS,
-  onDeleteSelectedActor,
 }: BottomDockProps) {
   const [libraryFilter, setLibraryFilter] = useState<'characters' | 'props'>(
     'characters'
@@ -122,8 +135,8 @@ export function BottomDock({
   }, []);
 
   const handleTabToggle = (tab: Exclude<DockTab, null>) => {
-    if (tab !== 'move' && pickMotionTarget) {
-      onTogglePickMotionTarget(false);
+    if (tab !== 'walk' && walkPathStep) {
+      onCancelWalkPath();
     }
     onSetActiveTab(activeTab === tab ? null : tab);
   };
@@ -195,11 +208,6 @@ export function BottomDock({
     }
   };
 
-  const availableAnimations: Animation2DState[] =
-    selectedActor?.actorType === 'prop'
-      ? PROP_ANIMATIONS_2D
-      : CHARACTER_ANIMATIONS_2D;
-
   const currentSwatches =
     selectedActor && selectedActor.actorType === 'character'
       ? CHARACTER_2D_META[selectedActor.kind as Character2DKind]?.swatches || [
@@ -211,11 +219,19 @@ export function BottomDock({
         ]
       : ['#EF4444', '#3B82F6', '#22C55E', '#B45309', '#475569'];
 
-  const renderActorSelectorPills = () => {
+  const renderActorSelectorRow = () => {
     if (scene.actors.length === 0) {
       return (
-        <div className="text-xs text-slate-400 flex items-center gap-2 py-1">
-          <span>No characters on stage yet — tap LIBRARY to add one.</span>
+        <div className="flex items-center justify-between gap-2 py-1 text-xs text-slate-300">
+          <span>No characters on stage yet.</span>
+          <button
+            type="button"
+            onClick={() => onSetActiveTab('library')}
+            className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-semibold text-xs flex items-center gap-1 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Character</span>
+          </button>
         </div>
       );
     }
@@ -228,10 +244,10 @@ export function BottomDock({
               key={a.id}
               type="button"
               onClick={() => onSelectActor(a.id)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 active
                   ? 'bg-amber-500 text-slate-950 border-amber-400'
-                  : 'bg-[#161D2D] text-slate-300 border-white/10 hover:border-white/25'
+                  : 'bg-[#161D2D] text-slate-200 border-white/10 hover:border-white/25'
               }`}
             >
               {a.name}
@@ -242,45 +258,57 @@ export function BottomDock({
     );
   };
 
+  const visibleActionPills =
+    selectedActor?.actorType === 'prop'
+      ? QUICK_ACTION_PILLS.filter(
+          (p) =>
+            p.kind === 'activity' &&
+            (p.activity === 'Idle' ||
+              p.activity === 'Walk' ||
+              p.activity === 'Run' ||
+              p.activity === 'Dance' ||
+              p.activity === 'Jump')
+        )
+      : QUICK_ACTION_PILLS;
+
   return (
     <footer className="shrink-0 bg-[#111622] border-t border-white/12 z-30 flex flex-col">
-      {/* Docked Sub-Menu Tray (strictly docked below timeline — never on the 2D canvas) */}
+      {/* Docked Beginner-Friendly Drawer */}
       {activeTab !== null && (
-        <div className="max-h-[26dvh] min-h-[126px] border-b border-white/10 bg-[#0D121C] flex flex-col overflow-hidden">
-          <div className="h-8 px-3 border-b border-white/8 bg-[#121928] flex items-center justify-between gap-2 shrink-0">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-              {activeTab === 'library' && '2D Character & Prop Library'}
-              {activeTab === 'scene' && 'Scene Backdrop, Duration & Music'}
-              {activeTab === 'activity' && 'Activity, Expression & Outfit'}
-              {activeTab === 'move' && 'Position & Walk-To Motion Path'}
-              {activeTab === 'flipSize' && 'Flip Direction & Scale'}
-              {activeTab === 'voice' && 'Dialogue, TTS Voice & Mic Audio'}
+        <div className="max-h-[28dvh] min-h-[136px] border-b border-white/10 bg-[#0D121C] flex flex-col overflow-hidden">
+          <div className="h-9 px-3 border-b border-white/8 bg-[#121928] flex items-center justify-between gap-2 shrink-0">
+            <span className="text-xs font-bold text-amber-300 truncate">
+              {activeTab === 'library' && 'Tap a Character or Prop to Add to Stage'}
+              {activeTab === 'background' && 'Scene Background & Photo Upload'}
+              {activeTab === 'action' && 'Action & Facial Expression'}
+              {activeTab === 'walk' && 'Walk Path (Start Point → Destination)'}
+              {activeTab === 'voice' && 'Voiceover, Lip-Sync & Music'}
             </span>
             <button
               type="button"
               onClick={() => {
-                onTogglePickMotionTarget(false);
+                onCancelWalkPath();
                 onSetActiveTab(null);
               }}
-              className="h-6 px-2.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="h-7 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
-              <Check className="w-3 h-3" />
+              <Check className="w-3.5 h-3.5" />
               <span>Done</span>
             </button>
           </div>
 
-          <div className="p-2.5 overflow-y-auto studio-scroll flex-1 space-y-2.5">
-            {/* TAB: LIBRARY */}
+          <div className="p-2.5 sm:p-3 overflow-y-auto studio-scroll flex-1 space-y-2.5">
+            {/* 1. + CHARACTER (LIBRARY) */}
             {activeTab === 'library' && (
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setLibraryFilter('characters')}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                       libraryFilter === 'characters'
                         ? 'bg-amber-500 text-slate-950'
-                        : 'bg-[#171F30] text-slate-300'
+                        : 'bg-[#171F30] text-slate-200'
                     }`}
                   >
                     Characters ({CHARACTER_KINDS_LIST.length})
@@ -288,10 +316,10 @@ export function BottomDock({
                   <button
                     type="button"
                     onClick={() => setLibraryFilter('props')}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                       libraryFilter === 'props'
                         ? 'bg-amber-500 text-slate-950'
-                        : 'bg-[#171F30] text-slate-300'
+                        : 'bg-[#171F30] text-slate-200'
                     }`}
                   >
                     Props ({PROP_KINDS_LIST.length})
@@ -310,7 +338,7 @@ export function BottomDock({
                           onClick={() => onSpawnCharacter(kind)}
                           className="p-1.5 rounded-xl bg-[#151D2E] hover:bg-[#1E2A42] border border-white/10 hover:border-amber-400/60 flex flex-col items-center gap-1 cursor-pointer transition-colors"
                         >
-                          <div className="w-11 h-11 rounded-lg bg-[#0B1019] flex items-center justify-center overflow-hidden">
+                          <div className="w-12 h-12 rounded-lg bg-[#0B1019] flex items-center justify-center overflow-hidden">
                             {thumb && (
                               <img
                                 src={thumb}
@@ -319,7 +347,7 @@ export function BottomDock({
                               />
                             )}
                           </div>
-                          <span className="text-[10px] font-semibold text-slate-100 truncate w-full text-center">
+                          <span className="text-[11px] font-semibold text-slate-100 truncate w-full text-center">
                             {meta.label}
                           </span>
                         </button>
@@ -338,7 +366,7 @@ export function BottomDock({
                           onClick={() => onSpawnProp(kind)}
                           className="p-1.5 rounded-xl bg-[#151D2E] hover:bg-[#1E2A42] border border-white/10 hover:border-amber-400/60 flex flex-col items-center gap-1 cursor-pointer transition-colors"
                         >
-                          <div className="w-11 h-11 rounded-lg bg-[#0B1019] flex items-center justify-center overflow-hidden">
+                          <div className="w-12 h-12 rounded-lg bg-[#0B1019] flex items-center justify-center overflow-hidden">
                             {thumb && (
                               <img
                                 src={thumb}
@@ -347,7 +375,7 @@ export function BottomDock({
                               />
                             )}
                           </div>
-                          <span className="text-[10px] font-semibold text-slate-100 truncate w-full text-center">
+                          <span className="text-[11px] font-semibold text-slate-100 truncate w-full text-center">
                             {meta.label}
                           </span>
                         </button>
@@ -358,8 +386,8 @@ export function BottomDock({
               </div>
             )}
 
-            {/* TAB: SCENE */}
-            {activeTab === 'scene' && (
+            {/* 2. BACKGROUND (SCENE) */}
+            {activeTab === 'background' && (
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <input
@@ -376,25 +404,25 @@ export function BottomDock({
                   <button
                     type="button"
                     onClick={() => bgFileRef.current?.click()}
-                    className="h-8 px-3 rounded-lg bg-sky-500/18 hover:bg-sky-500/28 border border-sky-400/40 text-xs font-semibold text-sky-200 flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[40px] px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold flex items-center gap-2 cursor-pointer"
                   >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Upload Custom BG Image</span>
+                    <Upload className="w-4 h-4" />
+                    <span>Upload Photo</span>
                   </button>
                   {scene.customBackground && (
                     <button
                       type="button"
                       onClick={() => onUpdateScene({ customBackground: null })}
-                      className="h-8 px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-xs text-rose-300 flex items-center gap-1 cursor-pointer"
+                      className="min-h-[40px] px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-xs font-semibold text-rose-300 flex items-center gap-1.5 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
-                      <span>Clear Custom BG</span>
+                      <span>Remove Photo</span>
                     </button>
                   )}
 
-                  <div className="flex items-center gap-2 ml-auto bg-[#151D2E] px-2.5 py-1 rounded-lg border border-white/10">
-                    <span className="text-[11px] text-slate-300 whitespace-nowrap">
-                      Duration: <strong className="text-amber-300">{scene.duration}s</strong>
+                  <div className="flex items-center gap-2 ml-auto bg-[#151D2E] px-3 py-1.5 rounded-xl border border-white/10">
+                    <span className="text-xs text-slate-300 whitespace-nowrap">
+                      Scene Length: <strong className="text-amber-300">{scene.duration}s</strong>
                     </span>
                     <input
                       type="range"
@@ -410,7 +438,6 @@ export function BottomDock({
                   </div>
                 </div>
 
-                {/* Background Thumbnail Strip */}
                 <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
                   {ALL_BACKGROUNDS.map((bgId) => {
                     const active =
@@ -428,7 +455,7 @@ export function BottomDock({
                         }
                         className={`rounded-lg overflow-hidden border text-left cursor-pointer ${
                           active
-                            ? 'border-amber-400 ring-1 ring-amber-400'
+                            ? 'border-amber-400 ring-2 ring-amber-400/60'
                             : 'border-white/10 hover:border-white/30'
                         }`}
                       >
@@ -441,120 +468,64 @@ export function BottomDock({
                             />
                           )}
                         </div>
-                        <div className="px-1 py-0.5 text-[9px] font-medium text-slate-200 truncate text-center bg-[#151D2E]">
+                        <div className="px-1 py-0.5 text-[10px] font-medium text-slate-200 truncate text-center bg-[#151D2E]">
                           {BACKGROUND_META[bgId].label}
                         </div>
                       </button>
                     );
                   })}
                 </div>
-
-                {/* Background Music (BGM) */}
-                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/8">
-                  <input
-                    ref={bgmAudioRef}
-                    type="file"
-                    accept="audio/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) handleUploadAudioFile(f, 'bgm');
-                      e.target.value = '';
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => bgmAudioRef.current?.click()}
-                    className="h-8 px-2.5 rounded-lg bg-violet-500/18 hover:bg-violet-500/28 border border-violet-400/40 text-xs font-medium text-violet-200 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Music className="w-3.5 h-3.5" />
-                    <span>
-                      {scene.bgm ? `BGM: ${scene.bgm.name}` : 'Add Background Music'}
-                    </span>
-                  </button>
-                  {scene.bgm && (
-                    <>
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-300">
-                        <Volume2 className="w-3.5 h-3.5 text-violet-300" />
-                        <input
-                          type="range"
-                          min={0}
-                          max={1}
-                          step={0.05}
-                          value={scene.bgmVolume ?? 0.35}
-                          onChange={(e) =>
-                            onUpdateScene({ bgmVolume: Number(e.target.value) })
-                          }
-                          className="w-20 accent-violet-400 cursor-pointer"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateScene({ bgm: null })}
-                        className="p-1.5 rounded-lg bg-rose-500/15 text-rose-300 cursor-pointer"
-                        title="Remove BGM"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </>
-                  )}
-                </div>
               </div>
             )}
 
-            {/* TAB: ACTIVITY */}
-            {activeTab === 'activity' && (
-              <div className="space-y-2">
-                {renderActorSelectorPills()}
+            {/* 3. ACTION & FACE */}
+            {activeTab === 'action' && (
+              <div className="space-y-2.5">
+                {renderActorSelectorRow()}
                 {selectedActor && (
                   <>
                     <div className="flex flex-wrap gap-1.5">
-                      {availableAnimations.map((anim) => {
-                        const active = selectedActor.activity === anim;
+                      {visibleActionPills.map((pill) => {
+                        const isActive =
+                          pill.kind === 'activity'
+                            ? selectedActor.activity === pill.activity
+                            : selectedActor.expression === pill.expression;
                         return (
                           <button
-                            key={anim}
+                            key={pill.label}
                             type="button"
-                            onClick={() =>
-                              onUpdateActor(selectedActor.id, { activity: anim })
-                            }
-                            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                              active
-                                ? 'bg-amber-500 text-slate-950 border-amber-400'
-                                : 'bg-[#151D2E] text-slate-200 border-white/10 hover:border-white/30'
+                            onClick={() => {
+                              if (pill.kind === 'activity' && pill.activity) {
+                                onUpdateActor(selectedActor.id, {
+                                  activity: pill.activity,
+                                });
+                              } else if (
+                                pill.kind === 'expression' &&
+                                pill.expression
+                              ) {
+                                onUpdateActor(selectedActor.id, {
+                                  expression: pill.expression,
+                                });
+                              }
+                            }}
+                            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition-colors ${
+                              isActive
+                                ? pill.kind === 'expression'
+                                  ? 'bg-sky-500 text-slate-950 border-sky-400'
+                                  : 'bg-amber-500 text-slate-950 border-amber-400'
+                                : 'bg-[#151D2E] text-slate-100 border-white/10 hover:border-white/30'
                             }`}
                           >
-                            {anim}
+                            <span aria-hidden="true">{pill.emoji}</span>
+                            <span>{pill.label}</span>
                           </button>
                         );
                       })}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
-                      {selectedActor.actorType === 'character' && (
-                        <div className="flex items-center gap-1">
-                          <Smile className="w-3.5 h-3.5 text-sky-400 mr-0.5" />
-                          {EXPRESSIONS_2D.map((exp: Expression2D) => (
-                            <button
-                              key={exp}
-                              type="button"
-                              onClick={() =>
-                                onUpdateActor(selectedActor.id, { expression: exp })
-                              }
-                              className={`px-2 py-1 rounded-md text-[11px] font-medium border cursor-pointer ${
-                                selectedActor.expression === exp
-                                  ? 'bg-sky-500/25 border-sky-400 text-sky-100'
-                                  : 'bg-[#151D2E] border-white/10 text-slate-300'
-                              }`}
-                            >
-                              {exp}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="flex items-center gap-1.5 bg-[#151D2E] px-2.5 py-1 rounded-lg border border-white/10">
-                        <span className="text-[11px] text-slate-300">
+                    <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                      <div className="flex items-center gap-2 bg-[#151D2E] px-3 py-1.5 rounded-xl border border-white/10">
+                        <span className="text-xs text-slate-300">
                           Speed <strong className="text-amber-300">{selectedActor.speed.toFixed(1)}x</strong>
                         </span>
                         <input
@@ -568,11 +539,12 @@ export function BottomDock({
                               speed: Number(e.target.value),
                             })
                           }
-                          className="w-20 accent-amber-500 cursor-pointer"
+                          className="w-24 accent-amber-500 cursor-pointer"
                         />
                       </div>
 
                       <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-slate-400 mr-1">Outfit:</span>
                         {currentSwatches.map((hex) => (
                           <button
                             key={hex}
@@ -581,7 +553,7 @@ export function BottomDock({
                               onUpdateActor(selectedActor.id, { accentColor: hex })
                             }
                             style={{ backgroundColor: hex }}
-                            className={`w-5 h-5 rounded-full border-2 cursor-pointer ${
+                            className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
                               selectedActor.accentColor === hex
                                 ? 'border-white scale-110'
                                 : 'border-transparent opacity-80'
@@ -596,200 +568,82 @@ export function BottomDock({
               </div>
             )}
 
-            {/* TAB: MOVE & MOTION PATH */}
-            {activeTab === 'move' && (
+            {/* 4. WALK PATH (2-TAP RECORD FLOW — NO CLUNKY ARROWS OR X/Y COORDINATES) */}
+            {activeTab === 'walk' && (
               <div className="space-y-2.5">
-                {renderActorSelectorPills()}
+                {renderActorSelectorRow()}
                 {selectedActor && (
                   <div className="flex flex-wrap items-center gap-2.5">
-                    {/* Nudge Arrows */}
-                    <div className="flex items-center gap-1 bg-[#151D2E] p-1 rounded-xl border border-white/10">
+                    {walkPathStep === null ? (
                       <button
                         type="button"
-                        onClick={() => onNudgeActor(selectedActor.id, -0.04, 0)}
-                        className="w-8 h-8 rounded-lg bg-[#1F293F] hover:bg-amber-500 hover:text-slate-950 text-slate-200 flex items-center justify-center cursor-pointer"
-                        aria-label="Move Left"
+                        onClick={onStartWalkPath}
+                        className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-sm"
                       >
-                        <ArrowLeft className="w-4 h-4" />
+                        <Route className="w-4 h-4" />
+                        <span>Record Walk Path (Tap Start → Tap Destination)</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onNudgeActor(selectedActor.id, 0, -0.04)}
-                        className="w-8 h-8 rounded-lg bg-[#1F293F] hover:bg-amber-500 hover:text-slate-950 text-slate-200 flex items-center justify-center cursor-pointer"
-                        aria-label="Move Up"
-                      >
-                        <ArrowUp className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onNudgeActor(selectedActor.id, 0, 0.04)}
-                        className="w-8 h-8 rounded-lg bg-[#1F293F] hover:bg-amber-500 hover:text-slate-950 text-slate-200 flex items-center justify-center cursor-pointer"
-                        aria-label="Move Down"
-                      >
-                        <ArrowDown className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onNudgeActor(selectedActor.id, 0.04, 0)}
-                        className="w-8 h-8 rounded-lg bg-[#1F293F] hover:bg-amber-500 hover:text-slate-950 text-slate-200 flex items-center justify-center cursor-pointer"
-                        aria-label="Move Right"
-                      >
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    {/* Walk-To / Move-To Keyframe Path */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const enabling = !selectedActor.hasMotionPath;
-                          if (enabling) {
-                            const defaultDestX =
-                              selectedActor.x < 0.5
-                                ? Math.min(0.88, selectedActor.x + 0.36)
-                                : Math.max(0.12, selectedActor.x - 0.36);
-                            onUpdateActor(selectedActor.id, {
-                              hasMotionPath: true,
-                              moveToX: selectedActor.moveToX ?? defaultDestX,
-                              moveToY: selectedActor.moveToY ?? selectedActor.y,
-                              activity:
-                                selectedActor.activity === 'Idle'
-                                  ? 'Walk'
-                                  : selectedActor.activity,
-                            });
-                          } else {
-                            onTogglePickMotionTarget(false);
-                            onUpdateActor(selectedActor.id, {
-                              hasMotionPath: false,
-                            });
-                          }
-                        }}
-                        className={`h-8 px-3 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-                          selectedActor.hasMotionPath
-                            ? 'bg-sky-500/25 border-sky-400 text-sky-100'
-                            : 'bg-[#151D2E] border-white/10 text-slate-200 hover:border-white/30'
-                        }`}
-                      >
-                        <Navigation className="w-3.5 h-3.5 text-sky-400" />
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-xl bg-sky-500/20 border border-sky-400 text-sky-100 text-xs font-semibold">
+                        <Footprints className="w-4 h-4 text-sky-300 shrink-0" />
                         <span>
-                          {selectedActor.hasMotionPath
-                            ? 'Walk-To Path: ON'
-                            : 'Add Walk-To Path (A → B)'}
+                          {walkPathStep === 'start'
+                            ? `Step 1 of 2: Tap stage where ${selectedActor.name} STARTS`
+                            : `Step 2 of 2: Now tap stage where ${selectedActor.name} WALKS TO`}
                         </span>
-                      </button>
-
-                      {selectedActor.hasMotionPath && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onTogglePickMotionTarget(!pickMotionTarget)
-                            }
-                            className={`h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer border ${
-                              pickMotionTarget
-                                ? 'bg-amber-500 text-slate-950 border-amber-400'
-                                : 'bg-[#182235] text-amber-200 border-amber-400/40'
-                            }`}
-                          >
-                            {pickMotionTarget
-                              ? 'Tap Stage Canvas Now...'
-                              : 'Set Destination B on Stage'}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onUpdateActor(selectedActor.id, {
-                                hasMotionPath: false,
-                                moveToX: undefined,
-                                moveToY: undefined,
-                              })
-                            }
-                            className="h-8 px-2.5 rounded-lg bg-rose-500/15 text-rose-300 text-xs cursor-pointer"
-                          >
-                            Clear Path
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* TAB: FLIP / SIZE */}
-            {activeTab === 'flipSize' && (
-              <div className="space-y-2.5">
-                {renderActorSelectorPills()}
-                {selectedActor && (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateActor(selectedActor.id, {
-                            flipX: !selectedActor.flipX,
-                          })
-                        }
-                        className="h-9 px-3.5 rounded-xl bg-[#182235] hover:bg-[#22304B] border border-sky-400/40 text-xs font-semibold text-sky-100 flex items-center gap-2 cursor-pointer"
-                      >
-                        <ArrowLeftRight className="w-4 h-4 text-sky-400" />
-                        <span>
-                          Facing: {selectedActor.flipX ? 'Left ←' : '→ Right'} (Tap to Flip)
-                        </span>
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-2 bg-[#151D2E] px-3 py-1.5 rounded-xl border border-white/10">
-                      <Maximize2 className="w-3.5 h-3.5 text-amber-400" />
-                      <span className="text-xs text-slate-300 whitespace-nowrap">
-                        Size: <strong className="text-amber-300">{selectedActor.scale.toFixed(2)}x</strong>
-                      </span>
-                      <input
-                        type="range"
-                        min={0.35}
-                        max={2.5}
-                        step={0.05}
-                        value={selectedActor.scale}
-                        onChange={(e) =>
-                          onUpdateActor(selectedActor.id, {
-                            scale: Number(e.target.value),
-                          })
-                        }
-                        className="w-28 accent-amber-500 cursor-pointer"
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      {[
-                        { label: 'Small', s: 0.7 },
-                        { label: 'Normal', s: 1.0 },
-                        { label: 'Large', s: 1.45 },
-                      ].map((p) => (
                         <button
-                          key={p.label}
+                          type="button"
+                          onClick={onCancelWalkPath}
+                          className="ml-2 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+
+                    {selectedActor.hasMotionPath && walkPathStep === null && (
+                      <>
+                        <button
                           type="button"
                           onClick={() =>
-                            onUpdateActor(selectedActor.id, { scale: p.s })
+                            onUpdateActor(selectedActor.id, {
+                              activity:
+                                selectedActor.activity === 'Run' ? 'Walk' : 'Run',
+                            })
                           }
-                          className="px-2.5 py-1.5 rounded-lg bg-[#151D2E] hover:bg-[#1F2A40] border border-white/10 text-[11px] font-medium text-slate-200 cursor-pointer"
+                          className="min-h-[44px] px-3.5 rounded-xl bg-[#182235] hover:bg-[#22304B] border border-amber-400/40 text-amber-200 text-xs font-semibold cursor-pointer"
                         >
-                          {p.label}
+                          Style: {selectedActor.activity === 'Run' ? 'Run 🏃' : 'Walk 🚶'} (Tap to Switch)
                         </button>
-                      ))}
-                    </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateActor(selectedActor.id, {
+                              hasMotionPath: false,
+                              moveToX: undefined,
+                              moveToY: undefined,
+                              activity: 'Idle',
+                            })
+                          }
+                          className="min-h-[44px] px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Clear Walk Path</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
             )}
 
-            {/* TAB: VOICE & DIALOGUE */}
+            {/* 5. VOICE & MUSIC */}
             {activeTab === 'voice' && (
               <div className="space-y-2.5">
-                {renderActorSelectorPills()}
-                {selectedActor && (
-                  <div className="flex flex-col sm:flex-row gap-2">
+                {renderActorSelectorRow()}
+                <div className="flex flex-col sm:flex-row gap-2">
+                  {selectedActor && (
                     <div className="flex-1 flex items-center gap-1.5">
                       <input
                         type="text"
@@ -805,77 +659,110 @@ export function BottomDock({
                                 : selectedActor.activity,
                           })
                         }
-                        placeholder="Type speech bubble / TTS dialogue..."
+                        placeholder={`Type what ${selectedActor.name} says (Auto Lip-Sync)...`}
                         maxLength={140}
-                        className="flex-1 h-9 px-3 rounded-xl bg-[#080B12] border border-white/15 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                        className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-[#080B12] border border-white/15 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
                       />
                       <button
                         type="button"
                         disabled={!selectedActor.dialogue.trim()}
                         onClick={() => onPreviewTTS(selectedActor.dialogue)}
-                        className="h-9 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+                        className="min-h-[42px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                       >
-                        <Volume2 className="w-3.5 h-3.5" />
-                        <span>Speak TTS</span>
+                        <Volume2 className="w-4 h-4" />
+                        <span>Speak</span>
                       </button>
                     </div>
+                  )}
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {!isRecording ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleStartMic()}
-                          className="h-9 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Mic className="w-3.5 h-3.5" />
-                          <span>Record Mic</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleStopMic()}
-                          className="h-9 px-3 rounded-xl bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Square className="w-3.5 h-3.5 fill-current" />
-                          <span>Stop ({recSeconds}s)</span>
-                        </button>
-                      )}
-
-                      <input
-                        ref={voiceAudioRef}
-                        type="file"
-                        accept="audio/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) handleUploadAudioFile(f, 'voice');
-                          e.target.value = '';
-                        }}
-                      />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {!isRecording ? (
                       <button
                         type="button"
-                        onClick={() => voiceAudioRef.current?.click()}
-                        className="h-9 px-3 rounded-xl bg-[#182235] hover:bg-[#22304B] border border-white/12 text-slate-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                        onClick={() => void handleStartMic()}
+                        className="min-h-[42px] px-3.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/45 text-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Upload className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Upload MP3/WAV</span>
+                        <Mic className="w-4 h-4" />
+                        <span>Mic Record</span>
                       </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleStopMic()}
+                        className="min-h-[42px] px-3.5 rounded-xl bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Square className="w-3.5 h-3.5 fill-current" />
+                        <span>Stop ({recSeconds}s)</span>
+                      </button>
+                    )}
 
-                      {selectedActor.audio && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateActor(selectedActor.id, { audio: null })
-                          }
-                          className="h-9 px-2.5 rounded-xl bg-rose-500/15 text-rose-300 text-xs cursor-pointer flex items-center gap-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Clear Audio</span>
-                        </button>
-                      )}
-                    </div>
+                    <input
+                      ref={voiceAudioRef}
+                      type="file"
+                      accept="audio/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleUploadAudioFile(f, 'voice');
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => voiceAudioRef.current?.click()}
+                      className="min-h-[42px] px-3 rounded-xl bg-[#182235] hover:bg-[#22304B] border border-white/12 text-slate-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Upload Voice</span>
+                    </button>
+
+                    <input
+                      ref={bgmAudioRef}
+                      type="file"
+                      accept="audio/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleUploadAudioFile(f, 'bgm');
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => bgmAudioRef.current?.click()}
+                      className="min-h-[42px] px-3 rounded-xl bg-violet-500/18 hover:bg-violet-500/28 border border-violet-400/40 text-violet-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Music className="w-3.5 h-3.5" />
+                      <span>
+                        {scene.bgm ? `Music: ${scene.bgm.name}` : 'Background Music'}
+                      </span>
+                    </button>
+
+                    {scene.bgm && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateScene({ bgm: null })}
+                        className="min-h-[42px] px-2.5 rounded-xl bg-rose-500/15 text-rose-300 cursor-pointer"
+                        title="Remove Background Music"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    {selectedActor?.audio && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateActor(selectedActor.id, { audio: null })
+                        }
+                        className="min-h-[42px] px-2.5 rounded-xl bg-rose-500/15 text-rose-300 text-xs cursor-pointer flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Clear Voice</span>
+                      </button>
+                    )}
                   </div>
-                )}
+                </div>
                 {micError && (
                   <p className="text-[11px] text-rose-400">{micError}</p>
                 )}
@@ -885,42 +772,37 @@ export function BottomDock({
         </div>
       )}
 
-      {/* Main Docked Bottom Icon Toolbar */}
+      {/* 5 Crystal-Clear Beginner-Friendly Bottom Toolbar Buttons */}
       <nav
-        aria-label="2D Studio Tools"
-        className="h-14 px-1.5 sm:px-4 flex items-center justify-around sm:justify-center gap-1 sm:gap-3 bg-[#111622] overflow-x-auto no-scrollbar"
+        aria-label="Cartoon Studio Main Toolbar"
+        className="h-15 sm:h-16 px-2 sm:px-6 grid grid-cols-5 items-center gap-1 sm:gap-3 bg-[#111622] max-w-4xl w-full mx-auto"
       >
         {(
           [
             {
               id: 'library',
-              label: 'LIBRARY',
-              icon: <Layers className="w-4 h-4" />,
+              label: '+ Character',
+              icon: <UserPlus className="w-5 h-5" />,
             },
             {
-              id: 'scene',
-              label: 'SCENE',
-              icon: <ImageIcon className="w-4 h-4" />,
+              id: 'background',
+              label: 'Background',
+              icon: <ImageIcon className="w-5 h-5" />,
             },
             {
-              id: 'activity',
-              label: 'ACTIVITY',
-              icon: <Sparkles className="w-4 h-4" />,
+              id: 'action',
+              label: 'Action & Face',
+              icon: <Smile className="w-5 h-5" />,
             },
             {
-              id: 'move',
-              label: 'MOVE',
-              icon: <Move className="w-4 h-4" />,
-            },
-            {
-              id: 'flipSize',
-              label: 'FLIP / SIZE',
-              icon: <ArrowLeftRight className="w-4 h-4" />,
+              id: 'walk',
+              label: 'Walk Path',
+              icon: <Sparkles className="w-5 h-5" />,
             },
             {
               id: 'voice',
-              label: 'VOICE',
-              icon: <Mic className="w-4 h-4" />,
+              label: 'Voice & Music',
+              icon: <Mic className="w-5 h-5" />,
             },
           ] as const
         ).map((item) => {
@@ -930,32 +812,19 @@ export function BottomDock({
               key={item.id}
               type="button"
               onClick={() => handleTabToggle(item.id)}
-              className={`min-w-[54px] sm:min-w-[74px] h-11 px-2 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[48px] px-1.5 sm:px-3 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer whitespace-nowrap ${
                 isActive
-                  ? 'bg-amber-500 text-slate-950 font-bold'
-                  : 'text-slate-300 hover:bg-white/8 hover:text-white'
+                  ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
+                  : 'text-slate-200 hover:bg-white/8 hover:text-white'
               }`}
             >
               {item.icon}
-              <span className="text-[9px] sm:text-[10px] tracking-wide font-semibold">
+              <span className="text-[10px] sm:text-xs font-semibold tracking-tight truncate max-w-full">
                 {item.label}
               </span>
             </button>
           );
         })}
-
-        <button
-          type="button"
-          disabled={!selectedActor}
-          onClick={onDeleteSelectedActor}
-          title={selectedActor ? `Delete ${selectedActor.name}` : 'Select an actor to delete'}
-          className="min-w-[54px] sm:min-w-[70px] h-11 px-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-rose-400 hover:bg-rose-500/15 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <Trash2 className="w-4 h-4" />
-          <span className="text-[9px] sm:text-[10px] tracking-wide font-semibold">
-            DELETE
-          </span>
-        </button>
       </nav>
     </footer>
   );
