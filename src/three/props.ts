@@ -1020,19 +1020,22 @@ export function updatePropOrCustomAnimation(
     const sailing = animation === 'Sail on Water';
     const honking = animation === 'Honk/Lights Flash';
 
-    if (rig.wheels.length > 0 && driving) {
+    if (rig.wheels.length > 0) {
+      const wheelRot = driving ? t * 6.5 * spdMult : 0;
       rig.wheels.forEach((w) => {
-        w.rotation.x += delta * 6.5 * spdMult;
+        w.rotation.x = wheelRot;
       });
     }
-    if (rig.rotors.length > 0 && (hovering || flying || driving)) {
+    if (rig.rotors.length > 0) {
+      const rotorRot = hovering || flying || driving ? t * 18 * Math.max(0.75, spdMult) : 0;
       rig.rotors.forEach((r) => {
-        r.rotation.y += delta * 18 * Math.max(0.75, spdMult);
+        r.rotation.y = rotorRot;
       });
     }
-    if (rig.propellers.length > 0 && (flying || driving)) {
+    if (rig.propellers.length > 0) {
+      const propRot = flying || driving ? t * 22 * Math.max(0.75, spdMult) : 0;
       rig.propellers.forEach((p) => {
-        p.rotation.z += delta * 22 * Math.max(0.75, spdMult);
+        p.rotation.z = propRot;
       });
     }
 
@@ -1067,10 +1070,15 @@ export function updatePropOrCustomAnimation(
   }
 
   // Custom / Prop extras
-  if (rig.wheels.length > 0 && (animation === 'Walk' || animation === 'Run' || animation === 'Drive/Ride Forward' || animation === 'Driving')) {
+  if (rig.wheels.length > 0) {
     const spinSpeed = (animation === 'Run' ? 9 : 5.5) * spdMult;
+    const isSpinning =
+      animation === 'Walk' ||
+      animation === 'Run' ||
+      animation === 'Drive/Ride Forward' ||
+      animation === 'Driving';
     rig.wheels.forEach((w) => {
-      w.rotation.x += delta * spinSpeed;
+      w.rotation.x = isSpinning ? t * spinSpeed : 0;
     });
   }
 

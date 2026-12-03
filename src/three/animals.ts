@@ -490,7 +490,7 @@ function createFlyingBird(accentColor: string): AnimalRig {
     accentMeshes,
     baseBodyY,
     headHeight,
-    phaseOffset: Math.random() * Math.PI * 2,
+    phaseOffset: 0,
   };
 }
 
@@ -612,7 +612,7 @@ function createFish(accentColor: string): AnimalRig {
     accentMeshes,
     baseBodyY,
     headHeight,
-    phaseOffset: Math.random() * Math.PI * 2,
+    phaseOffset: 0,
   };
 }
 
@@ -1223,7 +1223,7 @@ function createQuadrupedOrBipedAnimal(
     accentMeshes,
     baseBodyY,
     headHeight,
-    phaseOffset: Math.random() * Math.PI * 2,
+    phaseOffset: 0,
   };
 }
 

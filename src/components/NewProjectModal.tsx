@@ -1,8 +1,8 @@
 import React, { useRef, useState } from 'react';
 import {
+  Building2,
   Clapperboard,
   Clock,
-  Crown,
   Download,
   FolderOpen,
   GraduationCap,
@@ -20,25 +20,25 @@ import {
 } from 'lucide-react';
 import {
   AspectRatioMode,
-  CustomBackgroundConfig,
-  EnvironmentId,
-  ENVIRONMENT_META,
-  SavedProjectRecord,
-} from '../types/studio';
+  BACKGROUND_META,
+  BackgroundId,
+  CustomBackground2D,
+  SavedProjectRecord2D,
+} from '../types/studio2d';
 
-export type ProjectTemplateId =
+export type ProjectTemplate2DId =
   | 'blank'
   | 'village'
   | 'classroom'
-  | 'jungle'
-  | 'palace';
+  | 'office'
+  | 'stage';
 
-export interface NewProjectConfig {
+export interface NewProjectConfig2D {
   projectName: string;
   aspectRatio: AspectRatioMode;
-  templateId: ProjectTemplateId;
-  blankEnvironment: EnvironmentId;
-  customBackground?: CustomBackgroundConfig | null;
+  templateId: ProjectTemplate2DId;
+  blankBackgroundId: BackgroundId;
+  customBackground?: CustomBackground2D | null;
 }
 
 interface NewProjectModalProps {
@@ -46,18 +46,18 @@ interface NewProjectModalProps {
   canDismiss: boolean;
   initialProjectName: string;
   initialAspectRatio: AspectRatioMode;
-  savedProjects: SavedProjectRecord[];
-  autoDraft: SavedProjectRecord | null;
-  onCreateProject: (config: NewProjectConfig) => void;
-  onResumeProject: (record: SavedProjectRecord) => void;
+  savedProjects: SavedProjectRecord2D[];
+  autoDraft: SavedProjectRecord2D | null;
+  onCreateProject: (config: NewProjectConfig2D) => void;
+  onResumeProject: (record: SavedProjectRecord2D) => void;
   onDeleteSavedProject: (id: string) => void;
-  onDownloadProjectJson: (record?: SavedProjectRecord) => void;
+  onDownloadProjectJson: (record?: SavedProjectRecord2D) => void;
   onImportProjectJson: (file: File) => void;
   onClose: () => void;
 }
 
 const STARTER_TEMPLATES: Array<{
-  id: Exclude<ProjectTemplateId, 'blank'>;
+  id: Exclude<ProjectTemplate2DId, 'blank'>;
   title: string;
   subtitle: string;
   accent: string;
@@ -65,42 +65,35 @@ const STARTER_TEMPLATES: Array<{
 }> = [
   {
     id: 'village',
-    title: 'Green Village',
-    subtitle: 'Boy, Girl & Dog on sunny village meadow',
+    title: 'Green Village Story',
+    subtitle: 'Boy, Girl & Dog chatting on village road',
     accent: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
     icon: <Trees className="w-4 h-4 text-emerald-400" />,
   },
   {
     id: 'classroom',
     title: 'School Classroom',
-    subtitle: 'Teacher with Book & Robot in classroom',
+    subtitle: 'Teacher at chalkboard with Boy & Girl',
     accent: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
     icon: <GraduationCap className="w-4 h-4 text-sky-400" />,
   },
   {
-    id: 'jungle',
-    title: 'Rainbow Jungle',
-    subtitle: 'Forest adventure with Monkey, Elephant & Bird',
-    accent: 'border-teal-500/40 bg-teal-500/10 text-teal-300',
-    icon: <Sparkles className="w-4 h-4 text-teal-400" />,
+    id: 'office',
+    title: 'Modern Office',
+    subtitle: 'Businessman & Doctor meeting by desk',
+    accent: 'border-indigo-500/40 bg-indigo-500/10 text-indigo-300',
+    icon: <Building2 className="w-4 h-4 text-indigo-400" />,
   },
   {
-    id: 'palace',
-    title: 'Royal Palace',
-    subtitle: 'King, Queen, Princess & Fairy courtyard',
+    id: 'stage',
+    title: 'Hero & Princess Stage',
+    subtitle: 'Superhero & Princess dancing under spotlights',
     accent: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
-    icon: <Crown className="w-4 h-4 text-amber-400" />,
+    icon: <Sparkles className="w-4 h-4 text-amber-400" />,
   },
 ];
 
-const BLANK_ENVS: EnvironmentId[] = [
-  'studio',
-  'village',
-  'park',
-  'classroom',
-  'palace',
-  'forest',
-];
+const ALL_BLANK_BGS = Object.keys(BACKGROUND_META) as BackgroundId[];
 
 function formatSavedDate(ts: number): string {
   try {
@@ -132,51 +125,40 @@ export function NewProjectModal({
   const bgInputRef = useRef<HTMLInputElement>(null);
   const projectFileInputRef = useRef<HTMLInputElement>(null);
   const [projectName, setProjectName] = useState(
-    initialProjectName || 'My Cartoon Story'
+    initialProjectName || 'My 2D Cartoon Story'
   );
-  const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>(initialAspectRatio);
-  const [templateId, setTemplateId] = useState<ProjectTemplateId>('blank');
-  const [blankEnvironment, setBlankEnvironment] = useState<EnvironmentId>('village');
+  const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>(
+    initialAspectRatio
+  );
+  const [templateId, setTemplateId] = useState<ProjectTemplate2DId>('village');
+  const [blankBackgroundId, setBlankBackgroundId] =
+    useState<BackgroundId>('village');
   const [customBackground, setCustomBackground] =
-    useState<CustomBackgroundConfig | null>(null);
+    useState<CustomBackground2D | null>(null);
 
   if (!open) return null;
 
   const handleBgFileSelect = (file: File) => {
-    const isVideo =
-      file.type.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(file.name);
-    if (isVideo) {
-      const objectUrl = URL.createObjectURL(file);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
       setCustomBackground({
-        url: objectUrl,
+        url: dataUrl,
         name: file.name,
-        mediaType: 'video',
-        showGround: true,
       });
-    } else {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-        if (!dataUrl) return;
-        setCustomBackground({
-          url: dataUrl,
-          name: file.name,
-          mediaType: 'image',
-          showGround: true,
-        });
-      };
-      reader.readAsDataURL(file);
-    }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = projectName.trim() || 'My Cartoon Story';
+    const cleaned = projectName.trim() || 'My 2D Cartoon Story';
     onCreateProject({
       projectName: cleaned,
       aspectRatio,
       templateId,
-      blankEnvironment,
+      blankBackgroundId,
       customBackground,
     });
   };
@@ -201,7 +183,6 @@ export function NewProjectModal({
         onSubmit={handleSubmit}
         className="w-full max-w-2xl max-h-[92dvh] rounded-2xl bg-[#121723] border border-white/15 shadow-2xl overflow-hidden flex flex-col my-auto"
       >
-        {/* Header */}
         <div className="px-5 py-3.5 bg-[#161D2C] border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center shrink-0">
@@ -212,10 +193,10 @@ export function NewProjectModal({
                 id="new-project-heading"
                 className="font-display text-base sm:text-lg font-semibold text-slate-100 truncate"
               >
-                JIT 3D Cartoon Studio — Projects
+                JIT 2D Cartoon Studio — Projects
               </h2>
               <p className="text-[11px] text-slate-400">
-                Resume a saved project, load a backup file, or start a brand-new cartoon
+                Resume a saved 2D cartoon, import .jit2d.json, or start a new story
               </p>
             </div>
           </div>
@@ -232,15 +213,14 @@ export function NewProjectModal({
           )}
         </div>
 
-        {/* Scrollable Body */}
-        <div className="p-5 space-y-5 overflow-y-auto flex-1">
-          {/* Saved Projects (Resume Work) & JSON Backup/Restore */}
+        <div className="p-5 space-y-5 overflow-y-auto flex-1 studio-scroll">
+          {/* Saved Projects */}
           <div className="p-3.5 rounded-xl bg-[#0D121C] border border-emerald-500/30 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <FolderOpen className="w-4 h-4 text-emerald-400" />
                 <span className="text-xs font-semibold text-emerald-300">
-                  Saved Projects (Resume Work)
+                  Saved Projects
                 </span>
                 <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-[10px] font-mono-tabular text-emerald-200">
                   {savedProjects.length}
@@ -275,7 +255,7 @@ export function NewProjectModal({
                   className="px-2.5 py-1 rounded-lg bg-[#172033] hover:bg-[#202C45] border border-sky-400/35 text-[11px] font-medium text-sky-200 flex items-center gap-1 cursor-pointer"
                 >
                   <Upload className="w-3 h-3 text-sky-400" />
-                  <span>Load Project File (.json)</span>
+                  <span>Load Project (.json)</span>
                 </button>
               </div>
             </div>
@@ -305,10 +285,10 @@ export function NewProjectModal({
 
             {savedProjects.length === 0 ? (
               <p className="text-[11px] text-slate-400 py-1">
-                No saved projects yet — click &ldquo;Save Project&rdquo; in the top bar anytime to store your work here or export a .json backup.
+                No saved projects yet — tap Save anytime in the top bar.
               </p>
             ) : (
-              <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
+              <div className="max-h-40 overflow-y-auto space-y-1.5 pr-0.5">
                 {savedProjects.map((proj) => {
                   const totalActors = proj.scenes.reduce(
                     (sum, s) => sum + (s.actors?.length || 0),
@@ -342,7 +322,7 @@ export function NewProjectModal({
                           </div>
                           <div className="text-[10px] text-slate-400 flex items-center gap-1.5">
                             <span>
-                              {proj.scenes.length} scene{proj.scenes.length === 1 ? '' : 's'} · {totalActors} model{totalActors === 1 ? '' : 's'}
+                              {proj.scenes.length} scene(s) · {totalActors} actor(s)
                             </span>
                             <span>·</span>
                             <span className="inline-flex items-center gap-0.5">
@@ -360,7 +340,7 @@ export function NewProjectModal({
                           className="px-2.5 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                         >
                           <Play className="w-3 h-3 fill-current" />
-                          <span>Open &amp; Continue</span>
+                          <span>Open</span>
                         </button>
                         <button
                           type="button"
@@ -386,26 +366,26 @@ export function NewProjectModal({
             )}
           </div>
 
-          {/* 1. Project Name */}
+          {/* Project Name */}
           <div className="space-y-1.5">
             <label
               htmlFor="project-name-input"
               className="block text-xs font-medium text-slate-300"
             >
-              Create New Project — Project Name
+              Project Name
             </label>
             <input
               id="project-name-input"
               type="text"
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
-              placeholder="My Cartoon Story"
+              placeholder="My 2D Cartoon Story"
               maxLength={48}
               className="w-full h-10 px-3.5 rounded-xl bg-[#0B0E14] border border-white/15 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
             />
           </div>
 
-          {/* 2. Aspect Ratio */}
+          {/* Aspect Ratio */}
           <div className="space-y-1.5">
             <span className="block text-xs font-medium text-slate-300">
               Video Aspect Ratio
@@ -416,19 +396,19 @@ export function NewProjectModal({
                   {
                     id: '16:9',
                     label: '16:9 YouTube',
-                    sub: 'Widescreen HD',
+                    sub: '1920×1080 HD',
                     icon: <Monitor className="w-4 h-4" />,
                   },
                   {
                     id: '9:16',
-                    label: '9:16 Reels/Shorts',
-                    sub: 'Vertical Story',
+                    label: '9:16 Shorts',
+                    sub: '1080×1920 Vertical',
                     icon: <Smartphone className="w-4 h-4" />,
                   },
                   {
                     id: '1:1',
                     label: '1:1 Square',
-                    sub: 'Social Feed',
+                    sub: '1440×1440 Feed',
                     icon: <SquareIcon className="w-4 h-4" />,
                   },
                 ] as const
@@ -458,13 +438,12 @@ export function NewProjectModal({
             </div>
           </div>
 
-          {/* 3. Blank Stage OR Starter Templates */}
+          {/* Blank Stage OR Starter Templates */}
           <div className="space-y-2.5">
             <span className="block text-xs font-medium text-slate-300">
-              Starting Stage
+              Starting 2D Scene
             </span>
 
-            {/* Blank Empty Stage Option */}
             <button
               type="button"
               onClick={() => setTemplateId('blank')}
@@ -485,89 +464,72 @@ export function NewProjectModal({
                   <Plus className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold">Blank Empty Stage</div>
+                  <div className="text-xs font-semibold">Blank Empty 2D Stage</div>
                   <p className="text-[11px] text-slate-400">
-                    Clean 3D ground ready for adding your own characters, animals &amp; props
+                    Start clean with any 2D scene backdrop or your own uploaded image
                   </p>
                 </div>
               </div>
-              <span
-                className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
-                  templateId === 'blank'
-                    ? 'bg-sky-400 text-slate-950'
-                    : 'bg-white/8 text-slate-400'
-                }`}
-              >
-                Recommended
-              </span>
             </button>
 
-            {/* Stage Backdrop Selector when Blank Stage is chosen */}
             {templateId === 'blank' && (
               <div className="flex flex-wrap items-center gap-1.5 pl-1">
-                <span className="text-[11px] text-slate-400 mr-1">Stage Ground:</span>
-                {BLANK_ENVS.map((envId) => {
-                  const active = blankEnvironment === envId;
+                {ALL_BLANK_BGS.map((bgId) => {
+                  const active = blankBackgroundId === bgId;
                   return (
                     <button
-                      key={envId}
+                      key={bgId}
                       type="button"
-                      onClick={() => setBlankEnvironment(envId)}
+                      onClick={() => setBlankBackgroundId(bgId)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
                         active
                           ? 'bg-sky-500/25 border-sky-400 text-sky-100'
                           : 'bg-[#0E131D] border-white/10 text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      {ENVIRONMENT_META[envId].label}
+                      {BACKGROUND_META[bgId].label}
                     </button>
                   );
                 })}
               </div>
             )}
 
-            {/* Pre-Built Starter Templates */}
-            <div className="pt-1">
-              <div className="text-[11px] text-slate-400 mb-1.5">
-                Or pick a Pre-Built Starter Template:
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {STARTER_TEMPLATES.map((tpl) => {
-                  const active = templateId === tpl.id;
-                  return (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => setTemplateId(tpl.id)}
-                      className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-amber-500/18 border-amber-400 text-slate-100'
-                          : 'bg-[#0E131D] border-white/10 text-slate-300 hover:bg-[#192234]'
-                      }`}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              {STARTER_TEMPLATES.map((tpl) => {
+                const active = templateId === tpl.id;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => setTemplateId(tpl.id)}
+                    className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-amber-500/18 border-amber-400 text-slate-100'
+                        : 'bg-[#0E131D] border-white/10 text-slate-300 hover:bg-[#192234]'
+                    }`}
+                  >
+                    <div
+                      className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${tpl.accent}`}
                     >
-                      <div
-                        className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${tpl.accent}`}
-                      >
-                        {tpl.icon}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold truncate">{tpl.title}</div>
-                        <p className="text-[10px] text-slate-400 line-clamp-1">
-                          {tpl.subtitle}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                      {tpl.icon}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold truncate">{tpl.title}</div>
+                      <p className="text-[10px] text-slate-400 line-clamp-1">
+                        {tpl.subtitle}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* 4. Optional Custom Photo/Video Background */}
-            <div className="pt-2 border-t border-white/8 space-y-2">
+            {/* Optional Custom Image Background */}
+            <div className="pt-2 border-t border-white/8 flex flex-wrap items-center justify-between gap-2">
               <input
                 ref={bgInputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+                accept="image/*"
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -575,53 +537,32 @@ export function NewProjectModal({
                   e.target.value = '';
                 }}
               />
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => bgInputRef.current?.click()}
+                className="px-3 py-1.5 rounded-xl bg-[#192338] hover:bg-[#22304D] border border-sky-400/35 text-xs font-medium text-sky-200 flex items-center gap-2 cursor-pointer"
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
+                <span>
+                  {customBackground
+                    ? `Custom BG: ${customBackground.name}`
+                    : 'Upload Custom Background Image'}
+                </span>
+              </button>
+              {customBackground && (
                 <button
                   type="button"
-                  onClick={() => bgInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-xl bg-[#192338] hover:bg-[#22304D] border border-sky-400/35 text-xs font-medium text-sky-200 flex items-center gap-2 cursor-pointer"
+                  onClick={() => setCustomBackground(null)}
+                  className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 cursor-pointer"
+                  title="Clear custom background"
                 >
-                  <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Upload Custom Background (Image / Video)</span>
+                  <Trash2 className="w-3.5 h-3.5" />
                 </button>
-                {customBackground && (
-                  <div className="flex items-center gap-2">
-                    <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={customBackground.showGround}
-                        onChange={(e) =>
-                          setCustomBackground((prev) =>
-                            prev ? { ...prev, showGround: e.target.checked } : prev
-                          )
-                        }
-                        className="accent-amber-500"
-                      />
-                      <span>Show 3D Ground</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setCustomBackground(null)}
-                      className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 cursor-pointer"
-                      title="Clear custom background"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-              </div>
-              {customBackground && (
-                <div className="px-2.5 py-1.5 rounded-lg bg-sky-500/12 border border-sky-400/30 text-[11px] text-sky-200 flex items-center justify-between gap-2">
-                  <span className="truncate">
-                    Backdrop ({customBackground.mediaType}): {customBackground.name}
-                  </span>
-                </div>
               )}
             </div>
           </div>
         </div>
 
-        {/* Footer */}
         <div className="px-5 py-3.5 bg-[#0E131D] border-t border-white/10 flex items-center justify-end gap-2.5 shrink-0">
           {canDismiss && (
             <button
@@ -636,7 +577,7 @@ export function NewProjectModal({
             type="submit"
             className="h-9 px-5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold cursor-pointer transition-colors"
           >
-            Start Creating Project
+            Start Creating 2D Cartoon
           </button>
         </div>
       </form>

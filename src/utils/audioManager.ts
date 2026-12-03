@@ -1,6 +1,6 @@
 /**
- * Audio playback, Web Audio lip-sync analyzer, microphone recorder,
- * and MediaStreamAudioDestination mixer for video export.
+ * Audio playback (Voiceover + Background Music), Web Audio lip-sync analyzer,
+ * Text-to-Speech helper, microphone recorder, and export audio mixer.
  */
 
 export class StudioAudioManager {
@@ -9,18 +9,26 @@ export class StudioAudioManager {
   private freqData: Uint8Array<ArrayBuffer> | null = null;
   private currentAudioEl: HTMLAudioElement | null = null;
   private currentSource: MediaElementAudioSourceNode | null = null;
+
+  private bgmEl: HTMLAudioElement | null = null;
+  private bgmSource: MediaElementAudioSourceNode | null = null;
+  private bgmGain: GainNode | null = null;
+
   private exportDest: MediaStreamAudioDestinationNode | null = null;
 
   private ensureContext(): AudioContext {
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
       this.ctx = new AudioCtx();
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 128;
       this.analyser.smoothingTimeConstant = 0.6;
-      this.freqData = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+      this.freqData = new Uint8Array(
+        new ArrayBuffer(this.analyser.frequencyBinCount)
+      );
       this.analyser.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
@@ -37,12 +45,15 @@ export class StudioAudioManager {
       if (this.analyser) {
         this.analyser.connect(dest);
       }
+      if (this.bgmGain) {
+        this.bgmGain.connect(dest);
+      }
     }
     return this.exportDest ? this.exportDest.stream : null;
   }
 
   public playSceneAudio(url: string | null | undefined, startOffsetSec = 0): void {
-    this.stop();
+    this.stopVoice();
     if (!url) return;
 
     try {
@@ -73,7 +84,80 @@ export class StudioAudioManager {
     }
   }
 
-  public stop(): void {
+  public playSceneBgm(
+    url: string | null | undefined,
+    volume = 0.35,
+    startOffsetSec = 0
+  ): void {
+    this.stopBgm();
+    if (!url) return;
+
+    try {
+      const ctx = this.ensureContext();
+      const audio = new Audio();
+      audio.src = url;
+      audio.crossOrigin = 'anonymous';
+      audio.preload = 'auto';
+      audio.loop = true;
+
+      const source = ctx.createMediaElementSource(audio);
+      const gain = ctx.createGain();
+      gain.gain.value = Math.max(0, Math.min(1, volume));
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      if (this.exportDest) {
+        gain.connect(this.exportDest);
+      }
+
+      if (startOffsetSec > 0 && Number.isFinite(startOffsetSec)) {
+        audio.currentTime = startOffsetSec;
+      }
+
+      this.bgmEl = audio;
+      this.bgmSource = source;
+      this.bgmGain = gain;
+      void audio.play().catch(() => {
+        // handled gracefully
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  public speakDialogueTTS(
+    text: string,
+    onStart?: () => void,
+    onEnd?: () => void
+  ): void {
+    const clean = text.trim();
+    if (!clean || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.rate = 1.0;
+      utter.pitch = 1.08;
+      utter.onstart = () => onStart?.();
+      utter.onend = () => onEnd?.();
+      utter.onerror = () => onEnd?.();
+      window.speechSynthesis.speak(utter);
+    } catch {
+      onEnd?.();
+    }
+  }
+
+  public stopTTS(): void {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  public stopVoice(): void {
     if (this.currentAudioEl) {
       try {
         this.currentAudioEl.pause();
@@ -93,16 +177,54 @@ export class StudioAudioManager {
     }
   }
 
+  public stopBgm(): void {
+    if (this.bgmEl) {
+      try {
+        this.bgmEl.pause();
+        this.bgmEl.src = '';
+      } catch {
+        // ignore
+      }
+      this.bgmEl = null;
+    }
+    if (this.bgmSource) {
+      try {
+        this.bgmSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.bgmSource = null;
+    }
+    if (this.bgmGain) {
+      try {
+        this.bgmGain.disconnect();
+      } catch {
+        // ignore
+      }
+      this.bgmGain = null;
+    }
+  }
+
+  public stop(): void {
+    this.stopVoice();
+    this.stopBgm();
+    this.stopTTS();
+  }
+
   /**
    * Returns normalized 0..1 vocal amplitude for real-time lip-sync.
    * Returns -1 when no audio track is actively playing.
    */
   public getLipSyncAmplitude(): number {
-    if (!this.currentAudioEl || this.currentAudioEl.paused || !this.analyser || !this.freqData) {
+    if (
+      !this.currentAudioEl ||
+      this.currentAudioEl.paused ||
+      !this.analyser ||
+      !this.freqData
+    ) {
       return -1;
     }
     this.analyser.getByteFrequencyData(this.freqData);
-    // Focus on speech frequencies (bins 1..24)
     let sum = 0;
     const count = Math.min(24, this.freqData.length);
     for (let i = 1; i < count; i++) {
@@ -131,7 +253,8 @@ export async function startMicRecording(): Promise<MicRecordingSession> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   const AudioCtx =
     window.AudioContext ||
-    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    (window as unknown as { webkitAudioContext: typeof AudioContext })
+      .webkitAudioContext;
   const ctx = new AudioCtx();
   const source = ctx.createMediaStreamSource(stream);
   const analyser = ctx.createAnalyser();
@@ -145,7 +268,9 @@ export async function startMicRecording(): Promise<MicRecordingSession> {
       ? 'audio/webm'
       : '';
 
-  const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+  const recorder = mimeType
+    ? new MediaRecorder(stream, { mimeType })
+    : new MediaRecorder(stream);
   const chunks: BlobPart[] = [];
   const startedAt = performance.now();
 

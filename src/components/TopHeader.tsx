@@ -3,14 +3,20 @@ import {
   ArrowUpFromLine,
   ChevronLeft,
   HelpCircle,
+  Monitor,
   Save,
+  Smartphone,
+  Square as SquareIcon,
   X,
 } from 'lucide-react';
+import { AspectRatioMode } from '../types/studio2d';
 
 interface TopHeaderProps {
   projectName: string;
+  aspectRatio: AspectRatioMode;
   hasCreatedProject: boolean;
   isExporting: boolean;
+  onChangeAspectRatio: (ratio: AspectRatioMode) => void;
   onNewProject: () => void;
   onSaveProject: () => void;
   onExportVideo: () => void;
@@ -18,25 +24,33 @@ interface TopHeaderProps {
 
 export function TopHeader({
   projectName,
+  aspectRatio,
   hasCreatedProject,
   isExporting,
+  onChangeAspectRatio,
   onNewProject,
   onSaveProject,
   onExportVideo,
 }: TopHeaderProps) {
   const [showHelp, setShowHelp] = useState(false);
 
+  const cycleAspectRatio = () => {
+    const next: AspectRatioMode =
+      aspectRatio === '16:9' ? '9:16' : aspectRatio === '9:16' ? '1:1' : '16:9';
+    onChangeAspectRatio(next);
+  };
+
   return (
     <>
-      <header className="h-11 shrink-0 bg-[#111622] border-b border-white/10 px-2.5 sm:px-4 flex items-center justify-between gap-3 z-30">
-        {/* Left: Back / Projects + Brand Title */}
+      <header className="h-11 shrink-0 bg-[#111622] border-b border-white/10 px-2.5 sm:px-4 flex items-center justify-between gap-2 z-30">
+        {/* Left: < Projects + Brand Title */}
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={onNewProject}
             title="Projects & Templates"
             aria-label="Projects and Templates"
-            className="h-8 px-2 rounded-lg bg-[#1A2233] hover:bg-[#232D42] text-slate-200 flex items-center gap-1 text-xs font-medium shrink-0 cursor-pointer transition-colors"
+            className="h-8 px-2 rounded-lg bg-[#1A2233] hover:bg-[#232D42] text-slate-200 flex items-center gap-1 text-xs font-medium shrink-0 cursor-pointer transition-colors whitespace-nowrap"
           >
             <ChevronLeft className="w-4 h-4 text-slate-300" />
             <span className="hidden sm:inline">Projects</span>
@@ -44,18 +58,35 @@ export function TopHeader({
 
           <div className="flex items-center gap-1.5 min-w-0">
             <h1 className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
-              JIT Studio
+              JIT 2D Studio
             </h1>
             {projectName.trim() && (
-              <span className="hidden sm:inline text-xs text-slate-400 truncate max-w-[160px] md:max-w-[240px]">
+              <span className="hidden md:inline text-xs text-slate-400 truncate max-w-[180px]">
                 · {projectName}
               </span>
             )}
           </div>
         </div>
 
-        {/* Right: Save, Help (?), and Export (↑) */}
+        {/* Right: Aspect Ratio Toggle, Save, Help (?), and Export HD (↑) */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={cycleAspectRatio}
+            title="Switch Stage Aspect Ratio (16:9 / 9:16 / 1:1)"
+            aria-label="Switch Aspect Ratio"
+            className="h-8 px-2 rounded-lg bg-[#1A2233] hover:bg-[#232D42] text-sky-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors border border-white/8"
+          >
+            {aspectRatio === '9:16' ? (
+              <Smartphone className="w-3.5 h-3.5 text-sky-400" />
+            ) : aspectRatio === '1:1' ? (
+              <SquareIcon className="w-3.5 h-3.5 text-sky-400" />
+            ) : (
+              <Monitor className="w-3.5 h-3.5 text-sky-400" />
+            )}
+            <span>{aspectRatio}</span>
+          </button>
+
           <button
             type="button"
             onClick={onSaveProject}
@@ -83,11 +114,11 @@ export function TopHeader({
             onClick={onExportVideo}
             disabled={isExporting}
             title="Export 1080p HD Video"
-            aria-label="Export Video"
+            aria-label="Export HD Video"
             className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-not-allowed text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowUpFromLine className="w-3.5 h-3.5" />
-            <span>{isExporting ? 'Exporting...' : 'Export'}</span>
+            <span>{isExporting ? 'Exporting...' : 'Export HD'}</span>
           </button>
         </div>
       </header>
@@ -103,7 +134,7 @@ export function TopHeader({
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-100">
-                Studio Gestures &amp; Workflow
+                JIT 2D Studio — Quick Guide
               </h2>
               <button
                 type="button"
@@ -116,13 +147,13 @@ export function TopHeader({
             </div>
             <ul className="space-y-2 text-xs text-slate-300 leading-relaxed">
               <li>
-                <strong className="text-amber-300">3D Stage:</strong> Tap any character or prop to select it. Drag with 1 finger to move across the ground; pinch or twist with 2 fingers to resize or rotate.
+                <strong className="text-amber-300">2D Stage Canvas:</strong> Tap any character or prop to select it. Drag with 1 finger to position anywhere; drag the corner handle or pinch with 2 fingers to resize.
               </li>
               <li>
-                <strong className="text-sky-300">Center-Playhead Timeline:</strong> Swipe the timeline left or right underneath the red center line to scrub time accurately, or drag clip edges to trim duration.
+                <strong className="text-sky-300">Timeline &amp; New Scenes:</strong> Swipe horizontally under the red center playhead to scrub. Tap <strong className="text-white">+</strong> at the end of the scene bar to choose or upload a backdrop for a new scene.
               </li>
               <li>
-                <strong className="text-emerald-300">Bottom Toolbar:</strong> Tap Library, Scene, Activity, Move, Rotate, Scale, or Voice to edit in the docked tray, then tap the checkmark when done.
+                <strong className="text-emerald-300">Bottom Toolbar:</strong> Add characters from <strong className="text-white">LIBRARY</strong>, pick activities &amp; expressions, set Walk-To paths in <strong className="text-white">MOVE</strong>, flip/size, and record or type TTS voiceovers with auto lip-sync!
               </li>
             </ul>
             <button

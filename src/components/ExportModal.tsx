@@ -1,6 +1,6 @@
 import React from 'react';
 import { Download, Film, X } from 'lucide-react';
-import { ExportProgress } from '../types/studio';
+import { ExportProgress } from '../types/studio2d';
 
 interface ExportModalProps {
   exportState: ExportProgress;

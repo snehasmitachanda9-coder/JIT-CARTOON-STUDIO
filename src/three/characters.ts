@@ -332,7 +332,7 @@ export function createCharacterRig(
     leftItemObj: null,
     rightItemObj: null,
     headHeight: parts.headHeight,
-    jumpPhaseOffset: Math.random() * Math.PI * 2,
+    jumpPhaseOffset: 0,
     readyPromise: Promise.resolve(),
   };
 }

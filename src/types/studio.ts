@@ -377,7 +377,12 @@ export interface SceneActor {
   elevation?: number; // Y offset above ground plane (defaults to 0 = ground-locked)
   rotationY: number;
   scale: number;
+  basePosition?: [number, number];
+  baseElevation?: number;
+  baseRotation?: number;
+  baseScale?: number;
   animation: AnimationState;
+  activitySpeed?: number; // 0.5..2.5 playback speed multiplier for actor activity (default 1.0)
   expression: FacialExpression;
   dialogue: string;
   accentColor: string;
@@ -395,6 +400,60 @@ export interface SceneActor {
   propEndTime?: number;
   voiceStartTime?: number;
   voiceEndTime?: number;
+}
+
+export function getActorBaseTransform(actor: SceneActor): {
+  basePosition: [number, number];
+  baseElevation: number;
+  baseRotation: number;
+  baseScale: number;
+} {
+  const px = Number.isFinite(actor.basePosition?.[0])
+    ? actor.basePosition![0]
+    : Number.isFinite(actor.position?.[0])
+      ? actor.position[0]
+      : 0;
+  const pz = Number.isFinite(actor.basePosition?.[1])
+    ? actor.basePosition![1]
+    : Number.isFinite(actor.position?.[1])
+      ? actor.position[1]
+      : 0;
+  const elev = Number.isFinite(actor.baseElevation)
+    ? actor.baseElevation!
+    : Number.isFinite(actor.elevation)
+      ? actor.elevation!
+      : 0;
+  const rot = Number.isFinite(actor.baseRotation)
+    ? actor.baseRotation!
+    : Number.isFinite(actor.rotationY)
+      ? actor.rotationY
+      : 0;
+  const sc = Number.isFinite(actor.baseScale)
+    ? actor.baseScale!
+    : Number.isFinite(actor.scale)
+      ? actor.scale
+      : 1;
+  return {
+    basePosition: [px, pz],
+    baseElevation: elev,
+    baseRotation: rot,
+    baseScale: sc,
+  };
+}
+
+export function normalizeActorBaseTransform(actor: SceneActor): SceneActor {
+  const base = getActorBaseTransform(actor);
+  return {
+    ...actor,
+    position: [base.basePosition[0], base.basePosition[1]],
+    elevation: base.baseElevation,
+    rotationY: base.baseRotation,
+    scale: base.baseScale,
+    basePosition: [base.basePosition[0], base.basePosition[1]],
+    baseElevation: base.baseElevation,
+    baseRotation: base.baseRotation,
+    baseScale: base.baseScale,
+  };
 }
 
 export interface CustomBackgroundConfig {
