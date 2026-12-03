@@ -11,6 +11,7 @@ import {
   AspectRatioMode,
   ExportProgress,
   Scene2D,
+  SelectionTarget,
 } from '../types/studio2d';
 import { renderSceneAtTime, RenderedActorHit } from '../canvas2d/stageRenderer';
 import { preloadCustomBackgroundImage } from '../canvas2d/backgrounds2d';
@@ -35,13 +36,15 @@ interface StageCanvas2DProps {
   scene: Scene2D;
   aspectRatio: AspectRatioMode;
   selectedActorId: string | null;
+  selection: SelectionTarget | null;
   isPlaying: boolean;
   localTime: number;
   walkPathStep: WalkPathStep;
   getLipSyncAmplitude: () => number;
   ttsSpeakingActorId?: string | null;
-  onSelectActor: (id: string | null) => void;
+  onSelectTarget: (target: SelectionTarget | null) => void;
   onMoveActor: (actorId: string, x: number, y: number) => void;
+  onMoveMotionTarget: (actorId: string, bx: number, by: number) => void;
   onScaleActor: (actorId: string, scale: number) => void;
   onWalkPathTap?: (
     actorId: string,
@@ -51,7 +54,7 @@ interface StageCanvas2DProps {
   ) => void;
   onQuickFlipActor: (actorId: string) => void;
   onQuickOpenAction: (actorId: string) => void;
-  onQuickDeleteActor: (actorId: string) => void;
+  onQuickDeleteSelected: () => void;
 }
 
 function getRatioCssAspect(ratio: AspectRatioMode): number {
@@ -72,18 +75,20 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       scene,
       aspectRatio,
       selectedActorId,
+      selection,
       isPlaying,
       localTime,
       walkPathStep,
       getLipSyncAmplitude,
       ttsSpeakingActorId,
-      onSelectActor,
+      onSelectTarget,
       onMoveActor,
+      onMoveMotionTarget,
       onScaleActor,
       onWalkPathTap,
       onQuickFlipActor,
       onQuickOpenAction,
-      onQuickDeleteActor,
+      onQuickDeleteSelected,
     },
     ref
   ) {
@@ -100,7 +105,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
 
     const hitsRef = useRef<RenderedActorHit[]>([]);
     const dragStateRef = useRef<{
-      mode: 'move' | 'scale' | 'none';
+      mode: 'move' | 'scale' | 'motionB' | 'none';
       actorId: string;
       startPointerX: number;
       startPointerY: number;
@@ -146,7 +151,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       return () => ro.disconnect();
     }, [aspectRatio]);
 
-    // Preload custom background & custom actor sprites if present
+    // Preload custom background, custom actor sprites, & custom hand items
     useEffect(() => {
       if (scene.customBackground?.url) {
         preloadCustomBackgroundImage(scene.customBackground.url, () => {
@@ -156,6 +161,11 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       for (const actor of scene.actors) {
         if (actor.customImageUrl) {
           preloadCustomSpriteImage(actor.customImageUrl, () => {
+            setImageTick((v) => v + 1);
+          });
+        }
+        if (actor.handItem?.customImageUrl) {
+          preloadCustomSpriteImage(actor.handItem.customImageUrl, () => {
             setImageTick((v) => v + 1);
           });
         }
@@ -188,6 +198,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
               {
                 isEditing: !isPlaying,
                 selectedActorId,
+                selection,
                 pickMotionTarget: walkPathStep !== null,
                 lipSyncAmplitude: isPlaying ? getLipSyncAmplitude() : -1,
                 isTtsSpeakingActorId: isPlaying ? ttsSpeakingActorId : null,
@@ -200,16 +211,49 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
             hitsRef.current = hits;
             ctx.restore();
 
-            if (!isPlaying && !walkPathStep && selectedActorId) {
-              const selHit = hits.find((h) => h.actorId === selectedActorId);
+            const stageSelectionActorId =
+              selection &&
+              (selection.kind === 'actor' ||
+                selection.kind === 'handItem' ||
+                selection.kind === 'walkPath' ||
+                selection.kind === 'speech')
+                ? selection.actorId
+                : selectedActorId;
+
+            if (!isPlaying && !walkPathStep && stageSelectionActorId) {
+              const selHit = hits.find((h) => h.actorId === stageSelectionActorId);
               if (selHit) {
-                const pillW = 114;
-                const centerX = selHit.bounds.x + selHit.bounds.w / 2;
+                let targetX = selHit.bounds.x + selHit.bounds.w / 2;
+                let targetY = selHit.bounds.y - 46;
+                let pillW = 166;
+
+                if (selection?.kind === 'speech' && selHit.bounds.bubbleBounds) {
+                  const bb = selHit.bounds.bubbleBounds;
+                  targetX = bb.x + bb.w / 2;
+                  targetY = bb.y - 44;
+                  pillW = 168;
+                } else if (
+                  selection?.kind === 'handItem' &&
+                  selHit.bounds.handBounds
+                ) {
+                  const hb = selHit.bounds.handBounds;
+                  targetX = hb.x + hb.w / 2;
+                  targetY = hb.y - 44;
+                  pillW = 164;
+                } else if (
+                  selection?.kind === 'walkPath' &&
+                  selHit.motionEndPoint
+                ) {
+                  targetX = selHit.motionEndPoint.x;
+                  targetY = selHit.motionEndPoint.y - selHit.motionEndPoint.r - 44;
+                  pillW = 164;
+                }
+
                 const clampedLeft = Math.max(
                   6,
-                  Math.min(stageSize.w - pillW - 6, centerX - pillW / 2)
+                  Math.min(stageSize.w - pillW - 6, targetX - pillW / 2)
                 );
-                const top = Math.max(6, selHit.bounds.y - 46);
+                const top = Math.max(6, Math.min(stageSize.h - 46, targetY));
                 setPillAnchor((prev) =>
                   prev &&
                   Math.abs(prev.left - clampedLeft) < 0.75 &&
@@ -236,6 +280,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       localTime,
       isPlaying,
       selectedActorId,
+      selection,
       walkPathStep,
       getLipSyncAmplitude,
       ttsSpeakingActorId,
@@ -291,9 +336,34 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
         return;
       }
 
-      // 1. Check all 4 corner resize handles on selected actor first
+      // 1. Check bright Destination (B) drag handle first on selected actor
       if (selectedActorId) {
         const selHit = hitsRef.current.find((h) => h.actorId === selectedActorId);
+        if (selHit?.motionEndPoint) {
+          const mp = selHit.motionEndPoint;
+          const bHitRadius = Math.max(24, mp.r * 1.9);
+          if (Math.hypot(sx - mp.x, sy - mp.y) <= bHitRadius) {
+            onSelectTarget({ kind: 'walkPath', actorId: selHit.actorId });
+            const actor = scene.actors.find((a) => a.id === selHit.actorId);
+            if (actor) {
+              dragStateRef.current = {
+                mode: 'motionB',
+                actorId: actor.id,
+                startPointerX: sx,
+                startPointerY: sy,
+                origX: actor.moveToX ?? actor.x,
+                origY: actor.moveToY ?? actor.y,
+                origScale: actor.scale || 1,
+                centerStageX: mp.x,
+                centerStageY: mp.y,
+                origDist: 1,
+              };
+            }
+            return;
+          }
+        }
+
+        // 2. Check all 4 corner resize handles on selected actor
         if (selHit) {
           const hitRadius = Math.max(20, selHit.handleR * 2.1);
           const hitCorner = selHit.corners.some(
@@ -322,7 +392,42 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
         }
       }
 
-      // 2. Hit-test actors top-to-bottom (front-to-back)
+      // 3. Hit-test Speech Bubbles top-to-bottom
+      for (let i = hitsRef.current.length - 1; i >= 0; i--) {
+        const h = hitsRef.current[i];
+        const bb = h.bounds.bubbleBounds;
+        if (
+          bb &&
+          sx >= bb.x - 6 &&
+          sx <= bb.x + bb.w + 6 &&
+          sy >= bb.y - 6 &&
+          sy <= bb.y + bb.h + 6
+        ) {
+          onSelectTarget({ kind: 'speech', actorId: h.actorId });
+          dragStateRef.current = null;
+          return;
+        }
+      }
+
+      // 4. Hit-test Hand Item on already-selected actor so tapping hand item directly selects it
+      if (selectedActorId) {
+        const selHit = hitsRef.current.find((h) => h.actorId === selectedActorId);
+        const hb = selHit?.bounds.handBounds;
+        if (
+          selHit &&
+          hb &&
+          sx >= hb.x - 10 &&
+          sx <= hb.x + hb.w + 10 &&
+          sy >= hb.y - 10 &&
+          sy <= hb.y + hb.h + 10
+        ) {
+          onSelectTarget({ kind: 'handItem', actorId: selHit.actorId });
+          dragStateRef.current = null;
+          return;
+        }
+      }
+
+      // 5. Hit-test actors top-to-bottom (front-to-back)
       let matchedId: string | null = null;
       for (let i = hitsRef.current.length - 1; i >= 0; i--) {
         const h = hitsRef.current[i];
@@ -339,12 +444,13 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       }
 
       if (!matchedId) {
-        onSelectActor(null);
+        onSelectTarget(null);
         dragStateRef.current = null;
         return;
       }
 
-      onSelectActor(matchedId);
+      onSelectTarget({ kind: 'actor', actorId: matchedId });
+      onQuickOpenAction(matchedId);
       const actor = scene.actors.find((a) => a.id === matchedId);
       if (actor) {
         dragStateRef.current = {
@@ -398,6 +504,16 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
           Math.min(0.96, Number((drag.origY + dy).toFixed(4)))
         );
         onMoveActor(drag.actorId, nextX, nextY);
+      } else if (drag.mode === 'motionB') {
+        const nextBx = Math.max(
+          0.06,
+          Math.min(0.94, Number((sx / Math.max(1, stageSize.w)).toFixed(4)))
+        );
+        const nextBy = Math.max(
+          0.18,
+          Math.min(0.95, Number((sy / Math.max(1, stageSize.h)).toFixed(4)))
+        );
+        onMoveMotionTarget(drag.actorId, nextBx, nextBy);
       } else if (drag.mode === 'scale') {
         const curDist = Math.max(
           16,
@@ -602,45 +718,75 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
             style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
           />
 
-          {/* Tiny floating 3-icon quick-action pill directly above selected character */}
-          {!isPlaying && !walkPathStep && selectedActorId && pillAnchor && (
-            <div
-              style={{
-                left: `${pillAnchor.left}px`,
-                top: `${pillAnchor.top}px`,
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              className="absolute z-20 flex items-center gap-1 px-1.5 py-1 rounded-full bg-[#111622]/95 border border-amber-400/50 shadow-lg backdrop-blur-sm"
-            >
-              <button
-                type="button"
-                onClick={() => onQuickFlipActor(selectedActorId)}
-                title="Flip Left / Right"
-                aria-label="Flip character"
-                className="w-8 h-8 rounded-full hover:bg-white/12 text-sky-300 flex items-center justify-center cursor-pointer transition-colors"
+          {/* Floating quick-action & Delete pill directly above any selected stage item */}
+          {!isPlaying &&
+            !walkPathStep &&
+            pillAnchor &&
+            (selectedActorId ||
+              (selection &&
+                (selection.kind === 'speech' ||
+                  selection.kind === 'handItem' ||
+                  selection.kind === 'walkPath'))) && (
+              <div
+                style={{
+                  left: `${pillAnchor.left}px`,
+                  top: `${pillAnchor.top}px`,
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="absolute z-20 flex items-center gap-1 px-1.5 py-1 rounded-full bg-[#111622]/95 border border-amber-400/55 shadow-lg backdrop-blur-sm"
               >
-                <ArrowLeftRight className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onQuickOpenAction(selectedActorId)}
-                title="Action & Expression"
-                aria-label="Choose character action"
-                className="w-8 h-8 rounded-full hover:bg-white/12 text-amber-300 flex items-center justify-center cursor-pointer transition-colors"
-              >
-                <Sparkles className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onQuickDeleteActor(selectedActorId)}
-                title="Delete Character"
-                aria-label="Delete selected character"
-                className="w-8 h-8 rounded-full hover:bg-rose-500/25 text-rose-400 flex items-center justify-center cursor-pointer transition-colors"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          )}
+                {(!selection || selection.kind === 'actor') && selectedActorId ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onQuickFlipActor(selectedActorId)}
+                      title="Flip Left / Right"
+                      aria-label="Flip character"
+                      className="w-8 h-8 rounded-full hover:bg-white/12 text-sky-300 flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <ArrowLeftRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onQuickOpenAction(selectedActorId)}
+                      title="Character Action & Hand Prop"
+                      aria-label="Choose character action and hand prop"
+                      className="w-8 h-8 rounded-full hover:bg-white/12 text-amber-300 flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onQuickDeleteSelected}
+                      title="Delete Selected"
+                      aria-label="Delete selected item"
+                      className="h-8 px-2.5 rounded-full bg-rose-500/25 hover:bg-rose-500 text-rose-200 hover:text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-[11px] font-semibold text-amber-200 pl-2 pr-1 whitespace-nowrap">
+                      {selection?.kind === 'speech' && 'Speech Bubble'}
+                      {selection?.kind === 'handItem' && 'Hand Item'}
+                      {selection?.kind === 'walkPath' && 'Walk Path'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onQuickDeleteSelected}
+                      title="Delete Selected"
+                      aria-label="Delete selected item"
+                      className="h-8 px-2.5 rounded-full bg-rose-500/30 hover:bg-rose-500 text-rose-100 hover:text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
         </div>
       </div>
     );

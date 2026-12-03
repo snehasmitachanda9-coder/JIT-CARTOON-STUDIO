@@ -1,8 +1,10 @@
 import {
   ActorActionCue2D,
+  ActorHandItem2D,
   Animation2DState,
   BACKGROUND_META,
   BackgroundId,
+  BuiltinHandItemId,
   CHARACTER_2D_META,
   CHARACTER_ANIMATIONS_2D,
   CHARACTER_KINDS_LIST,
@@ -11,6 +13,7 @@ import {
   Effect2DId,
   EXPRESSIONS_2D,
   Expression2D,
+  HAND_ITEMS_META,
   PROP_2D_META,
   PROP_KINDS_LIST,
   Prop2DKind,
@@ -24,6 +27,54 @@ const VALID_PROPS = new Set<string>(PROP_KINDS_LIST);
 const VALID_ACTIVITIES = new Set<string>(CHARACTER_ANIMATIONS_2D);
 const VALID_EXPRESSIONS = new Set<string>(EXPRESSIONS_2D);
 const VALID_EFFECTS = new Set<string>(EFFECTS_2D_META.map((e) => e.id));
+const VALID_HAND_ITEMS = new Set<string>(HAND_ITEMS_META.map((h) => h.id));
+
+function parseAiHandItem(rawItem: unknown): ActorHandItem2D | null {
+  if (!rawItem || typeof rawItem !== 'object') return null;
+  const obj = rawItem as Record<string, unknown>;
+  const id = String(obj.id || '').trim();
+  if (!id || id === 'none' || !VALID_HAND_ITEMS.has(id)) return null;
+  const meta = HAND_ITEMS_META.find((m) => m.id === id);
+  return {
+    id: id as BuiltinHandItemId,
+    label:
+      typeof obj.label === 'string' && obj.label.trim()
+        ? obj.label.trim().slice(0, 24)
+        : meta?.label || id,
+    scale:
+      typeof obj.scale === 'number' && Number.isFinite(obj.scale)
+        ? clamp(obj.scale, 0.4, 2.2)
+        : 1,
+    rotationDeg:
+      typeof obj.rotationDeg === 'number' && Number.isFinite(obj.rotationDeg)
+        ? clamp(obj.rotationDeg, -180, 180)
+        : 0,
+  };
+}
+
+function detectHandItemFromPrompt(prompt: string): ActorHandItem2D | null {
+  const s = prompt.toLowerCase();
+  const rules: Array<{ id: BuiltinHandItemId; label: string; re: RegExp }> = [
+    { id: 'umbrella', label: 'Umbrella', re: /\bumbrella\b|ছাতা/ },
+    { id: 'phone', label: 'Phone', re: /\b(phone|mobile|smartphone|call)\b|ফোন|মোবাইল/ },
+    { id: 'bag', label: 'Bag', re: /\b(bag|backpack|schoolbag)\b|ব্যাগ/ },
+    { id: 'book', label: 'Book', re: /\b(book|notebook|study)\b|বই/ },
+    { id: 'teaCup', label: 'Tea Cup', re: /\b(tea|cup|coffee)\b|চা|কাপ/ },
+    { id: 'stick', label: 'Stick', re: /\b(stick|cane|staff)\b|লাঠি/ },
+    { id: 'flower', label: 'Flower', re: /\b(flower|rose|bouquet)\b|ফুল|গোলাপ/ },
+    { id: 'mic', label: 'Mic', re: /\b(mic|microphone|sing)\b|মাইক|গান/ },
+    { id: 'money', label: 'Money', re: /\b(money|cash|dollar|taka)\b|টাকা|পয়সা|পয়সা/ },
+    { id: 'gift', label: 'Gift', re: /\b(gift|present|box)\b|উপহার|গিফট/ },
+    { id: 'torch', label: 'Torch', re: /\b(torch|flashlight|lantern)\b|টর্চ|আলো/ },
+    { id: 'batSword', label: 'Bat/Sword', re: /\b(bat|cricket|sword)\b|ব্যাট|তলোয়ার|তলোয়ার/ },
+  ];
+  for (const r of rules) {
+    if (r.re.test(s)) {
+      return { id: r.id, label: r.label, scale: 1, rotationDeg: 0 };
+    }
+  }
+  return null;
+}
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -704,8 +755,8 @@ function stepToVisualState(
     default: {
       const mapAct: Record<string, Animation2DState> = {
         dance: 'Dance',
-        cry: 'Idle',
-        laugh: 'Clap',
+        cry: 'Cry',
+        laugh: 'Laugh',
         jump: 'Jump',
         eat: 'Eat',
         drink: 'Drink',
@@ -780,8 +831,11 @@ export function generateLocalSmartStoryScene(
     return { tag: st.tag, startTime, endTime };
   });
 
+  const detectedHandItem = detectHandItemFromPrompt(prompt);
+
   const actors = castKinds.map((kind, actorIdx) => {
     const label = CHARACTER_2D_META[kind]?.label || 'Character';
+    const actorHandItem = actorIdx === 0 ? detectedHandItem : null;
     const actionCues: ActorActionCue2D[] = timedSteps.map((seg, sIdx) => {
       const vis = stepToVisualState(
         seg.tag,
@@ -806,6 +860,7 @@ export function generateLocalSmartStoryScene(
         moveToX: vis.moveToX,
         moveToY: vis.moveToY,
         flipX: vis.flipX,
+        handItem: actorHandItem,
       };
     });
 
@@ -826,6 +881,7 @@ export function generateLocalSmartStoryScene(
       ),
       moveToX: first.moveToX,
       moveToY: first.moveToY,
+      handItem: actorHandItem,
       startTime: 0,
       endTime: targetDur,
       actionCues,
@@ -1002,6 +1058,8 @@ export function buildScene2DFromAiResult(
           : y
         : undefined;
 
+      const topHandItem = parseAiHandItem(a.handItem);
+
       // Parse optional multi-phase actionCues cleanly
       let actionCues: ActorActionCue2D[] | undefined;
       if (Array.isArray(a.actionCues) && a.actionCues.length > 0) {
@@ -1059,6 +1117,8 @@ export function buildScene2DFromAiResult(
                 ? clamp(Number(c.moveToY.toFixed(3)), 0.25, 0.93)
                 : undefined,
             flipX: typeof c.flipX === 'boolean' ? c.flipX : undefined,
+            handItem:
+              c.handItem !== undefined ? parseAiHandItem(c.handItem) : topHandItem,
           };
         });
       }
@@ -1081,6 +1141,7 @@ export function buildScene2DFromAiResult(
         hasMotionPath,
         moveToX,
         moveToY,
+        handItem: topHandItem,
         dialogue:
           typeof a.dialogue === 'string' ? a.dialogue.trim().slice(0, 140) : '',
         accentColor: defaultColor,

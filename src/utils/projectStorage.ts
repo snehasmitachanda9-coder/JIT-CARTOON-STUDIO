@@ -44,16 +44,28 @@ export function sanitizeScenes2DForStorage(
         ? track
         : null;
 
-    const cleanActors = (sc.actors || []).map((actor) => ({
-      ...actor,
-      customImageUrl:
-        actor.customImageUrl &&
-        !isEphemeralBlobUrl(actor.customImageUrl) &&
-        !(stripHeavyMedia && isOversizedDataUrl(actor.customImageUrl, 360_000))
-          ? actor.customImageUrl
-          : undefined,
-      audio: cleanAudio(actor.audio),
-    }));
+    const cleanActors = (sc.actors || []).map((actor) => {
+      let cleanHandItem = actor.handItem ?? null;
+      if (cleanHandItem?.customImageUrl) {
+        if (
+          isEphemeralBlobUrl(cleanHandItem.customImageUrl) ||
+          (stripHeavyMedia && isOversizedDataUrl(cleanHandItem.customImageUrl, 240_000))
+        ) {
+          cleanHandItem = null;
+        }
+      }
+      return {
+        ...actor,
+        customImageUrl:
+          actor.customImageUrl &&
+          !isEphemeralBlobUrl(actor.customImageUrl) &&
+          !(stripHeavyMedia && isOversizedDataUrl(actor.customImageUrl, 360_000))
+            ? actor.customImageUrl
+            : undefined,
+        handItem: cleanHandItem,
+        audio: cleanAudio(actor.audio),
+      };
+    });
 
     return {
       ...sc,
@@ -108,6 +120,27 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
           hasMotionPath: Boolean(a.hasMotionPath),
           moveToX: typeof a.moveToX === 'number' ? a.moveToX : undefined,
           moveToY: typeof a.moveToY === 'number' ? a.moveToY : undefined,
+          handItem:
+            a.handItem && typeof a.handItem === 'object' && a.handItem.id !== 'none'
+              ? {
+                  id: a.handItem.id,
+                  label: typeof a.handItem.label === 'string' ? a.handItem.label : 'Item',
+                  customImageUrl:
+                    typeof a.handItem.customImageUrl === 'string'
+                      ? a.handItem.customImageUrl
+                      : undefined,
+                  scale:
+                    typeof a.handItem.scale === 'number' &&
+                    Number.isFinite(a.handItem.scale)
+                      ? a.handItem.scale
+                      : 1,
+                  rotationDeg:
+                    typeof a.handItem.rotationDeg === 'number' &&
+                    Number.isFinite(a.handItem.rotationDeg)
+                      ? a.handItem.rotationDeg
+                      : 0,
+                }
+              : null,
           dialogue: typeof a.dialogue === 'string' ? a.dialogue : '',
           bubbleText: typeof a.bubbleText === 'string' ? a.bubbleText : undefined,
           accentColor: typeof a.accentColor === 'string' ? a.accentColor : '#3B82F6',
@@ -134,6 +167,7 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
                   moveToX: typeof c.moveToX === 'number' ? c.moveToX : undefined,
                   moveToY: typeof c.moveToY === 'number' ? c.moveToY : undefined,
                   flipX: typeof c.flipX === 'boolean' ? c.flipX : undefined,
+                  handItem: c.handItem ?? undefined,
                 }))
             : undefined,
         }))

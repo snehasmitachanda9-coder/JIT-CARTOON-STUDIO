@@ -21,12 +21,19 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { BACKGROUND_META, Scene2D } from '../types/studio2d';
+import {
+  BACKGROUND_META,
+  EFFECTS_2D_META,
+  Effect2DId,
+  Scene2D,
+  SelectionTarget,
+} from '../types/studio2d';
 
 interface TimelineBarProps {
   scenes: Scene2D[];
   activeSceneId: string;
   selectedActorId: string | null;
+  selection: SelectionTarget | null;
   isPlaying: boolean;
   storyElapsed: number;
   totalDuration: number;
@@ -39,7 +46,8 @@ interface TimelineBarProps {
   onRedo: () => void;
   onToggleFullscreen: () => void;
   onSelectScene: (id: string) => void;
-  onSelectActor: (id: string) => void;
+  onSelectTarget: (target: SelectionTarget) => void;
+  onDeleteTarget: (target: SelectionTarget) => void;
   onScrubTimeline: (sec: number) => void;
   onScrubStateChange?: (scrubbing: boolean) => void;
   onOpenAddSceneModal: () => void;
@@ -53,7 +61,6 @@ interface TimelineBarProps {
     startTime: number,
     endTime: number
   ) => void;
-  onDeleteActor?: (actorId: string) => void;
   onTogglePlayStory: () => void;
   onStopPlayback: () => void;
 }
@@ -181,9 +188,13 @@ function DraggableClipBar({
             e.stopPropagation();
             onDelete();
           }}
-          title={`Remove ${label}`}
+          title={`Delete ${label}`}
           aria-label={`Delete ${label}`}
-          className="relative z-10 w-6 h-6 rounded-md hover:bg-rose-500/40 text-slate-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer mr-1"
+          className={`relative z-10 w-6 h-6 rounded-md flex items-center justify-center shrink-0 cursor-pointer mr-1 transition-colors ${
+            selected
+              ? 'bg-rose-500/35 hover:bg-rose-500 text-rose-100 hover:text-white'
+              : 'hover:bg-rose-500/45 text-rose-300 hover:text-white'
+          }`}
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -204,6 +215,7 @@ export function TimelineBar({
   scenes,
   activeSceneId,
   selectedActorId,
+  selection,
   isPlaying,
   storyElapsed,
   totalDuration,
@@ -216,7 +228,8 @@ export function TimelineBar({
   onRedo,
   onToggleFullscreen,
   onSelectScene,
-  onSelectActor,
+  onSelectTarget,
+  onDeleteTarget,
   onScrubTimeline,
   onScrubStateChange,
   onOpenAddSceneModal,
@@ -226,7 +239,6 @@ export function TimelineBar({
   onRebuildSceneSame,
   onEditAndRebuildScene,
   onUpdateActorTiming,
-  onDeleteActor,
   onTogglePlayStory,
   onStopPlayback,
 }: TimelineBarProps) {
@@ -349,6 +361,24 @@ export function TimelineBar({
         (a) => a.dialogue.trim().length > 0 || Boolean(a.audio)
       ),
     [activeScene?.actors]
+  );
+
+  const handItemActors = useMemo(
+    () =>
+      (activeScene?.actors || []).filter(
+        (a) => a.handItem && a.handItem.id !== 'none'
+      ),
+    [activeScene?.actors]
+  );
+
+  const walkPathActors = useMemo(
+    () => (activeScene?.actors || []).filter((a) => Boolean(a.hasMotionPath)),
+    [activeScene?.actors]
+  );
+
+  const activeSceneEffects = useMemo(
+    () => (activeScene?.effects || []) as Effect2DId[],
+    [activeScene?.effects]
   );
 
   return (
@@ -665,13 +695,60 @@ export function TimelineBar({
               </button>
             </div>
 
-            {/* 3. Character & Activity Clip Bars (44px tracks) */}
+            {/* 3. Character, Hand Item, Walk Path, Speech, Effects, & Audio Clip Bars */}
             {activeScene && (
               <div className="py-1 space-y-1">
-                {activeScene.actors.map((actor) => (
+                {activeScene.actors.map((actor) => {
+                  const isActorSelected =
+                    selection?.kind === 'actor'
+                      ? selection.actorId === actor.id
+                      : actor.id === selectedActorId;
+                  return (
+                    <div
+                      key={`act-${actor.id}`}
+                      className="relative h-10"
+                      style={{ width: `${totalContentWidthPx}px` }}
+                    >
+                      <DraggableClipBar
+                        start={actor.startTime}
+                        end={actor.endTime}
+                        duration={activeScene.duration}
+                        sceneOffsetPx={activeSceneOffsetPx}
+                        pxPerSec={PIXELS_PER_SEC}
+                        label={`${actor.name} · ${actor.activity}${
+                          actor.hasMotionPath ? ' →' : ''
+                        }`}
+                        barClass="bg-sky-500/22 border-sky-400/60 text-sky-100 hover:bg-sky-500/32"
+                        selected={isActorSelected}
+                        onClick={() =>
+                          onSelectTarget({ kind: 'actor', actorId: actor.id })
+                        }
+                        onChangeRange={(ns, ne) =>
+                          onUpdateActorTiming(actor.id, ns, ne)
+                        }
+                        onDelete={() =>
+                          onDeleteTarget({ kind: 'actor', actorId: actor.id })
+                        }
+                      />
+                    </div>
+                  );
+                })}
+
+                {activeScene.actors.length === 0 && (
                   <div
-                    key={`act-${actor.id}`}
-                    className="relative h-11"
+                    className="h-10 flex items-center gap-2 text-xs text-slate-400 pl-2"
+                    style={{ width: `${totalContentWidthPx}px` }}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Tap + Character below to drop characters onto stage</span>
+                  </div>
+                )}
+
+                {/* Attached Hand Item Clip Rows */}
+                {handItemActors.map((actor) => (
+                  <div
+                    key={`hand-${actor.id}`}
+                    className="relative h-8"
                     style={{ width: `${totalContentWidthPx}px` }}
                   >
                     <DraggableClipBar
@@ -680,35 +757,58 @@ export function TimelineBar({
                       duration={activeScene.duration}
                       sceneOffsetPx={activeSceneOffsetPx}
                       pxPerSec={PIXELS_PER_SEC}
-                      label={`${actor.name} · ${actor.activity}${
-                        actor.hasMotionPath ? ' →' : ''
-                      }`}
-                      barClass="bg-sky-500/22 border-sky-400/60 text-sky-100 hover:bg-sky-500/32"
-                      selected={actor.id === selectedActorId}
-                      onClick={() => onSelectActor(actor.id)}
+                      label={`🖐️ ${actor.name}: ${actor.handItem?.label || 'Hand Item'}`}
+                      barClass="bg-cyan-500/20 border-cyan-400/55 text-cyan-100 hover:bg-cyan-500/30"
+                      selected={
+                        selection?.kind === 'handItem' &&
+                        selection.actorId === actor.id
+                      }
+                      onClick={() =>
+                        onSelectTarget({ kind: 'handItem', actorId: actor.id })
+                      }
                       onChangeRange={(ns, ne) =>
                         onUpdateActorTiming(actor.id, ns, ne)
                       }
-                      onDelete={
-                        onDeleteActor
-                          ? () => onDeleteActor(actor.id)
-                          : undefined
+                      onDelete={() =>
+                        onDeleteTarget({ kind: 'handItem', actorId: actor.id })
                       }
                     />
                   </div>
                 ))}
 
-                {activeScene.actors.length === 0 && (
+                {/* Walk / Run Path Clip Rows */}
+                {walkPathActors.map((actor) => (
                   <div
-                    className="h-11 flex items-center gap-2 text-xs text-slate-400 pl-2"
+                    key={`path-${actor.id}`}
+                    className="relative h-8"
                     style={{ width: `${totalContentWidthPx}px` }}
                   >
-                    <Users className="w-3.5 h-3.5" />
-                    <span>Tap + Character below to drop characters onto stage</span>
+                    <DraggableClipBar
+                      start={actor.startTime}
+                      end={actor.endTime}
+                      duration={activeScene.duration}
+                      sceneOffsetPx={activeSceneOffsetPx}
+                      pxPerSec={PIXELS_PER_SEC}
+                      label={`🚶 ${actor.name}: Path A ➔ B (${actor.speed.toFixed(1)}x)`}
+                      barClass="bg-amber-500/18 border-amber-400/55 text-amber-100 hover:bg-amber-500/28"
+                      selected={
+                        selection?.kind === 'walkPath' &&
+                        selection.actorId === actor.id
+                      }
+                      onClick={() =>
+                        onSelectTarget({ kind: 'walkPath', actorId: actor.id })
+                      }
+                      onChangeRange={(ns, ne) =>
+                        onUpdateActorTiming(actor.id, ns, ne)
+                      }
+                      onDelete={() =>
+                        onDeleteTarget({ kind: 'walkPath', actorId: actor.id })
+                      }
+                    />
                   </div>
-                )}
+                ))}
 
-                {/* Actor Voice / Dialogue Clip Rows */}
+                {/* Actor Voice / Speech Bubble Clip Rows */}
                 {voiceActors.map((actor) => (
                   <div
                     key={`voice-${actor.id}`}
@@ -721,40 +821,174 @@ export function TimelineBar({
                       duration={activeScene.duration}
                       sceneOffsetPx={activeSceneOffsetPx}
                       pxPerSec={PIXELS_PER_SEC}
-                      label={`${actor.name}: ${
+                      label={`💬 ${actor.name}: ${
                         actor.dialogue.trim() || actor.audio?.name || 'Voice'
                       }`}
                       barClass="bg-emerald-500/20 border-emerald-400/60 text-emerald-100 hover:bg-emerald-500/30"
-                      selected={actor.id === selectedActorId}
-                      onClick={() => onSelectActor(actor.id)}
+                      selected={
+                        selection?.kind === 'speech' &&
+                        selection.actorId === actor.id
+                      }
+                      onClick={() =>
+                        onSelectTarget({ kind: 'speech', actorId: actor.id })
+                      }
                       onChangeRange={(ns, ne) =>
                         onUpdateActorTiming(actor.id, ns, ne)
+                      }
+                      onDelete={() =>
+                        onDeleteTarget({ kind: 'speech', actorId: actor.id })
                       }
                     />
                   </div>
                 ))}
 
-                {/* Scene Narration / BGM Track Indicator */}
-                {(activeScene.audio || activeScene.bgm) && (
+                {/* Weather / Effect Clip Rows (Selectable & Deletable) */}
+                {activeSceneEffects.map((effId) => {
+                  const meta = EFFECTS_2D_META.find((e) => e.id === effId);
+                  const isEffSelected =
+                    selection?.kind === 'effect' && selection.effectId === effId;
+                  return (
+                    <div
+                      key={`eff-${effId}`}
+                      className="relative h-8 flex items-center"
+                      style={{ width: `${totalContentWidthPx}px` }}
+                    >
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() =>
+                          onSelectTarget({ kind: 'effect', effectId: effId })
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onSelectTarget({ kind: 'effect', effectId: effId });
+                          }
+                        }}
+                        style={{
+                          left: `${activeSceneOffsetPx}px`,
+                          width: `${activeScene.duration * PIXELS_PER_SEC}px`,
+                        }}
+                        className={`absolute top-0 bottom-0 rounded-lg bg-indigo-500/20 border px-2 flex items-center justify-between gap-1.5 text-xs text-indigo-100 cursor-pointer transition-colors ${
+                          isEffSelected
+                            ? 'ring-2 ring-amber-400 border-amber-400'
+                            : 'border-indigo-400/50 hover:bg-indigo-500/30'
+                        }`}
+                      >
+                        <span className="truncate font-semibold">
+                          {meta?.emoji ?? '✨'} {meta?.label ?? effId}
+                        </span>
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteTarget({ kind: 'effect', effectId: effId });
+                          }}
+                          title={`Remove ${meta?.label ?? effId}`}
+                          aria-label={`Delete ${meta?.label ?? effId}`}
+                          className="w-6 h-6 rounded-md hover:bg-rose-500 text-rose-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* Scene Narration Track Indicator (Selectable & Deletable) */}
+                {activeScene.audio && (
                   <div
                     className="relative h-8 flex items-center"
                     style={{ width: `${totalContentWidthPx}px` }}
                   >
                     <div
+                      role="button"
+                      tabIndex={0}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => onSelectTarget({ kind: 'sceneAudio' })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectTarget({ kind: 'sceneAudio' });
+                        }
+                      }}
                       style={{
                         left: `${activeSceneOffsetPx}px`,
                         width: `${activeScene.duration * PIXELS_PER_SEC}px`,
                       }}
-                      className="absolute top-0 bottom-0 rounded-lg bg-violet-500/18 border border-violet-400/45 px-2.5 flex items-center gap-1.5 text-xs text-violet-200 truncate"
+                      className={`absolute top-0 bottom-0 rounded-lg bg-emerald-500/18 border px-2 flex items-center justify-between gap-1.5 text-xs text-emerald-100 cursor-pointer transition-colors ${
+                        selection?.kind === 'sceneAudio'
+                          ? 'ring-2 ring-amber-400 border-amber-400'
+                          : 'border-emerald-400/45 hover:bg-emerald-500/28'
+                      }`}
                     >
-                      {activeScene.bgm ? (
-                        <Music className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
+                      <span className="flex items-center gap-1.5 min-w-0 truncate">
                         <Mic className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span className="truncate">
-                        {activeScene.bgm?.name || activeScene.audio?.name}
+                        <span className="truncate">{activeScene.audio.name}</span>
                       </span>
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteTarget({ kind: 'sceneAudio' });
+                        }}
+                        title="Delete Scene Narration"
+                        aria-label="Delete scene narration"
+                        className="w-6 h-6 rounded-md hover:bg-rose-500 text-rose-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Background Music Track Indicator (Selectable & Deletable) */}
+                {activeScene.bgm && (
+                  <div
+                    className="relative h-8 flex items-center"
+                    style={{ width: `${totalContentWidthPx}px` }}
+                  >
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => onSelectTarget({ kind: 'bgm' })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectTarget({ kind: 'bgm' });
+                        }
+                      }}
+                      style={{
+                        left: `${activeSceneOffsetPx}px`,
+                        width: `${activeScene.duration * PIXELS_PER_SEC}px`,
+                      }}
+                      className={`absolute top-0 bottom-0 rounded-lg bg-violet-500/18 border px-2 flex items-center justify-between gap-1.5 text-xs text-violet-100 cursor-pointer transition-colors ${
+                        selection?.kind === 'bgm'
+                          ? 'ring-2 ring-amber-400 border-amber-400'
+                          : 'border-violet-400/45 hover:bg-violet-500/28'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0 truncate">
+                        <Music className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{activeScene.bgm.name}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteTarget({ kind: 'bgm' });
+                        }}
+                        title="Delete Background Music"
+                        aria-label="Delete background music"
+                        className="w-6 h-6 rounded-md hover:bg-rose-500 text-rose-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 )}

@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ActorHandItem2D,
   Animation2DState,
   BACKGROUND_META,
   BackgroundId,
@@ -31,15 +32,17 @@ import {
   Effect2DId,
   EXPRESSIONS_2D,
   Expression2D,
+  HAND_ITEMS_META,
   PROP_2D_META,
   PROP_ANIMATIONS_2D,
   PROP_KINDS_LIST,
   Prop2DKind,
   Scene2D,
   SceneActor2D,
+  SelectionTarget,
 } from '../types/studio2d';
 import { getBackgroundThumbnailDataUrl } from '../canvas2d/backgrounds2d';
-import { getActor2DThumbnailDataUrl } from '../canvas2d/characters2d';
+import { getActor2DThumbnailDataUrl, preloadCustomSpriteImage } from '../canvas2d/characters2d';
 import { MicRecordingSession, startMicRecording } from '../utils/audioManager';
 import { WalkPathStep } from './StageCanvas2D';
 
@@ -57,6 +60,9 @@ interface BottomDockProps {
   activeTab: DockTab;
   scene: Scene2D;
   selectedActor: SceneActor2D | null;
+  selection: SelectionTarget | null;
+  canDeleteSelected: boolean;
+  deleteSelectedLabel?: string;
   walkPathStep: WalkPathStep;
   aiTargetScene: Scene2D | null;
   aiPromptDraft: string;
@@ -78,6 +84,7 @@ interface BottomDockProps {
   ) => void;
   onUpdateScene: (patch: Partial<Scene2D>) => void;
   onUpdateActor: (actorId: string, patch: Partial<SceneActor2D>) => void;
+  onDeleteSelected: () => void;
   onStartWalkPath: () => void;
   onCancelWalkPath: () => void;
   onPreviewTTS: (text: string) => void;
@@ -113,6 +120,8 @@ const ACTIVITY_EMOJI: Record<Animation2DState, string> = {
   Hug: '🫂',
   Push: '🫸',
   Swim: '🏊',
+  Cry: '😭',
+  Laugh: '😂',
 };
 
 const ACTIVITY_SHORT_LABEL: Partial<Record<Animation2DState, string>> = {
@@ -199,6 +208,9 @@ export function BottomDock({
   activeTab,
   scene,
   selectedActor,
+  selection,
+  canDeleteSelected,
+  deleteSelectedLabel,
   walkPathStep,
   aiTargetScene,
   aiPromptDraft,
@@ -216,6 +228,7 @@ export function BottomDock({
   onSpawnCustomSprite,
   onUpdateScene,
   onUpdateActor,
+  onDeleteSelected,
   onStartWalkPath,
   onCancelWalkPath,
   onPreviewTTS,
@@ -227,6 +240,7 @@ export function BottomDock({
   const bgFileRef = useRef<HTMLInputElement>(null);
   const customCharFileRef = useRef<HTMLInputElement>(null);
   const customPropFileRef = useRef<HTMLInputElement>(null);
+  const customHandFileRef = useRef<HTMLInputElement>(null);
   const voiceAudioRef = useRef<HTMLInputElement>(null);
   const bgmAudioRef = useRef<HTMLInputElement>(null);
 
@@ -283,6 +297,22 @@ export function BottomDock({
       : cleanUploadedFilename(file.name, fallback);
     onSpawnCustomSprite(actorType, finalName, url);
     setCustomSpriteName('');
+  };
+
+  const handleUploadCustomHandItem = async (file: File) => {
+    if (!selectedActor) return;
+    const url = await readAndOptimizeUploadedImage(file, 360, true);
+    if (!url) return;
+    preloadCustomSpriteImage(url);
+    const label = cleanUploadedFilename(file.name, 'Custom Item');
+    const handItem: ActorHandItem2D = {
+      id: 'custom',
+      label,
+      customImageUrl: url,
+      scale: selectedActor.handItem?.scale ?? 1,
+      rotationDeg: selectedActor.handItem?.rotationDeg ?? 0,
+    };
+    onUpdateActor(selectedActor.id, { handItem });
   };
 
   const handleUploadAudioFile = (file: File, target: 'voice' | 'bgm') => {
@@ -423,8 +453,8 @@ export function BottomDock({
             <span className="text-xs font-bold text-amber-300 truncate">
               {activeTab === 'library' && 'Characters, Props & Custom Image Upload'}
               {activeTab === 'background' && 'Scene Background & Photo Upload'}
-              {activeTab === 'action' && '24+ Actions & 8 Facial Expressions'}
-              {activeTab === 'walk' && 'Walk Path (Start Point → Destination)'}
+              {activeTab === 'action' && 'Character Action & Hand Prop'}
+              {activeTab === 'walk' && 'Walk Path (A ➔ B) & Speed'}
               {activeTab === 'effects' && 'Scene Weather & Animated Effects'}
               {activeTab === 'voice' && 'Voiceover, Lip-Sync & Music'}
               {activeTab === 'aiDirector' &&
@@ -432,17 +462,29 @@ export function BottomDock({
                   ? `AI Director ✨ — Edit & Rebuild "${aiTargetScene.title}"`
                   : 'AI Director ✨ — Prompt to Animated Scene (Bangla / English)')}
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                onCancelWalkPath();
-                onSetActiveTab(null);
-              }}
-              className="h-7 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
-            >
-              <Check className="w-3.5 h-3.5" />
-              <span>Done</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {canDeleteSelected && activeTab !== 'aiDirector' && (
+                <button
+                  type="button"
+                  onClick={onDeleteSelected}
+                  className="h-7 px-2.5 rounded-lg bg-rose-500/25 hover:bg-rose-500 border border-rose-400/50 text-rose-100 hover:text-white text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{deleteSelectedLabel || 'Delete Selected'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onCancelWalkPath();
+                  onSetActiveTab(null);
+                }}
+                className="h-7 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Done</span>
+              </button>
+            </div>
           </div>
 
           <div
@@ -711,7 +753,7 @@ export function BottomDock({
               </div>
             )}
 
-            {/* 3. ACTION & FACE (24 ACTIVITIES + 8 EXPRESSIONS) */}
+            {/* 3. CHARACTER ACTION & HAND PROP */}
             {activeTab === 'action' && (
               <div className="space-y-2.5">
                 {renderActorSelectorRow()}
@@ -781,11 +823,161 @@ export function BottomDock({
                         </div>
                       )}
 
-                    {/* Speed & Outfit Colors */}
+                    {/* Hand Item (হাতে কী থাকবে) + Custom Upload */}
+                    {selectedActor.actorType === 'character' && (
+                      <div className="space-y-1.5 pt-0.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Hand Item (হাতে কী থাকবে)
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              ref={customHandFileRef}
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) void handleUploadCustomHandItem(f);
+                                e.target.value = '';
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => customHandFileRef.current?.click()}
+                              className="h-7 px-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                            >
+                              <Upload className="w-3 h-3" />
+                              <span>+ Upload Custom Hand Item</span>
+                            </button>
+                            {selectedActor.handItem &&
+                              selectedActor.handItem.id !== 'none' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onUpdateActor(selectedActor.id, {
+                                      handItem: null,
+                                    })
+                                  }
+                                  className="h-7 px-2.5 rounded-lg bg-rose-500/20 hover:bg-rose-500 text-rose-200 hover:text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Remove Hand Item</span>
+                                </button>
+                              )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {HAND_ITEMS_META.map((item) => {
+                            const currentId = selectedActor.handItem?.id || 'none';
+                            const isActive = currentId === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  if (item.id === 'none') {
+                                    onUpdateActor(selectedActor.id, {
+                                      handItem: null,
+                                    });
+                                  } else {
+                                    onUpdateActor(selectedActor.id, {
+                                      handItem: {
+                                        id: item.id,
+                                        label: item.label,
+                                        scale:
+                                          selectedActor.handItem?.scale ?? 1,
+                                        rotationDeg:
+                                          selectedActor.handItem?.rotationDeg ??
+                                          0,
+                                      },
+                                    });
+                                  }
+                                }}
+                                className={`min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold border flex items-center gap-1 cursor-pointer transition-colors ${
+                                  isActive
+                                    ? item.id === 'none'
+                                      ? 'bg-slate-600 text-white border-slate-400'
+                                      : 'bg-cyan-500 text-slate-950 border-cyan-300'
+                                    : 'bg-[#151D2E] text-slate-100 border-white/10 hover:border-white/30'
+                                }`}
+                              >
+                                <span aria-hidden="true">{item.emoji}</span>
+                                <span>{item.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {selectedActor.handItem &&
+                          selectedActor.handItem.id !== 'none' && (
+                            <div
+                              className={`flex flex-wrap items-center gap-3 p-2 rounded-xl border ${
+                                selection?.kind === 'handItem'
+                                  ? 'bg-cyan-500/15 border-cyan-400/70'
+                                  : 'bg-[#131B2A] border-white/10'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] text-cyan-200 font-semibold whitespace-nowrap">
+                                  Item Size{' '}
+                                  <strong className="text-white">
+                                    {selectedActor.handItem.scale.toFixed(1)}x
+                                  </strong>
+                                </span>
+                                <input
+                                  type="range"
+                                  min={0.4}
+                                  max={2.2}
+                                  step={0.05}
+                                  value={selectedActor.handItem.scale}
+                                  onChange={(e) =>
+                                    onUpdateActor(selectedActor.id, {
+                                      handItem: {
+                                        ...selectedActor.handItem!,
+                                        scale: Number(e.target.value),
+                                      },
+                                    })
+                                  }
+                                  className="w-24 accent-cyan-400 cursor-pointer"
+                                />
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] text-cyan-200 font-semibold whitespace-nowrap">
+                                  Rotation{' '}
+                                  <strong className="text-white">
+                                    {selectedActor.handItem.rotationDeg}°
+                                  </strong>
+                                </span>
+                                <input
+                                  type="range"
+                                  min={-180}
+                                  max={180}
+                                  step={5}
+                                  value={selectedActor.handItem.rotationDeg}
+                                  onChange={(e) =>
+                                    onUpdateActor(selectedActor.id, {
+                                      handItem: {
+                                        ...selectedActor.handItem!,
+                                        rotationDeg: Number(e.target.value),
+                                      },
+                                    })
+                                  }
+                                  className="w-24 accent-cyan-400 cursor-pointer"
+                                />
+                              </div>
+                            </div>
+                          )}
+                      </div>
+                    )}
+
+                    {/* Walk / Run Speed & Outfit Colors */}
                     <div className="flex flex-wrap items-center gap-3 pt-0.5">
                       <div className="flex items-center gap-2 bg-[#151D2E] px-3 py-1.5 rounded-xl border border-white/10">
-                        <span className="text-xs text-slate-300">
-                          Speed{' '}
+                        <span className="text-xs text-slate-300 whitespace-nowrap">
+                          Walk / Run Speed{' '}
                           <strong className="text-amber-300">
                             {selectedActor.speed.toFixed(1)}x
                           </strong>
@@ -793,7 +985,7 @@ export function BottomDock({
                         <input
                           type="range"
                           min={0.5}
-                          max={2.5}
+                          max={3.0}
                           step={0.1}
                           value={selectedActor.speed}
                           onChange={(e) =>
@@ -836,7 +1028,7 @@ export function BottomDock({
               </div>
             )}
 
-            {/* 4. WALK PATH */}
+            {/* 4. WALK PATH (A -> B + SPEED CONTROL) */}
             {activeTab === 'walk' && (
               <div className="space-y-2.5">
                 {renderActorSelectorRow()}
@@ -846,18 +1038,22 @@ export function BottomDock({
                       <button
                         type="button"
                         onClick={onStartWalkPath}
-                        className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-sm"
+                        className="min-h-[42px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-sm"
                       >
                         <Route className="w-4 h-4" />
-                        <span>Record Walk Path (Tap Start → Tap Destination)</span>
+                        <span>
+                          {selectedActor.hasMotionPath
+                            ? 'Set New Start (A) → Destination (B)'
+                            : 'Record Walk Path (A ➔ B)'}
+                        </span>
                       </button>
                     ) : (
                       <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-xl bg-sky-500/20 border border-sky-400 text-sky-100 text-xs font-semibold">
                         <Footprints className="w-4 h-4 text-sky-300 shrink-0" />
                         <span>
                           {walkPathStep === 'start'
-                            ? `Step 1 of 2: Tap stage where ${selectedActor.name} STARTS`
-                            : `Step 2 of 2: Now tap stage where ${selectedActor.name} WALKS TO`}
+                            ? `Step 1 of 2: Tap stage where ${selectedActor.name} STARTS (A)`
+                            : `Step 2 of 2: Now tap stage where ${selectedActor.name} WALKS TO (B)`}
                         </span>
                         <button
                           type="button"
@@ -869,6 +1065,30 @@ export function BottomDock({
                       </div>
                     )}
 
+                    {/* Walk / Run Speed Slider */}
+                    <div className="flex items-center gap-2 bg-[#151D2E] px-3 py-2 rounded-xl border border-white/10 min-h-[42px]">
+                      <span className="text-xs text-slate-200 whitespace-nowrap">
+                        Walk / Run Speed:{' '}
+                        <strong className="text-amber-300">
+                          {selectedActor.speed.toFixed(1)}x
+                        </strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={3.0}
+                        step={0.1}
+                        value={selectedActor.speed}
+                        onChange={(e) =>
+                          onUpdateActor(selectedActor.id, {
+                            speed: Number(e.target.value),
+                          })
+                        }
+                        aria-label="Walk or run speed"
+                        className="w-24 accent-amber-500 cursor-pointer"
+                      />
+                    </div>
+
                     {selectedActor.hasMotionPath && walkPathStep === null && (
                       <>
                         <button
@@ -879,9 +1099,8 @@ export function BottomDock({
                                 selectedActor.activity === 'Run' ? 'Walk' : 'Run',
                             })
                           }
-                          className="min-h-[44px] px-3.5 rounded-xl bg-[#182235] hover:bg-[#22304B] border border-amber-400/40 text-amber-200 text-xs font-semibold cursor-pointer"
+                          className="min-h-[42px] px-3.5 rounded-xl bg-[#182235] hover:bg-[#22304B] border border-amber-400/40 text-amber-200 text-xs font-semibold cursor-pointer"
                         >
-                          Style:{' '}
                           {selectedActor.activity === 'Run' ? 'Run 🏃' : 'Walk 🚶'}{' '}
                           (Tap to Switch)
                         </button>
@@ -896,11 +1115,15 @@ export function BottomDock({
                               activity: 'Idle',
                             })
                           }
-                          className="min-h-[44px] px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[42px] px-3.5 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-200 hover:text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                          <span>Clear Walk Path</span>
+                          <span>Delete Path</span>
                         </button>
+
+                        <span className="text-[11px] text-amber-200/90">
+                          Tip: Drag the glowing <strong>B</strong> circle on stage anytime!
+                        </span>
                       </>
                     )}
                   </div>

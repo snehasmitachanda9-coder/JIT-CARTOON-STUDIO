@@ -1,4 +1,5 @@
 import {
+  ActorHandItem2D,
   Animation2DState,
   CHARACTER_2D_META,
   Character2DKind,
@@ -13,6 +14,8 @@ export interface ActorBounds {
   y: number;
   w: number;
   h: number;
+  bubbleBounds?: { x: number; y: number; w: number; h: number };
+  handBounds?: { x: number; y: number; w: number; h: number };
 }
 
 interface HumanPose2D {
@@ -52,6 +55,7 @@ export interface DrawActor2DOptions {
   lipOpen: number;
   showBubble: boolean;
   dialogueText: string;
+  handItem?: ActorHandItem2D | null;
   onCustomImageReady?: () => void;
 }
 
@@ -417,6 +421,28 @@ function computeHumanPose(
       pose.rightHip = -Math.sin(stroke * 1.4) * 0.35;
       break;
     }
+    case 'Cry': {
+      const sob = Math.sin(t * 9.5);
+      pose.hipY = 0.03 + Math.abs(sob) * 0.015;
+      pose.torsoLean = 0.12 + sob * 0.03;
+      pose.headTilt = 0.2 + sob * 0.06;
+      pose.leftShoulder = -1.05 + sob * 0.08;
+      pose.leftElbow = -1.55;
+      pose.rightShoulder = -1.05 - sob * 0.08;
+      pose.rightElbow = -1.55;
+      break;
+    }
+    case 'Laugh': {
+      const chuck = Math.abs(Math.sin(t * 10));
+      pose.hipY = -chuck * 0.045;
+      pose.torsoLean = -0.1 - chuck * 0.06;
+      pose.headTilt = -0.18 - chuck * 0.08;
+      pose.leftShoulder = -0.45 - chuck * 0.2;
+      pose.leftElbow = -1.15;
+      pose.rightShoulder = -0.45 - chuck * 0.2;
+      pose.rightElbow = -1.15;
+      break;
+    }
     case 'Idle':
     default:
       break;
@@ -530,6 +556,18 @@ function computePetPose(activity: Animation2DState, t: number): PetPose2D {
       base.legFR = -Math.sin(sp) * 0.7;
       base.legBL = -Math.sin(sp) * 0.65;
       base.legBR = Math.sin(sp) * 0.65;
+      break;
+    }
+    case 'Cry': {
+      base.headPitch = 0.28 + Math.sin(t * 8) * 0.06;
+      base.tailWag = 0.05;
+      break;
+    }
+    case 'Laugh': {
+      const lp = Math.abs(Math.sin(t * 9));
+      base.jumpY = -lp * 0.07;
+      base.headPitch = -0.18 - lp * 0.08;
+      base.tailWag = Math.sin(t * 14) * 0.65;
       break;
     }
     default:
@@ -654,6 +692,12 @@ function drawCartoonFace2D(
   kind: Character2DKind,
   activity: Animation2DState
 ) {
+  const effectiveExpr: Expression2D =
+    activity === 'Cry'
+      ? 'Cry'
+      : activity === 'Laugh'
+        ? 'Laughing'
+        : expression;
   const eyeY = -headR * 0.04;
   const eyeSpacing = headR * 0.36;
   const eyeRx = headR * 0.14;
@@ -662,7 +706,7 @@ function drawCartoonFace2D(
 
   // Cheeks
   ctx.fillStyle =
-    expression === 'Angry' ? 'rgba(239,68,68,0.32)' : 'rgba(251,113,133,0.25)';
+    effectiveExpr === 'Angry' ? 'rgba(239,68,68,0.32)' : 'rgba(251,113,133,0.25)';
   ctx.beginPath();
   ctx.ellipse(-headR * 0.48, headR * 0.18, headR * 0.15, headR * 0.09, 0, 0, Math.PI * 2);
   ctx.ellipse(headR * 0.52, headR * 0.18, headR * 0.15, headR * 0.09, 0, 0, Math.PI * 2);
@@ -678,7 +722,7 @@ function drawCartoonFace2D(
       ctx.moveTo(ex - eyeRx, eyeY);
       ctx.lineTo(ex + eyeRx, eyeY);
       ctx.stroke();
-    } else if (expression === 'Love Eyes') {
+    } else if (effectiveExpr === 'Love Eyes') {
       // Glowing pink/red heart eyes
       const hs = eyeRx * 1.25;
       ctx.fillStyle = '#F43F5E';
@@ -687,7 +731,7 @@ function drawCartoonFace2D(
       ctx.bezierCurveTo(ex - hs * 1.1, eyeY - hs * 0.2, ex - hs * 0.85, eyeY - hs * 1.2, ex, eyeY - hs * 0.35);
       ctx.bezierCurveTo(ex + hs * 0.85, eyeY - hs * 1.2, ex + hs * 1.1, eyeY - hs * 0.2, ex, eyeY + hs * 0.7);
       ctx.fill();
-    } else if (expression === 'Laughing') {
+    } else if (effectiveExpr === 'Laughing') {
       ctx.strokeStyle = '#1E293B';
       ctx.lineWidth = Math.max(1.8, headR * 0.08);
       ctx.lineCap = 'round';
@@ -695,7 +739,7 @@ function drawCartoonFace2D(
       ctx.arc(ex, eyeY + headR * 0.04, eyeRx * 0.95, Math.PI * 1.15, Math.PI * 1.85);
       ctx.stroke();
     } else {
-      const scaleSurprised = expression === 'Surprised' || expression === 'Scared' ? 1.22 : 1;
+      const scaleSurprised = effectiveExpr === 'Surprised' || effectiveExpr === 'Scared' ? 1.22 : 1;
       ctx.fillStyle = '#FFFFFF';
       ctx.strokeStyle = '#1E293B';
       ctx.lineWidth = Math.max(1.2, headR * 0.045);
@@ -704,7 +748,7 @@ function drawCartoonFace2D(
       ctx.fill();
       ctx.stroke();
 
-      const pupilR = eyeRx * (expression === 'Surprised' || expression === 'Scared' ? 0.45 : 0.72);
+      const pupilR = eyeRx * (effectiveExpr === 'Surprised' || effectiveExpr === 'Scared' ? 0.45 : 0.72);
       ctx.fillStyle = '#0F172A';
       ctx.beginPath();
       ctx.arc(ex + eyeRx * 0.14, eyeY, pupilR, 0, Math.PI * 2);
@@ -716,7 +760,7 @@ function drawCartoonFace2D(
       ctx.fill();
 
       // Tear drops on Cry
-      if (expression === 'Cry') {
+      if (effectiveExpr === 'Cry') {
         ctx.fillStyle = '#38BDF8';
         ctx.beginPath();
         ctx.ellipse(ex + eyeRx * 0.15, eyeY + eyeRy * 1.45, eyeRx * 0.42, eyeRy * 0.65, 0, 0, Math.PI * 2);
@@ -732,15 +776,15 @@ function drawCartoonFace2D(
   const browY = eyeY - headR * 0.28;
   for (const [idx, bx] of [-eyeSpacing * 0.45, eyeSpacing * 0.95].entries()) {
     ctx.beginPath();
-    if (expression === 'Angry') {
+    if (effectiveExpr === 'Angry') {
       const tilt = idx === 0 ? 0.09 : -0.11;
       ctx.moveTo(bx - eyeRx, browY - headR * tilt);
       ctx.lineTo(bx + eyeRx, browY + headR * tilt);
-    } else if (expression === 'Sad' || expression === 'Cry' || expression === 'Scared') {
+    } else if (effectiveExpr === 'Sad' || effectiveExpr === 'Cry' || effectiveExpr === 'Scared') {
       const tilt = idx === 0 ? -0.1 : 0.1;
       ctx.moveTo(bx - eyeRx, browY - headR * tilt);
       ctx.lineTo(bx + eyeRx, browY + headR * tilt);
-    } else if (expression === 'Surprised') {
+    } else if (effectiveExpr === 'Surprised') {
       ctx.arc(bx, browY - headR * 0.05, eyeRx, Math.PI * 1.15, Math.PI * 1.85);
     } else {
       ctx.moveTo(bx - eyeRx * 0.85, browY);
@@ -808,7 +852,7 @@ function drawCartoonFace2D(
   ctx.lineWidth = Math.max(1.5, headR * 0.065);
   ctx.lineCap = 'round';
 
-  if (kind === 'baby' && mouthOpen < 0.12 && expression !== 'Cry') {
+  if (kind === 'baby' && mouthOpen < 0.12 && effectiveExpr !== 'Cry') {
     // Cute baby pacifier
     ctx.fillStyle = '#38BDF8';
     ctx.beginPath();
@@ -832,7 +876,7 @@ function drawCartoonFace2D(
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(mx - mw * 0.55, my - mh * 0.72, mw * 1.1, mh * 0.35);
-  } else if (expression === 'Laughing') {
+  } else if (effectiveExpr === 'Laughing') {
     ctx.fillStyle = '#991B1B';
     ctx.beginPath();
     ctx.arc(mx, my - headR * 0.06, headR * 0.26, 0.05, Math.PI - 0.05);
@@ -841,17 +885,17 @@ function drawCartoonFace2D(
     ctx.stroke();
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(mx - headR * 0.18, my - headR * 0.06, headR * 0.36, headR * 0.08);
-  } else if (expression === 'Surprised' || expression === 'Scared') {
+  } else if (effectiveExpr === 'Surprised' || effectiveExpr === 'Scared') {
     ctx.fillStyle = '#7F1D1D';
     ctx.beginPath();
     ctx.ellipse(mx, my + headR * 0.02, headR * 0.15, headR * 0.2, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  } else if (expression === 'Sad' || expression === 'Cry') {
+  } else if (effectiveExpr === 'Sad' || effectiveExpr === 'Cry') {
     ctx.beginPath();
     ctx.arc(mx, my + headR * 0.18, headR * 0.21, Math.PI * 1.16, Math.PI * 1.84);
     ctx.stroke();
-  } else if (expression === 'Angry') {
+  } else if (effectiveExpr === 'Angry') {
     ctx.beginPath();
     ctx.moveTo(mx - headR * 0.18, my + headR * 0.06);
     ctx.quadraticCurveTo(mx, my - headR * 0.07, mx + headR * 0.18, my + headR * 0.05);
@@ -1298,13 +1342,224 @@ function drawAnimal2D(
   ctx.restore();
 }
 
+function drawHandItemAtAnchor(
+  ctx: CanvasRenderingContext2D,
+  handItem: ActorHandItem2D,
+  unitSize: number,
+  outlineW: number,
+  onCustomImageReady?: () => void
+): number {
+  if (!handItem || handItem.id === 'none') return 0;
+  const s = Math.max(0.4, Math.min(2.2, handItem.scale || 1));
+  const rad = ((handItem.rotationDeg || 0) * Math.PI) / 180;
+  const itemR = unitSize * 0.55 * s;
+
+  ctx.save();
+  ctx.rotate(rad);
+  ctx.scale(s, s);
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = Math.max(1.2, outlineW * 0.85);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const u = unitSize;
+  switch (handItem.id) {
+    case 'phone': {
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.roundRect(-u * 0.14, -u * 0.32, u * 0.28, u * 0.46, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(-u * 0.1, -u * 0.26, u * 0.2, u * 0.34);
+      break;
+    }
+    case 'umbrella': {
+      ctx.strokeStyle = '#78350F';
+      ctx.lineWidth = Math.max(2, outlineW * 1.1);
+      ctx.beginPath();
+      ctx.moveTo(0, u * 0.1);
+      ctx.lineTo(0, -u * 0.95);
+      ctx.stroke();
+      ctx.fillStyle = '#EF4444';
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = outlineW * 0.85;
+      ctx.beginPath();
+      ctx.arc(0, -u * 0.68, u * 0.72, Math.PI, Math.PI * 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'bag': {
+      ctx.strokeStyle = '#78350F';
+      ctx.lineWidth = Math.max(2, outlineW);
+      ctx.beginPath();
+      ctx.arc(0, u * 0.1, u * 0.16, Math.PI, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#3B82F6';
+      ctx.strokeStyle = '#1E293B';
+      ctx.beginPath();
+      ctx.roundRect(-u * 0.28, u * 0.08, u * 0.56, u * 0.52, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(-u * 0.1, u * 0.24, u * 0.2, u * 0.12);
+      break;
+    }
+    case 'book': {
+      ctx.fillStyle = '#38BDF8';
+      ctx.beginPath();
+      ctx.roundRect(-u * 0.34, -u * 0.2, u * 0.68, u * 0.46, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(-u * 0.28, -u * 0.14, u * 0.25, u * 0.34);
+      ctx.fillRect(u * 0.03, -u * 0.14, u * 0.25, u * 0.34);
+      break;
+    }
+    case 'teaCup': {
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.roundRect(-u * 0.18, -u * 0.26, u * 0.36, u * 0.36, [2, 2, 7, 7]);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(u * 0.2, -u * 0.08, u * 0.1, -Math.PI / 2, Math.PI / 2);
+      ctx.stroke();
+      break;
+    }
+    case 'stick': {
+      ctx.strokeStyle = '#92400E';
+      ctx.lineWidth = Math.max(2.6, outlineW * 1.45);
+      ctx.beginPath();
+      ctx.moveTo(0, -u * 0.15);
+      ctx.lineTo(0, u * 1.15);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(u * 0.1, -u * 0.15, u * 0.1, Math.PI, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    case 'flower': {
+      ctx.strokeStyle = '#16A34A';
+      ctx.lineWidth = Math.max(2, outlineW);
+      ctx.beginPath();
+      ctx.moveTo(0, u * 0.12);
+      ctx.lineTo(0, -u * 0.45);
+      ctx.stroke();
+      ctx.fillStyle = '#F43F5E';
+      ctx.strokeStyle = '#1E293B';
+      for (let i = 0; i < 5; i++) {
+        const ang = (i * Math.PI * 2) / 5;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * u * 0.14, -u * 0.5 + Math.sin(ang) * u * 0.14, u * 0.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(0, -u * 0.5, u * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'mic': {
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.roundRect(-u * 0.07, -u * 0.26, u * 0.14, u * 0.42, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#CBD5E1';
+      ctx.beginPath();
+      ctx.arc(0, -u * 0.34, u * 0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'money': {
+      ctx.fillStyle = '#22C55E';
+      ctx.beginPath();
+      ctx.roundRect(-u * 0.28, -u * 0.26, u * 0.56, u * 0.3, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#DCFCE7';
+      ctx.font = `800 ${Math.max(7, Math.round(u * 0.22))}px "Outfit", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('$', 0, -u * 0.11);
+      break;
+    }
+    case 'gift': {
+      ctx.fillStyle = '#EC4899';
+      ctx.beginPath();
+      ctx.roundRect(-u * 0.24, -u * 0.34, u * 0.48, u * 0.46, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(-u * 0.06, -u * 0.34, u * 0.12, u * 0.46);
+      ctx.fillRect(-u * 0.24, -u * 0.16, u * 0.48, u * 0.1);
+      break;
+    }
+    case 'torch': {
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.roundRect(-u * 0.12, -u * 0.38, u * 0.24, u * 0.46, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      ctx.moveTo(-u * 0.12, -u * 0.38);
+      ctx.lineTo(-u * 0.42, -u * 0.85);
+      ctx.lineTo(u * 0.42, -u * 0.85);
+      ctx.lineTo(u * 0.12, -u * 0.38);
+      ctx.closePath();
+      ctx.globalAlpha = 0.55;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      break;
+    }
+    case 'batSword': {
+      ctx.fillStyle = '#D97706';
+      ctx.beginPath();
+      ctx.roundRect(-u * 0.09, -u * 0.92, u * 0.18, u * 0.72, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0F172A';
+      ctx.fillRect(-u * 0.05, -u * 0.2, u * 0.1, u * 0.28);
+      break;
+    }
+    case 'custom': {
+      if (handItem.customImageUrl) {
+        const img = preloadCustomSpriteImage(handItem.customImageUrl, onCustomImageReady);
+        const dim = u * 0.85;
+        if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+          const aspect = img.naturalWidth / img.naturalHeight;
+          const dw = aspect >= 1 ? dim : dim * aspect;
+          const dh = aspect >= 1 ? dim / aspect : dim;
+          ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+        } else {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+          ctx.beginPath();
+          ctx.arc(0, 0, dim * 0.35, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+    default:
+      break;
+  }
+
+  ctx.restore();
+  return itemR;
+}
+
 function drawHuman2D(
   ctx: CanvasRenderingContext2D,
   kind: Character2DKind,
   baseH: number,
   accent: string,
   options: DrawActor2DOptions
-) {
+): { handOffset?: { dx: number; dy: number; r: number } } {
   const tr = getCharacterTraits(kind, accent);
   const H = baseH * tr.heightMul;
   const pose = computeHumanPose(options.activity, options.poseTime);
@@ -1541,7 +1796,8 @@ function drawHuman2D(
   }
   ctx.restore();
 
-  // Front Arm + Activity Props (Book, Phone, Cup)
+  // Front Arm + handAnchor Joint Attachment + Activity Props
+  let handOffset: { dx: number; dy: number; r: number } | undefined;
   ctx.save();
   ctx.translate(torsoW * 0.32, -torsoH * 0.86);
   drawLimbSegment(
@@ -1559,8 +1815,65 @@ function drawHuman2D(
     outlineW
   );
 
-  // Activity handheld props
-  if (options.activity === 'Read Book' || options.activity === 'Write') {
+  const hasCustomOrSelectedHandItem = Boolean(
+    options.handItem && options.handItem.id !== 'none'
+  );
+
+  // Attach user-selected / custom Hand Item directly to animated hand joint (`handAnchor`)
+  if (hasCustomOrSelectedHandItem && options.handItem) {
+    ctx.save();
+    ctx.rotate(pose.rightShoulder);
+    ctx.translate(0, upperArmLen);
+    ctx.rotate(pose.rightElbow);
+    ctx.translate(0, foreArmLen);
+
+    // Compute handAnchor position in actor-local unscaled units via current matrix vs identity?
+    // Even simpler: compute exact rotated hand joint coordinates analytically in actor-local space:
+    const shoulderX = torsoW * 0.32;
+    const shoulderY = -torsoH * 0.86;
+    const ux = -Math.sin(pose.rightShoulder) * upperArmLen;
+    const uy = Math.cos(pose.rightShoulder) * upperArmLen;
+    const ang2 = pose.rightShoulder + pose.rightElbow;
+    const fx = -Math.sin(ang2) * foreArmLen;
+    const fy = Math.cos(ang2) * foreArmLen;
+    const inTorsoX = shoulderX + ux + fx;
+    const inTorsoY = shoulderY + uy + fy;
+    const cT = Math.cos(pose.torsoLean);
+    const sT = Math.sin(pose.torsoLean);
+    const inBodyX = inTorsoX * cT - inTorsoY * sT;
+    const inBodyY = hipY + inTorsoX * sT + inTorsoY * cT;
+    let finalX = inBodyX;
+    let finalY = inBodyY;
+    if (pose.wholeBodyRot !== 0) {
+      const py = -H * 0.22;
+      const dxR = inBodyX;
+      const dyR = inBodyY - py;
+      const cB = Math.cos(pose.wholeBodyRot);
+      const sB = Math.sin(pose.wholeBodyRot);
+      finalX = dxR * cB - dyR * sB;
+      finalY = py + dxR * sB + dyR * cB;
+    }
+
+    const itemRadius = drawHandItemAtAnchor(
+      ctx,
+      options.handItem,
+      torsoW * 1.15,
+      outlineW,
+      options.onCustomImageReady
+    );
+    handOffset = {
+      dx: finalX,
+      dy: finalY,
+      r: Math.max(torsoW * 0.65, itemRadius),
+    };
+    ctx.restore();
+  }
+
+  // Fallback activity mini-props ONLY if user hasn't picked an explicit Hand Item
+  if (
+    !hasCustomOrSelectedHandItem &&
+    (options.activity === 'Read Book' || options.activity === 'Write')
+  ) {
     ctx.save();
     ctx.rotate(pose.rightShoulder);
     ctx.translate(0, upperArmLen);
@@ -1572,7 +1885,7 @@ function drawHuman2D(
     ctx.fillRect(-torsoW * 0.3, -torsoW * 0.15, torsoW * 0.62, torsoW * 0.42);
     ctx.strokeRect(-torsoW * 0.3, -torsoW * 0.15, torsoW * 0.62, torsoW * 0.42);
     ctx.restore();
-  } else if (options.activity === 'Phone Call') {
+  } else if (!hasCustomOrSelectedHandItem && options.activity === 'Phone Call') {
     ctx.save();
     ctx.rotate(pose.rightShoulder);
     ctx.translate(0, upperArmLen);
@@ -1581,7 +1894,7 @@ function drawHuman2D(
     ctx.fillStyle = '#0F172A';
     ctx.fillRect(-torsoW * 0.1, -torsoW * 0.26, torsoW * 0.22, torsoW * 0.38);
     ctx.restore();
-  } else if (options.activity === 'Drink') {
+  } else if (!hasCustomOrSelectedHandItem && options.activity === 'Drink') {
     ctx.save();
     ctx.rotate(pose.rightShoulder);
     ctx.translate(0, upperArmLen);
@@ -1671,6 +1984,7 @@ function drawHuman2D(
   }
 
   ctx.restore();
+  return { handOffset };
 }
 
 function drawCustomSprite2D(
@@ -1707,8 +2021,11 @@ function drawCustomSprite2D(
     rot = 0.16 + Math.sin(t * 5) * 0.05;
   } else if (activity === 'Sleep' || activity === 'Fall Down') {
     rot = Math.PI * 0.45;
-  } else if (activity === 'Scared / Shiver') {
-    rot = Math.sin(t * 32) * 0.06;
+  } else if (activity === 'Scared / Shiver' || activity === 'Cry') {
+    rot = Math.sin(t * 28) * 0.05;
+  } else if (activity === 'Laugh') {
+    dy = -Math.abs(Math.sin(t * 9)) * H * 0.06;
+    rot = -0.05;
   } else {
     scaleY = 1 + Math.sin(t * 2.4) * 0.018;
   }
@@ -2272,9 +2589,9 @@ export function drawSpeechBubbleAboveActor(
   topY: number,
   text: string,
   stageW: number
-) {
+): { x: number; y: number; w: number; h: number } | undefined {
   const clean = text.trim();
-  if (!clean) return;
+  if (!clean) return undefined;
 
   const fontSize = Math.max(11, Math.min(24, Math.round(stageW * 0.02)));
   ctx.save();
@@ -2332,6 +2649,7 @@ export function drawSpeechBubbleAboveActor(
     ctx.fillText(l, bx + boxW / 2, by + padY + (i + 0.5) * lineH);
   });
   ctx.restore();
+  return { x: bx, y: by, w: boxW, h: boxH };
 }
 
 export function drawActor2D(
@@ -2355,6 +2673,7 @@ export function drawActor2D(
 
   let visualHeight = unitH;
   let visualWidth = unitH * 0.62;
+  let handBounds: { x: number; y: number; w: number; h: number } | undefined;
 
   if (actor.customImageUrl || actor.kind === 'customSprite') {
     const dim = drawCustomSprite2D(
@@ -2367,6 +2686,23 @@ export function drawActor2D(
     );
     visualWidth = dim.w;
     visualHeight = dim.h;
+    if (options.handItem && options.handItem.id !== 'none') {
+      const hdx = dim.w * 0.34;
+      const hdy = -dim.h * 0.42;
+      ctx.save();
+      ctx.translate(hdx, hdy);
+      const hr = drawHandItemAtAnchor(
+        ctx,
+        options.handItem,
+        unitH * 0.24,
+        Math.max(1.5, unitH * 0.014),
+        options.onCustomImageReady
+      );
+      ctx.restore();
+      const sx = cx + (flipX ? -hdx : hdx);
+      const sy = cy + hdy;
+      handBounds = { x: sx - hr, y: sy - hr, w: hr * 2, h: hr * 2 };
+    }
   } else if (actor.actorType === 'character') {
     const kind = actor.kind as Character2DKind;
     if (
@@ -2380,11 +2716,34 @@ export function drawActor2D(
       drawAnimal2D(ctx, kind, petH, actor.accentColor, options);
       visualHeight = petH * 0.88;
       visualWidth = petH * 0.96;
+      if (options.handItem && options.handItem.id !== 'none') {
+        const hdx = visualWidth * 0.35;
+        const hdy = -visualHeight * 0.42;
+        ctx.save();
+        ctx.translate(hdx, hdy);
+        const hr = drawHandItemAtAnchor(
+          ctx,
+          options.handItem,
+          petH * 0.26,
+          Math.max(1.4, petH * 0.016),
+          options.onCustomImageReady
+        );
+        ctx.restore();
+        const sx = cx + (flipX ? -hdx : hdx);
+        const sy = cy + hdy;
+        handBounds = { x: sx - hr, y: sy - hr, w: hr * 2, h: hr * 2 };
+      }
     } else {
       const tr = getCharacterTraits(kind, actor.accentColor);
-      drawHuman2D(ctx, kind, unitH, actor.accentColor, options);
+      const res = drawHuman2D(ctx, kind, unitH, actor.accentColor, options);
       visualHeight = unitH * tr.heightMul * 1.04;
       visualWidth = unitH * tr.heightMul * 0.58;
+      if (res.handOffset) {
+        const sx = cx + (flipX ? -res.handOffset.dx : res.handOffset.dx);
+        const sy = cy + res.handOffset.dy;
+        const hr = res.handOffset.r;
+        handBounds = { x: sx - hr, y: sy - hr, w: hr * 2, h: hr * 2 };
+      }
     }
   } else {
     const pKind = actor.kind as Prop2DKind;
@@ -2404,12 +2763,13 @@ export function drawActor2D(
 
   ctx.restore();
 
+  let bubbleBounds: { x: number; y: number; w: number; h: number } | undefined;
   if (
     actor.actorType === 'character' &&
     options.showBubble &&
     options.dialogueText.trim().length > 0
   ) {
-    drawSpeechBubbleAboveActor(
+    bubbleBounds = drawSpeechBubbleAboveActor(
       ctx,
       cx,
       cy - visualHeight,
@@ -2423,6 +2783,8 @@ export function drawActor2D(
     y: cy - visualHeight,
     w: visualWidth,
     h: visualHeight,
+    bubbleBounds,
+    handBounds,
   };
 }
 

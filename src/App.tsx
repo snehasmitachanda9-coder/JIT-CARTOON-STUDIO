@@ -13,6 +13,7 @@ import {
   SavedProjectRecord2D,
   Scene2D,
   SceneActor2D,
+  SelectionTarget,
 } from './types/studio2d';
 import {
   StageCanvas2D,
@@ -243,9 +244,23 @@ export function App() {
   const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('16:9');
   const [scenes, setScenes] = useState<Scene2D[]>(initialScenes);
   const [activeSceneId, setActiveSceneId] = useState<string>(initialScenes[0].id);
-  const [selectedActorId, setSelectedActorId] = useState<string | null>(
-    initialScenes[0].actors[0]?.id ?? null
+  const [selection, setSelection] = useState<SelectionTarget | null>(() =>
+    initialScenes[0].actors[0]?.id
+      ? { kind: 'actor', actorId: initialScenes[0].actors[0].id }
+      : null
   );
+  const selectedActorId = useMemo(() => {
+    if (!selection) return null;
+    if (
+      selection.kind === 'actor' ||
+      selection.kind === 'handItem' ||
+      selection.kind === 'walkPath' ||
+      selection.kind === 'speech'
+    ) {
+      return selection.actorId;
+    }
+    return null;
+  }, [selection]);
 
   const [activeTab, setActiveTab] = useState<DockTab>(null);
   const [walkPathStep, setWalkPathStep] = useState<WalkPathStep>(null);
@@ -577,6 +592,8 @@ export function App() {
   const handleSelectScene = useCallback(
     (sceneId: string) => {
       setIsPlaying(false);
+      setTtsSpeakingActorId(null);
+      cuedRef.current.clear();
       audioManagerRef.current?.stop();
       setActiveSceneId(sceneId);
       const seg = sceneTimeMap.find((m) => m.id === sceneId);
@@ -584,7 +601,11 @@ export function App() {
         setStoryElapsed(seg.start);
       }
       const targetSc = scenes.find((s) => s.id === sceneId);
-      setSelectedActorId(targetSc?.actors[0]?.id ?? null);
+      setSelection(
+        targetSc?.actors[0]?.id
+          ? { kind: 'actor', actorId: targetSc.actors[0].id }
+          : { kind: 'scene', sceneId }
+      );
     },
     [sceneTimeMap, scenes]
   );
@@ -604,7 +625,7 @@ export function App() {
       const offsetBefore = totalDuration;
       commitScenes((prev) => [...prev, newScene]);
       setActiveSceneId(newScene.id);
-      setSelectedActorId(null);
+      setSelection({ kind: 'scene', sceneId: newScene.id });
       setStoryElapsed(offsetBefore);
       setShowAddSceneModal(false);
       pushNotice(
@@ -658,11 +679,19 @@ export function App() {
   const handleDeleteScene = useCallback(
     (id: string) => {
       if (scenes.length <= 1) return;
+      setIsPlaying(false);
+      setTtsSpeakingActorId(null);
+      cuedRef.current.clear();
+      audioManagerRef.current?.stop();
       const next = scenes.filter((s) => s.id !== id);
       commitScenes(() => next);
       if (activeSceneId === id && next[0]) {
         setActiveSceneId(next[0].id);
-        setSelectedActorId(next[0].actors[0]?.id ?? null);
+        setSelection(
+          next[0].actors[0]?.id
+            ? { kind: 'actor', actorId: next[0].actors[0].id }
+            : null
+        );
         setStoryElapsed(0);
       }
       pushNotice('Deleted scene');
@@ -717,7 +746,8 @@ export function App() {
             : sc
         )
       );
-      setSelectedActorId(actor.id);
+      setSelection({ kind: 'actor', actorId: actor.id });
+      setActiveTab('action');
       pushNotice(`Added ${actor.name}`);
     },
     [activeScene, commitScenes, pushNotice]
@@ -738,7 +768,8 @@ export function App() {
             : sc
         )
       );
-      setSelectedActorId(actor.id);
+      setSelection({ kind: 'actor', actorId: actor.id });
+      setActiveTab('action');
       pushNotice(`Added ${actor.name}`);
     },
     [activeScene, commitScenes, pushNotice]
@@ -762,26 +793,71 @@ export function App() {
             : sc
         )
       );
-      setSelectedActorId(actor.id);
+      setSelection({ kind: 'actor', actorId: actor.id });
+      setActiveTab('action');
       pushNotice(`Added custom ${actorType} "${name}"`);
     },
     [activeScene, commitScenes, pushNotice]
   );
 
-  // Direct stage drag / pinch / button updates without flooding undo stack on every pointer pixel
+  // Direct stage drag / pinch updates (deterministic: keep start transforms & cues synced)
   const handleMoveActor = useCallback(
     (actorId: string, x: number, y: number) => {
       setScenes((prev) =>
-        prev.map((sc) =>
-          sc.id === activeScene.id
-            ? {
-                ...sc,
-                actors: sc.actors.map((a) =>
-                  a.id === actorId ? { ...a, x, y } : a
-                ),
-              }
-            : sc
-        )
+        prev.map((sc) => {
+          if (sc.id !== activeScene.id) return sc;
+          return {
+            ...sc,
+            actors: sc.actors.map((a) => {
+              if (a.id !== actorId) return a;
+              const dx = x - a.x;
+              const dy = y - a.y;
+              const syncedCues = a.actionCues?.map((c, idx) => ({
+                ...c,
+                x:
+                  idx === 0
+                    ? x
+                    : typeof c.x === 'number'
+                      ? Math.max(0.05, Math.min(0.95, Number((c.x + dx).toFixed(4))))
+                      : x,
+                y:
+                  idx === 0
+                    ? y
+                    : typeof c.y === 'number'
+                      ? Math.max(0.18, Math.min(0.96, Number((c.y + dy).toFixed(4))))
+                      : y,
+              }));
+              return { ...a, x, y, actionCues: syncedCues };
+            }),
+          };
+        })
+      );
+    },
+    [activeScene.id]
+  );
+
+  const handleMoveMotionTarget = useCallback(
+    (actorId: string, bx: number, by: number) => {
+      setScenes((prev) =>
+        prev.map((sc) => {
+          if (sc.id !== activeScene.id) return sc;
+          return {
+            ...sc,
+            actors: sc.actors.map((a) => {
+              if (a.id !== actorId) return a;
+              const flipX = Math.abs(bx - a.x) > 0.01 ? bx < a.x : a.flipX;
+              return {
+                ...a,
+                hasMotionPath: true,
+                moveToX: bx,
+                moveToY: by,
+                flipX,
+                activity: a.activity === 'Run' ? 'Run' : 'Walk',
+                actionCues: undefined,
+              };
+            }),
+          };
+        })
       );
     },
     [activeScene.id]
@@ -807,17 +883,63 @@ export function App() {
 
   const handleUpdateActor = useCallback(
     (actorId: string, patch: Partial<SceneActor2D>) => {
+      setIsPlaying(false);
+      setTtsSpeakingActorId(null);
+      cuedRef.current.clear();
+      audioManagerRef.current?.stop();
+
       commitScenes((prev) =>
-        prev.map((sc) =>
-          sc.id === activeScene.id
-            ? {
-                ...sc,
-                actors: sc.actors.map((a) =>
-                  a.id === actorId ? { ...a, ...patch } : a
-                ),
+        prev.map((sc) => {
+          if (sc.id !== activeScene.id) return sc;
+          return {
+            ...sc,
+            actors: sc.actors.map((a) => {
+              if (a.id !== actorId) return a;
+              const next: SceneActor2D = { ...a, ...patch };
+
+              // Auto-enable A -> B destination handle whenever Walk or Run is chosen without a path
+              if (
+                (patch.activity === 'Walk' || patch.activity === 'Run') &&
+                !next.hasMotionPath &&
+                patch.hasMotionPath === undefined
+              ) {
+                next.hasMotionPath = true;
+                const dir = next.flipX ? -1 : 1;
+                next.moveToX = Number(
+                  Math.max(0.1, Math.min(0.9, next.x + dir * 0.22)).toFixed(3)
+                );
+                next.moveToY = next.y;
               }
-            : sc
-        )
+
+              // Manual activity, speed, or walk-path edits clear multi-step AI cues so playback matches edit 100%
+              const structuralEdit =
+                patch.activity !== undefined ||
+                patch.hasMotionPath !== undefined ||
+                patch.moveToX !== undefined ||
+                patch.moveToY !== undefined ||
+                patch.speed !== undefined;
+
+              if (structuralEdit) {
+                next.actionCues = undefined;
+              } else if (next.actionCues && next.actionCues.length > 0) {
+                next.actionCues = next.actionCues.map((c) => ({
+                  ...c,
+                  ...(patch.flipX !== undefined ? { flipX: patch.flipX } : {}),
+                  ...(patch.expression !== undefined
+                    ? { expression: patch.expression }
+                    : {}),
+                  ...(patch.handItem !== undefined
+                    ? { handItem: patch.handItem }
+                    : {}),
+                  ...(patch.dialogue !== undefined
+                    ? { dialogue: patch.dialogue }
+                    : {}),
+                }));
+              }
+              return next;
+            }),
+          };
+        })
       );
     },
     [activeScene.id, commitScenes]
@@ -832,20 +954,22 @@ export function App() {
           hasMotionPath: false,
         });
         setWalkPathStep('end');
-        pushNotice('Start point set! Now tap where they walk to.');
+        pushNotice('Start (A) set! Now tap Destination (B).');
       } else {
+        const actor = activeScene.actors.find((a) => a.id === actorId);
         handleUpdateActor(actorId, {
           hasMotionPath: true,
           moveToX: x,
           moveToY: y,
-          activity:
-            selectedActor?.activity === 'Run' ? 'Run' : 'Walk',
+          flipX: actor ? x < actor.x : false,
+          activity: actor?.activity === 'Run' ? 'Run' : 'Walk',
         });
         setWalkPathStep(null);
-        pushNotice('Walk path recorded!');
+        setSelection({ kind: 'walkPath', actorId });
+        pushNotice('Walk path A ➔ B set! Drag B anytime.');
       }
     },
-    [handleUpdateActor, selectedActor?.activity, pushNotice]
+    [activeScene.actors, handleUpdateActor, pushNotice]
   );
 
   const handleQuickFlipActor = useCallback(
@@ -858,9 +982,41 @@ export function App() {
   );
 
   const handleQuickOpenAction = useCallback((actorId: string) => {
-    setSelectedActorId(actorId);
+    setSelection({ kind: 'actor', actorId });
     setWalkPathStep(null);
     setActiveTab('action');
+  }, []);
+
+  const handleSelectStageTarget = useCallback((target: SelectionTarget | null) => {
+    setSelection(target);
+    if (!target) return;
+    if (target.kind === 'handItem') {
+      setActiveTab('action');
+    } else if (target.kind === 'walkPath') {
+      setActiveTab('walk');
+    } else if (target.kind === 'speech') {
+      setActiveTab('voice');
+    }
+  }, []);
+
+  const handleSelectTimelineTarget = useCallback((target: SelectionTarget) => {
+    setSelection(target);
+    setWalkPathStep(null);
+    if (target.kind === 'actor' || target.kind === 'handItem') {
+      setActiveTab('action');
+    } else if (target.kind === 'walkPath') {
+      setActiveTab('walk');
+    } else if (
+      target.kind === 'speech' ||
+      target.kind === 'bgm' ||
+      target.kind === 'sceneAudio'
+    ) {
+      setActiveTab('voice');
+    } else if (target.kind === 'effect') {
+      setActiveTab('effects');
+    } else if (target.kind === 'scene') {
+      setActiveTab('background');
+    }
   }, []);
 
   const handleUpdateActorTiming = useCallback(
@@ -881,21 +1037,89 @@ export function App() {
     [activeScene.id]
   );
 
-  const handleDeleteActor = useCallback(
-    (actorId: string) => {
-      commitScenes((prev) =>
-        prev.map((sc) =>
-          sc.id === activeScene.id
-            ? { ...sc, actors: sc.actors.filter((a) => a.id !== actorId) }
-            : sc
-        )
-      );
-      if (selectedActorId === actorId) {
-        setSelectedActorId(null);
+  const handleDeleteSelection = useCallback(
+    (explicitTarget?: SelectionTarget | null) => {
+      const target = explicitTarget ?? selection;
+      if (!target) return;
+
+      setIsPlaying(false);
+      setTtsSpeakingActorId(null);
+      cuedRef.current.clear();
+      audioManagerRef.current?.stop();
+
+      if (target.kind === 'actor') {
+        commitScenes((prev) =>
+          prev.map((sc) =>
+            sc.id === activeScene.id
+              ? { ...sc, actors: sc.actors.filter((a) => a.id !== target.actorId) }
+              : sc
+          )
+        );
+        setSelection(null);
+        pushNotice('Deleted character/prop');
+      } else if (target.kind === 'handItem') {
+        handleUpdateActor(target.actorId, { handItem: null });
+        setSelection({ kind: 'actor', actorId: target.actorId });
+        pushNotice('Removed hand item');
+      } else if (target.kind === 'walkPath') {
+        const actor = activeScene.actors.find((a) => a.id === target.actorId);
+        handleUpdateActor(target.actorId, {
+          hasMotionPath: false,
+          moveToX: undefined,
+          moveToY: undefined,
+          activity:
+            actor?.activity === 'Walk' || actor?.activity === 'Run'
+              ? 'Idle'
+              : actor?.activity || 'Idle',
+        });
+        setSelection({ kind: 'actor', actorId: target.actorId });
+        pushNotice('Deleted walk path');
+      } else if (target.kind === 'speech') {
+        handleUpdateActor(target.actorId, { dialogue: '', audio: null });
+        setSelection({ kind: 'actor', actorId: target.actorId });
+        pushNotice('Deleted speech & voice');
+      } else if (target.kind === 'effect') {
+        commitScenes((prev) =>
+          prev.map((sc) =>
+            sc.id === activeScene.id
+              ? {
+                  ...sc,
+                  effects: (sc.effects || []).filter(
+                    (ef) => ef !== target.effectId
+                  ),
+                }
+              : sc
+          )
+        );
+        setSelection(null);
+        pushNotice('Removed effect');
+      } else if (target.kind === 'sceneAudio') {
+        handleUpdateActiveScene({ audio: null });
+        setSelection(null);
+        pushNotice('Deleted scene narration');
+      } else if (target.kind === 'bgm') {
+        handleUpdateActiveScene({ bgm: null });
+        setSelection(null);
+        pushNotice('Deleted background music');
+      } else if (target.kind === 'scene') {
+        if (scenes.length > 1) {
+          handleDeleteScene(target.sceneId);
+        } else {
+          pushNotice('Keep at least 1 scene in project');
+        }
       }
-      pushNotice('Removed from stage');
     },
-    [activeScene.id, selectedActorId, commitScenes, pushNotice]
+    [
+      selection,
+      activeScene.id,
+      activeScene.actors,
+      scenes.length,
+      commitScenes,
+      handleUpdateActor,
+      handleUpdateActiveScene,
+      handleDeleteScene,
+      pushNotice,
+    ]
   );
 
   // Save / Load / Export handlers
@@ -918,7 +1142,7 @@ export function App() {
     );
   }, [projectId, projectName, aspectRatio, scenes, pushNotice]);
 
-  // Keyboard shortcuts: Space Play/Pause, Ctrl+Z/Y, Ctrl+S
+  // Keyboard shortcuts: Space Play/Pause, Ctrl+Z/Y, Ctrl+S, Delete/Backspace
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -926,6 +1150,7 @@ export function App() {
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable)
       ) {
         return;
@@ -943,22 +1168,38 @@ export function App() {
       } else if (e.code === 'Space') {
         e.preventDefault();
         togglePlayStory();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
+        e.preventDefault();
+        handleDeleteSelection(selection);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleUndo, handleRedo, handleSaveProject, togglePlayStory]);
+  }, [
+    handleUndo,
+    handleRedo,
+    handleSaveProject,
+    togglePlayStory,
+    selection,
+    handleDeleteSelection,
+  ]);
 
   const handleCreateProject = useCallback((config: NewProjectConfig2D) => {
     const nextScenes = buildTemplateScenes(config);
     setIsPlaying(false);
+    setTtsSpeakingActorId(null);
+    cuedRef.current.clear();
     audioManagerRef.current?.stop();
     setProjectId(uid('proj2d'));
     setProjectName(config.projectName);
     setAspectRatio(config.aspectRatio);
     setScenes(nextScenes);
     setActiveSceneId(nextScenes[0].id);
-    setSelectedActorId(nextScenes[0].actors[0]?.id ?? null);
+    setSelection(
+      nextScenes[0].actors[0]?.id
+        ? { kind: 'actor', actorId: nextScenes[0].actors[0].id }
+        : null
+    );
     setStoryElapsed(0);
     setUndoStack([]);
     setRedoStack([]);
@@ -969,13 +1210,19 @@ export function App() {
   const handleResumeProject = useCallback(
     (record: SavedProjectRecord2D) => {
       setIsPlaying(false);
+      setTtsSpeakingActorId(null);
+      cuedRef.current.clear();
       audioManagerRef.current?.stop();
       setProjectId(record.id);
       setProjectName(record.projectName);
       setAspectRatio(record.aspectRatio);
       setScenes(record.scenes);
       setActiveSceneId(record.scenes[0].id);
-      setSelectedActorId(record.scenes[0].actors[0]?.id ?? null);
+      setSelection(
+        record.scenes[0].actors[0]?.id
+          ? { kind: 'actor', actorId: record.scenes[0].actors[0].id }
+          : null
+      );
       setStoryElapsed(0);
       setUndoStack([]);
       setRedoStack([]);
@@ -1127,7 +1374,11 @@ export function App() {
         }
 
         setActiveSceneId(nextScene.id);
-        setSelectedActorId(nextScene.actors[0]?.id ?? null);
+        setSelection(
+          nextScene.actors[0]?.id
+            ? { kind: 'actor', actorId: nextScene.actors[0].id }
+            : null
+        );
         setDismissedPostAiBarSceneId(null);
         setActiveTab(null);
         setWalkPathStep(null);
@@ -1247,6 +1498,35 @@ export function App() {
     Boolean(activeScene.aiPromptText?.trim()) &&
     dismissedPostAiBarSceneId !== activeScene.id;
 
+  const canDeleteSelected = Boolean(
+    selection && (selection.kind !== 'scene' || scenes.length > 1)
+  );
+  const deleteSelectedLabel = useMemo(() => {
+    if (!selection) return 'Delete Selected';
+    switch (selection.kind) {
+      case 'actor':
+        return selectedActor?.actorType === 'prop'
+          ? 'Delete Prop'
+          : 'Delete Character';
+      case 'handItem':
+        return 'Delete Hand Item';
+      case 'walkPath':
+        return 'Delete Path';
+      case 'speech':
+        return 'Delete Speech / Voice';
+      case 'effect':
+        return 'Delete Effect';
+      case 'bgm':
+        return 'Delete Music';
+      case 'sceneAudio':
+        return 'Delete Narration';
+      case 'scene':
+        return 'Delete Scene';
+      default:
+        return 'Delete Selected';
+    }
+  }, [selection, selectedActor?.actorType]);
+
   return (
     <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-[#06080D] text-slate-100 select-none">
       {/* 1. Minimal Top Header */}
@@ -1273,18 +1553,20 @@ export function App() {
           scene={activeScene}
           aspectRatio={aspectRatio}
           selectedActorId={selectedActorId}
+          selection={selection}
           isPlaying={isPlaying}
           localTime={localTime}
           walkPathStep={walkPathStep}
           getLipSyncAmplitude={getLipSyncAmplitude}
           ttsSpeakingActorId={ttsSpeakingActorId}
-          onSelectActor={(id) => setSelectedActorId(id)}
+          onSelectTarget={handleSelectStageTarget}
           onMoveActor={handleMoveActor}
+          onMoveMotionTarget={handleMoveMotionTarget}
           onScaleActor={handleScaleActor}
           onWalkPathTap={handleWalkPathTap}
           onQuickFlipActor={handleQuickFlipActor}
           onQuickOpenAction={handleQuickOpenAction}
-          onQuickDeleteActor={handleDeleteActor}
+          onQuickDeleteSelected={() => handleDeleteSelection()}
         />
       </main>
 
@@ -1347,6 +1629,7 @@ export function App() {
         scenes={scenes}
         activeSceneId={activeScene.id}
         selectedActorId={selectedActorId}
+        selection={selection}
         isPlaying={isPlaying}
         storyElapsed={storyElapsed}
         totalDuration={totalDuration}
@@ -1359,7 +1642,8 @@ export function App() {
         onRedo={handleRedo}
         onToggleFullscreen={handleToggleFullscreen}
         onSelectScene={handleSelectScene}
-        onSelectActor={(id) => setSelectedActorId(id)}
+        onSelectTarget={handleSelectTimelineTarget}
+        onDeleteTarget={(t) => handleDeleteSelection(t)}
         onScrubTimeline={handleScrubTimeline}
         onOpenAddSceneModal={() => setShowAddSceneModal(true)}
         onDuplicateScene={handleDuplicateScene}
@@ -1368,7 +1652,6 @@ export function App() {
         onRebuildSceneSame={handleRebuildSceneSame}
         onEditAndRebuildScene={handleEditAndRebuildScene}
         onUpdateActorTiming={handleUpdateActorTiming}
-        onDeleteActor={handleDeleteActor}
         onTogglePlayStory={togglePlayStory}
         onStopPlayback={stopPlayback}
       />
@@ -1378,6 +1661,9 @@ export function App() {
         activeTab={activeTab}
         scene={activeScene}
         selectedActor={selectedActor}
+        selection={selection}
+        canDeleteSelected={canDeleteSelected}
+        deleteSelectedLabel={deleteSelectedLabel}
         walkPathStep={walkPathStep}
         aiTargetScene={aiTargetScene}
         aiPromptDraft={aiPromptDraft}
@@ -1389,12 +1675,13 @@ export function App() {
         onSetAiTargetSceneId={setAiTargetSceneId}
         onSubmitAiDirector={handleSubmitAiDirector}
         onSetActiveTab={setActiveTab}
-        onSelectActor={(id) => setSelectedActorId(id)}
+        onSelectActor={(id) => setSelection({ kind: 'actor', actorId: id })}
         onSpawnCharacter={handleSpawnCharacter}
         onSpawnProp={handleSpawnProp}
         onSpawnCustomSprite={handleSpawnCustomSprite}
         onUpdateScene={handleUpdateActiveScene}
         onUpdateActor={handleUpdateActor}
+        onDeleteSelected={() => handleDeleteSelection()}
         onStartWalkPath={() => setWalkPathStep('start')}
         onCancelWalkPath={() => setWalkPathStep(null)}
         onPreviewTTS={handlePreviewTTS}

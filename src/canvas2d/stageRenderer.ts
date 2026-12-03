@@ -1,18 +1,20 @@
 import { draw2DBackground } from './backgrounds2d';
 import { ActorBounds, drawActor2D } from './characters2d';
 import { drawSceneEffects2D } from './effects2d';
-import { Scene2D, SceneActor2D } from '../types/studio2d';
+import { Scene2D, SceneActor2D, SelectionTarget } from '../types/studio2d';
 
 export interface RenderedActorHit {
   actorId: string;
   bounds: ActorBounds;
   corners: Array<{ x: number; y: number }>;
   handleR: number;
+  motionEndPoint?: { x: number; y: number; r: number };
 }
 
 export interface RenderSceneOptions {
   isEditing: boolean;
   selectedActorId?: string | null;
+  selection?: SelectionTarget | null;
   pickMotionTarget?: boolean;
   lipSyncAmplitude?: number; // -1 if idle/none, 0..1 when mic/audio active
   isTtsSpeakingActorId?: string | null;
@@ -51,6 +53,7 @@ export function computeActorRuntimeState(
   let activity = inActiveWindow ? actor.activity : 'Idle';
   let expression = actor.expression;
   let dialogue = actor.dialogue;
+  let handItem = actor.handItem ?? null;
 
   if (actor.actionCues && actor.actionCues.length > 0) {
     const sorted = actor.actionCues;
@@ -90,6 +93,7 @@ export function computeActorRuntimeState(
     activity = inActiveWindow ? activeCue.activity : 'Idle';
     if (activeCue.expression) expression = activeCue.expression;
     if (typeof activeCue.dialogue === 'string') dialogue = activeCue.dialogue;
+    if (activeCue.handItem !== undefined) handItem = activeCue.handItem;
   } else if (
     actor.hasMotionPath &&
     typeof actor.moveToX === 'number' &&
@@ -97,7 +101,7 @@ export function computeActorRuntimeState(
   ) {
     const span = Math.max(0.15, end - start);
     const rawT =
-      localTime <= start ? 0 : localTime >= end ? 1 : (localTime - start) / span;
+      localTime <= start ? 0 : ((localTime - start) * speed) / span;
     const u = clamp(rawT, 0, 1);
     const tx = clamp(actor.moveToX, 0.04, 0.96);
     const ty = clamp(actor.moveToY, 0.16, 0.97);
@@ -105,6 +109,13 @@ export function computeActorRuntimeState(
     normY = normY + (ty - normY) * u;
     if (inActiveWindow && Math.abs(tx - actor.x) > 0.015) {
       flipX = tx < actor.x;
+    }
+    if (
+      u >= 1 &&
+      localTime > start + 0.05 &&
+      (activity === 'Walk' || activity === 'Run')
+    ) {
+      activity = 'Idle';
     }
   }
 
@@ -139,6 +150,7 @@ export function computeActorRuntimeState(
     activity,
     expression,
     dialogue,
+    handItem,
     poseTime,
     blinkClosed,
     lipOpen,
@@ -167,50 +179,94 @@ export function renderSceneAtTime(
     options.onCustomImageReady
   );
 
-  // 2. Motion Path Guides (ONLY when editing selected actor)
+  // 2. A -> B Motion Path Guides (when editing selected actor with Walk Path / Walk / Run active)
+  let activeMotionEndPoint:
+    | { actorId: string; x: number; y: number; r: number }
+    | undefined;
   if (options.isEditing && options.selectedActorId) {
     const sel = scene.actors.find((a) => a.id === options.selectedActorId);
-    if (
+    const hasPath = Boolean(
       sel &&
-      sel.hasMotionPath &&
-      typeof sel.moveToX === 'number' &&
-      typeof sel.moveToY === 'number'
-    ) {
+        sel.hasMotionPath &&
+        typeof sel.moveToX === 'number' &&
+        typeof sel.moveToY === 'number'
+    );
+    if (sel && hasPath) {
       const ax = sel.x * width;
       const ay = sel.y * height;
-      const bx = sel.moveToX * width;
-      const by = sel.moveToY * height;
+      const bx = (sel.moveToX as number) * width;
+      const by = (sel.moveToY as number) * height;
+      const isPathFocused = options.selection?.kind === 'walkPath';
 
       ctx.save();
-      ctx.strokeStyle = '#38BDF8';
-      ctx.lineWidth = Math.max(2, width * 0.003);
-      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = isPathFocused ? '#FACC15' : '#38BDF8';
+      ctx.lineWidth = Math.max(2.5, width * 0.0038);
+      ctx.setLineDash([8, 5]);
       ctx.beginPath();
       ctx.moveTo(ax, ay);
       ctx.lineTo(bx, by);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Start Point A & End Point B markers
-      ctx.fillStyle = '#38BDF8';
-      ctx.beginPath();
-      ctx.arc(ax, ay, 6, 0, Math.PI * 2);
-      ctx.fill();
+      // Directional arrowhead near B
+      const dist = Math.hypot(bx - ax, by - ay);
+      if (dist > 18) {
+        const ang = Math.atan2(by - ay, bx - ax);
+        const arrowLen = Math.max(9, Math.min(14, width * 0.018));
+        const tipX = bx - Math.cos(ang) * 14;
+        const tipY = by - Math.sin(ang) * 14;
+        ctx.fillStyle = isPathFocused ? '#FACC15' : '#38BDF8';
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(
+          tipX - Math.cos(ang - 0.48) * arrowLen,
+          tipY - Math.sin(ang - 0.48) * arrowLen
+        );
+        ctx.lineTo(
+          tipX - Math.cos(ang + 0.48) * arrowLen,
+          tipY - Math.sin(ang + 0.48) * arrowLen
+        );
+        ctx.closePath();
+        ctx.fill();
+      }
 
-      ctx.fillStyle = '#F59E0B';
+      // Start Point A marker at feet
+      ctx.fillStyle = '#0EA5E9';
       ctx.strokeStyle = '#FFFFFF';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(bx, by, 8, 0, Math.PI * 2);
+      ctx.arc(ax, ay, 8, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-
-      ctx.fillStyle = '#0F172A';
-      ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 9px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('B', bx, by);
+      ctx.fillText('A', ax, ay + 0.5);
+
+      // Bright Draggable Destination Point B marker
+      const br = Math.max(12, Math.min(16, width * 0.022));
+      ctx.shadowColor = isPathFocused
+        ? 'rgba(250, 204, 21, 0.85)'
+        : 'rgba(245, 158, 11, 0.75)';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = isPathFocused ? '#FACC15' : '#F59E0B';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = '#0F172A';
+      ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('B', bx, by + 0.5);
       ctx.restore();
+
+      activeMotionEndPoint = { actorId: sel.id, x: bx, y: by, r: br };
     }
   }
 
@@ -243,6 +299,8 @@ export function renderSceneAtTime(
     corners: Array<{ x: number; y: number }>;
     handleR: number;
   } | null = null;
+  let selectedSubBox: { x: number; y: number; w: number; h: number; color: string } | null =
+    null;
 
   for (const item of resolved) {
     const { actor, state, cx, cy } = item;
@@ -258,6 +316,7 @@ export function renderSceneAtTime(
       lipOpen: state.lipOpen,
       showBubble,
       dialogueText: state.dialogue,
+      handItem: state.handItem,
       onCustomImageReady: options.onCustomImageReady,
     });
 
@@ -279,10 +338,31 @@ export function renderSceneAtTime(
       bounds,
       corners,
       handleR,
+      motionEndPoint:
+        activeMotionEndPoint?.actorId === actor.id
+          ? {
+              x: activeMotionEndPoint.x,
+              y: activeMotionEndPoint.y,
+              r: activeMotionEndPoint.r,
+            }
+          : undefined,
     });
 
     if (options.isEditing && options.selectedActorId === actor.id) {
-      selectedDrawBox = { bx0, by0, bx1, by1, corners, handleR };
+      const selKind = options.selection?.kind ?? 'actor';
+      if (selKind === 'speech' && bounds.bubbleBounds) {
+        selectedSubBox = {
+          ...bounds.bubbleBounds,
+          color: '#34D399',
+        };
+      } else if (selKind === 'handItem' && bounds.handBounds) {
+        selectedSubBox = {
+          ...bounds.handBounds,
+          color: '#38BDF8',
+        };
+      } else if (selKind !== 'walkPath') {
+        selectedDrawBox = { bx0, by0, bx1, by1, corners, handleR };
+      }
     }
   }
 
@@ -318,6 +398,22 @@ export function renderSceneAtTime(
       ctx.fill();
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  if (selectedSubBox) {
+    ctx.save();
+    ctx.shadowColor = selectedSubBox.color;
+    ctx.shadowBlur = 10;
+    ctx.strokeStyle = selectedSubBox.color;
+    ctx.lineWidth = Math.max(2, width * 0.0032);
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(
+      selectedSubBox.x - 4,
+      selectedSubBox.y - 4,
+      selectedSubBox.w + 8,
+      selectedSubBox.h + 8
+    );
     ctx.restore();
   }
 

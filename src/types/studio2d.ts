@@ -99,7 +99,34 @@ export type Animation2DState =
   | 'Fly'
   | 'Hug'
   | 'Push'
-  | 'Swim';
+  | 'Swim'
+  | 'Cry'
+  | 'Laugh';
+
+export type BuiltinHandItemId =
+  | 'none'
+  | 'phone'
+  | 'umbrella'
+  | 'bag'
+  | 'book'
+  | 'teaCup'
+  | 'stick'
+  | 'flower'
+  | 'mic'
+  | 'money'
+  | 'gift'
+  | 'torch'
+  | 'batSword';
+
+export interface ActorHandItem2D {
+  id: BuiltinHandItemId | 'custom';
+  label: string;
+  customImageUrl?: string;
+  /** Relative size multiplier around hand joint (0.4..2.2, default 1.0) */
+  scale: number;
+  /** Degrees rotation relative to hand joint (-180..180, default 0) */
+  rotationDeg: number;
+}
 
 export type Expression2D =
   | 'Happy'
@@ -154,12 +181,14 @@ export interface SceneActor2D {
   flipX: boolean;
   expression: Expression2D;
   activity: Animation2DState;
-  /** Playback cycle & path speed multiplier (0.5..2.5, default 1.0) */
+  /** Playback cycle & path speed multiplier (0.5..3.0, default 1.0) */
   speed: number;
   /** Optional Walk-To / Move-To path */
   hasMotionPath?: boolean;
   moveToX?: number;
   moveToY?: number;
+  /** Optional item attached directly to animated hand joint */
+  handItem?: ActorHandItem2D | null;
   /** Dialogue text for TTS + speech bubble + lip-sync */
   dialogue: string;
   /** Custom bubble label for speechBubble prop */
@@ -186,7 +215,18 @@ export interface ActorActionCue2D {
   moveToX?: number;
   moveToY?: number;
   flipX?: boolean;
+  handItem?: ActorHandItem2D | null;
 }
+
+export type SelectionTarget =
+  | { kind: 'actor'; actorId: string }
+  | { kind: 'handItem'; actorId: string }
+  | { kind: 'walkPath'; actorId: string }
+  | { kind: 'speech'; actorId: string }
+  | { kind: 'effect'; effectId: Effect2DId }
+  | { kind: 'bgm' }
+  | { kind: 'sceneAudio' }
+  | { kind: 'scene'; sceneId: string };
 
 export interface Scene2D {
   id: string;
@@ -514,27 +554,29 @@ export const CHARACTER_ANIMATIONS_2D: Animation2DState[] = [
   'Talk (Lip-Sync)',
   'Sit',
   'Wave',
-  'Point',
+  'Fight / Punch',
+  'Hug',
+  'Clap',
+  'Cry',
+  'Laugh',
   'Dance',
   'Jump',
+  'Swim',
+  'Push',
+  'Fall Down',
   'Eat',
-  'Drink',
+  'Phone Call',
   'Sleep',
+  'Drink',
+  'Point',
   'Read Book',
   'Write',
-  'Phone Call',
-  'Clap',
   'Think',
   'Scared / Shiver',
-  'Fight / Punch',
-  'Fall Down',
   'Pray / Namaste',
   'Drive',
   'Exercise',
   'Fly',
-  'Hug',
-  'Push',
-  'Swim',
 ];
 
 export const PROP_ANIMATIONS_2D: Animation2DState[] = [
@@ -556,6 +598,26 @@ export const EXPRESSIONS_2D: Expression2D[] = [
   'Surprised',
   'Scared',
   'Love Eyes',
+];
+
+export const HAND_ITEMS_META: Array<{
+  id: BuiltinHandItemId;
+  label: string;
+  emoji: string;
+}> = [
+  { id: 'none', label: 'None', emoji: '🚫' },
+  { id: 'phone', label: 'Phone', emoji: '📱' },
+  { id: 'umbrella', label: 'Umbrella', emoji: '☂️' },
+  { id: 'bag', label: 'Bag', emoji: '🎒' },
+  { id: 'book', label: 'Book', emoji: '📖' },
+  { id: 'teaCup', label: 'Tea Cup', emoji: '☕' },
+  { id: 'stick', label: 'Stick', emoji: '🦯' },
+  { id: 'flower', label: 'Flower', emoji: '🌹' },
+  { id: 'mic', label: 'Mic', emoji: '🎤' },
+  { id: 'money', label: 'Money', emoji: '💵' },
+  { id: 'gift', label: 'Gift', emoji: '🎁' },
+  { id: 'torch', label: 'Torch', emoji: '🔦' },
+  { id: 'batSword', label: 'Bat/Sword', emoji: '🏏' },
 ];
 
 export const CHARACTER_KINDS_LIST: Exclude<Character2DKind, 'customSprite'>[] = [
