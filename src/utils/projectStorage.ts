@@ -2,6 +2,8 @@ import {
   AspectRatioMode,
   BackgroundId,
   BACKGROUND_META,
+  Effect2DId,
+  EFFECTS_2D_META,
   SavedProjectRecord2D,
   Scene2D,
   SceneActor2D,
@@ -44,6 +46,12 @@ export function sanitizeScenes2DForStorage(
 
     const cleanActors = (sc.actors || []).map((actor) => ({
       ...actor,
+      customImageUrl:
+        actor.customImageUrl &&
+        !isEphemeralBlobUrl(actor.customImageUrl) &&
+        !(stripHeavyMedia && isOversizedDataUrl(actor.customImageUrl, 360_000))
+          ? actor.customImageUrl
+          : undefined,
       audio: cleanAudio(actor.audio),
     }));
 
@@ -63,6 +71,7 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
   if (!Array.isArray(obj.scenes) || obj.scenes.length === 0) return null;
 
   const validBgs = Object.keys(BACKGROUND_META) as BackgroundId[];
+  const validEffects = new Set<string>(EFFECTS_2D_META.map((e) => e.id));
   const ratio: AspectRatioMode =
     obj.aspectRatio === '9:16' || obj.aspectRatio === '1:1'
       ? obj.aspectRatio
@@ -85,6 +94,10 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
           actorType: a.actorType === 'prop' ? 'prop' : 'character',
           kind: a.kind || 'boy',
           name: typeof a.name === 'string' && a.name ? a.name : 'Character',
+          customImageUrl:
+            typeof a.customImageUrl === 'string' && a.customImageUrl
+              ? a.customImageUrl
+              : undefined,
           x: typeof a.x === 'number' && Number.isFinite(a.x) ? a.x : 0.5,
           y: typeof a.y === 'number' && Number.isFinite(a.y) ? a.y : 0.83,
           scale: typeof a.scale === 'number' && Number.isFinite(a.scale) ? a.scale : 1,
@@ -110,6 +123,10 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
         }))
       : [];
 
+    const effects: Effect2DId[] | undefined = Array.isArray(s.effects)
+      ? s.effects.filter((ef): ef is Effect2DId => validEffects.has(String(ef)))
+      : undefined;
+
     return {
       id:
         typeof s.id === 'string' && s.id
@@ -123,6 +140,22 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
       audio: s.audio ?? null,
       bgm: s.bgm ?? null,
       bgmVolume: typeof s.bgmVolume === 'number' ? s.bgmVolume : 0.35,
+      effects,
+      effectIntensity:
+        typeof s.effectIntensity === 'number' && Number.isFinite(s.effectIntensity)
+          ? s.effectIntensity
+          : undefined,
+      aiPromptText:
+        typeof s.aiPromptText === 'string' && s.aiPromptText.trim()
+          ? s.aiPromptText
+          : undefined,
+      selectedCharacterIds: Array.isArray(s.selectedCharacterIds)
+        ? s.selectedCharacterIds.filter((id): id is string => typeof id === 'string')
+        : undefined,
+      aiVariationCount:
+        typeof s.aiVariationCount === 'number' && Number.isFinite(s.aiVariationCount)
+          ? s.aiVariationCount
+          : undefined,
     };
   });
 

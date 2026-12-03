@@ -17,6 +17,7 @@ export interface ActorBounds {
 
 interface HumanPose2D {
   hipY: number;
+  wholeBodyRot: number;
   torsoLean: number;
   headTilt: number;
   leftShoulder: number;
@@ -39,6 +40,7 @@ interface PetPose2D {
   legBL: number;
   legBR: number;
   tailWag: number;
+  wingFlap: number;
   sitOffset: number;
 }
 
@@ -50,9 +52,28 @@ export interface DrawActor2DOptions {
   lipOpen: number;
   showBubble: boolean;
   dialogueText: string;
+  onCustomImageReady?: () => void;
 }
 
 const actorThumbCache = new Map<string, string>();
+const customSpriteCache = new Map<string, HTMLImageElement>();
+
+export function preloadCustomSpriteImage(
+  url: string,
+  onLoaded?: () => void
+): HTMLImageElement | null {
+  if (!url) return null;
+  const cached = customSpriteCache.get(url);
+  if (cached) {
+    return cached.complete && cached.naturalWidth > 0 ? cached : null;
+  }
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => onLoaded?.();
+  img.src = url;
+  customSpriteCache.set(url, img);
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
 
 function computeHumanPose(
   activity: Animation2DState,
@@ -60,8 +81,9 @@ function computeHumanPose(
 ): HumanPose2D {
   const breathe = Math.sin(t * 2.4) * 0.02;
   const pose: HumanPose2D = {
-    hipY: breathe * 1.4,
-    torsoLean: breathe * 0.6,
+    hipY: breathe * 1.2,
+    wholeBodyRot: 0,
+    torsoLean: breathe * 0.5,
     headTilt: Math.sin(t * 1.3) * 0.03,
     leftShoulder: 0.12 + breathe,
     leftElbow: -0.18,
@@ -192,6 +214,169 @@ function computeHumanPose(
       pose.rightKnee = 0.62 * air;
       break;
     }
+    case 'Eat': {
+      const spoon = Math.sin(t * 4.5);
+      pose.hipY = 0.08;
+      pose.leftHip = -0.45;
+      pose.leftKnee = 0.5;
+      pose.rightHip = -0.45;
+      pose.rightKnee = 0.5;
+      pose.rightShoulder = -0.55;
+      pose.rightElbow = -1.35 + spoon * 0.32;
+      pose.leftShoulder = -0.3;
+      pose.leftElbow = -0.8;
+      pose.headTilt = Math.max(0, spoon) * 0.12;
+      break;
+    }
+    case 'Drink': {
+      const sip = Math.sin(t * 3.2);
+      pose.torsoLean = -0.06 * Math.max(0, sip);
+      pose.headTilt = -0.18 * Math.max(0, sip);
+      pose.rightShoulder = -0.78 - Math.max(0, sip) * 0.35;
+      pose.rightElbow = -1.32;
+      break;
+    }
+    case 'Sleep': {
+      pose.wholeBodyRot = -Math.PI * 0.48;
+      pose.hipY = 0.12;
+      pose.leftShoulder = -1.4;
+      pose.leftElbow = -0.9;
+      pose.rightShoulder = -1.2;
+      pose.rightElbow = -1.0;
+      pose.leftKnee = 0.25;
+      pose.rightKnee = 0.35;
+      pose.headTilt = 0.15 + Math.sin(t * 1.4) * 0.04;
+      break;
+    }
+    case 'Read Book': {
+      pose.torsoLean = 0.1;
+      pose.headTilt = 0.22 + Math.sin(t * 2) * 0.03;
+      pose.leftShoulder = -0.65;
+      pose.leftElbow = -0.75;
+      pose.rightShoulder = -0.75;
+      pose.rightElbow = -0.68;
+      break;
+    }
+    case 'Write': {
+      const scribble = Math.sin(t * 9) * 0.1;
+      pose.torsoLean = 0.14;
+      pose.headTilt = 0.24;
+      pose.leftShoulder = -0.55;
+      pose.leftElbow = -0.8;
+      pose.rightShoulder = -0.68 + scribble;
+      pose.rightElbow = -0.72 + scribble;
+      break;
+    }
+    case 'Phone Call': {
+      pose.headTilt = -0.14 + Math.sin(t * 3) * 0.05;
+      pose.rightShoulder = -1.25;
+      pose.rightElbow = -1.55;
+      pose.leftShoulder = 0.18;
+      pose.leftElbow = -0.4;
+      break;
+    }
+    case 'Clap': {
+      const c = Math.abs(Math.sin(t * 9));
+      pose.hipY = -c * 0.025;
+      pose.leftShoulder = -0.95 + c * 0.25;
+      pose.leftElbow = -0.95 + c * 0.35;
+      pose.rightShoulder = -1.05 - c * 0.25;
+      pose.rightElbow = -0.95 - c * 0.35;
+      pose.headTilt = Math.sin(t * 4.5) * 0.07;
+      break;
+    }
+    case 'Think': {
+      pose.torsoLean = -0.05;
+      pose.headTilt = -0.18 + Math.sin(t * 1.4) * 0.04;
+      pose.rightShoulder = -0.82;
+      pose.rightElbow = -1.48;
+      pose.leftShoulder = -0.25;
+      pose.leftElbow = -1.1;
+      break;
+    }
+    case 'Scared / Shiver': {
+      const sh = Math.sin(t * 32) * 0.05;
+      pose.hipY = 0.04 + Math.abs(sh) * 0.25;
+      pose.torsoLean = -0.1 + sh;
+      pose.headTilt = sh * 1.4;
+      pose.leftShoulder = -0.85 + sh * 1.5;
+      pose.leftElbow = -1.1;
+      pose.rightShoulder = -0.95 - sh * 1.5;
+      pose.rightElbow = -1.1;
+      pose.leftKnee = 0.25;
+      pose.rightKnee = 0.25;
+      break;
+    }
+    case 'Fight / Punch': {
+      const punch = Math.max(0, Math.sin(t * 7.5));
+      pose.torsoLean = 0.16 * punch;
+      pose.leftHip = 0.28;
+      pose.rightHip = -0.32;
+      pose.leftKnee = 0.18;
+      pose.rightKnee = 0.25;
+      pose.rightShoulder = -1.35 * punch - 0.55 * (1 - punch);
+      pose.rightElbow = -0.1 * punch - 1.2 * (1 - punch);
+      pose.leftShoulder = -0.75;
+      pose.leftElbow = -1.35;
+      break;
+    }
+    case 'Fall Down': {
+      pose.wholeBodyRot = Math.PI * 0.44;
+      pose.hipY = 0.16;
+      pose.leftShoulder = -2.0;
+      pose.rightShoulder = 0.4;
+      pose.leftHip = -0.3;
+      pose.rightHip = 0.2;
+      pose.headTilt = -0.2;
+      break;
+    }
+    case 'Pray / Namaste': {
+      pose.torsoLean = 0.08 + Math.sin(t * 2) * 0.02;
+      pose.headTilt = 0.18;
+      pose.leftShoulder = -0.68;
+      pose.leftElbow = -1.32;
+      pose.rightShoulder = -0.74;
+      pose.rightElbow = -1.35;
+      break;
+    }
+    case 'Drive': {
+      const steer = Math.sin(t * 4) * 0.14;
+      pose.hipY = 0.15 + Math.sin(t * 18) * 0.008;
+      pose.leftHip = -1.25;
+      pose.leftKnee = 1.25;
+      pose.rightHip = -1.2;
+      pose.rightKnee = 1.2;
+      pose.leftShoulder = -1.15 + steer;
+      pose.leftElbow = -0.55;
+      pose.rightShoulder = -1.15 - steer;
+      pose.rightElbow = -0.55;
+      break;
+    }
+    case 'Exercise': {
+      const jj = (Math.sin(t * 6.5) + 1) * 0.5;
+      pose.hipY = -jj * 0.14;
+      pose.leftShoulder = -0.2 - jj * 2.3;
+      pose.rightShoulder = 0.2 - jj * 2.3;
+      pose.leftElbow = -0.25;
+      pose.rightElbow = -0.25;
+      pose.leftHip = jj * 0.38;
+      pose.rightHip = -jj * 0.38;
+      break;
+    }
+    case 'Fly': {
+      const hover = Math.sin(t * 3.8) * 0.06;
+      pose.hipY = -0.28 + hover;
+      pose.wholeBodyRot = 0.35;
+      pose.torsoLean = 0.2;
+      pose.headTilt = -0.35;
+      pose.rightShoulder = -2.4;
+      pose.rightElbow = -0.1;
+      pose.leftShoulder = 0.4;
+      pose.leftElbow = -0.3;
+      pose.leftHip = 0.18;
+      pose.rightHip = 0.08;
+      break;
+    }
     case 'Idle':
     default:
       break;
@@ -211,6 +396,7 @@ function computePetPose(activity: Animation2DState, t: number): PetPose2D {
     legBL: 0,
     legBR: 0,
     tailWag: Math.sin(t * 6.5) * 0.35,
+    wingFlap: Math.sin(t * 8) * 0.25,
     sitOffset: 0,
   };
 
@@ -225,7 +411,8 @@ function computePetPose(activity: Animation2DState, t: number): PetPose2D {
       base.tailWag = Math.sin(t * 9) * 0.45;
       break;
     }
-    case 'Run': {
+    case 'Run':
+    case 'Exercise': {
       const p = t * 10.5;
       base.jumpY = -Math.abs(Math.sin(p)) * 0.11;
       base.bodyTilt = Math.cos(p) * 0.16;
@@ -236,11 +423,33 @@ function computePetPose(activity: Animation2DState, t: number): PetPose2D {
       base.tailWag = Math.sin(t * 13) * 0.5;
       break;
     }
+    case 'Fly': {
+      base.jumpY = -0.28 + Math.sin(t * 4) * 0.07;
+      base.wingFlap = Math.sin(t * 14) * 0.85;
+      break;
+    }
     case 'Sit': {
       base.sitOffset = 0.09;
       base.bodyTilt = -0.25;
       base.legBL = -0.8;
       base.legBR = -0.8;
+      break;
+    }
+    case 'Sleep':
+    case 'Fall Down': {
+      base.sitOffset = 0.18;
+      base.bodyTilt = 0.12;
+      base.headPitch = 0.35;
+      break;
+    }
+    case 'Eat':
+    case 'Drink': {
+      base.headPitch = 0.45 + Math.sin(t * 6) * 0.12;
+      break;
+    }
+    case 'Scared / Shiver': {
+      base.headYawRoll = Math.sin(t * 30) * 0.08;
+      base.bodyTilt = Math.sin(t * 28) * 0.04;
       break;
     }
     case 'Jump': {
@@ -265,7 +474,8 @@ function computePetPose(activity: Animation2DState, t: number): PetPose2D {
     }
     case 'Talk (Lip-Sync)':
     case 'Wave':
-    case 'Point': {
+    case 'Point':
+    case 'Clap': {
       base.headPitch = Math.sin(t * 5) * 0.09;
       base.legFR = activity === 'Wave' ? -0.9 + Math.sin(t * 9) * 0.25 : 0;
       base.tailWag = Math.sin(t * 11) * 0.55;
@@ -281,148 +491,49 @@ function computePetPose(activity: Animation2DState, t: number): PetPose2D {
 function getCharacterTraits(kind: Character2DKind, accent: string) {
   switch (kind) {
     case 'boy':
-      return {
-        heightMul: 0.9,
-        headScale: 1.04,
-        skin: '#FCD5B5',
-        hair: '#451A03',
-        shirt: accent || '#3B82F6',
-        pants: '#1D4ED8',
-        shoes: '#EF4444',
-        isFemale: false,
-      };
+      return { heightMul: 0.9, headScale: 1.04, skin: '#FCD5B5', hair: '#451A03', shirt: accent || '#3B82F6', pants: '#1D4ED8', shoes: '#EF4444' };
     case 'girl':
-      return {
-        heightMul: 0.89,
-        headScale: 1.04,
-        skin: '#FCE0C8',
-        hair: '#29150B',
-        shirt: accent || '#EC4899',
-        pants: '#312E81',
-        shoes: '#F43F5E',
-        isFemale: true,
-      };
+      return { heightMul: 0.89, headScale: 1.04, skin: '#FCE0C8', hair: '#29150B', shirt: accent || '#EC4899', pants: '#312E81', shoes: '#F43F5E' };
+    case 'studentBoy':
+      return { heightMul: 0.91, headScale: 1.03, skin: '#F7CEAE', hair: '#1E293B', shirt: '#F8FAFC', pants: accent || '#1D4ED8', shoes: '#0F172A' };
+    case 'studentGirl':
+      return { heightMul: 0.9, headScale: 1.03, skin: '#FCE0C8', hair: '#3E2723', shirt: '#F8FAFC', pants: accent || '#2563EB', shoes: '#1E293B' };
     case 'teacher':
-      return {
-        heightMul: 1.02,
-        headScale: 0.94,
-        skin: '#F5C9A6',
-        hair: '#3E2723',
-        shirt: accent || '#0EA5E9',
-        pants: '#334155',
-        shoes: '#1E293B',
-        isFemale: true,
-      };
+      return { heightMul: 1.02, headScale: 0.94, skin: '#F5C9A6', hair: '#3E2723', shirt: accent || '#0EA5E9', pants: '#334155', shoes: '#1E293B' };
+    case 'teacherFemale':
+      return { heightMul: 1.0, headScale: 0.94, skin: '#F6CCA9', hair: '#29150B', shirt: accent || '#9333EA', pants: '#4C1D95', shoes: '#1E293B' };
     case 'businessman':
-      return {
-        heightMul: 1.04,
-        headScale: 0.92,
-        skin: '#F3C6A5',
-        hair: '#1E293B',
-        shirt: accent || '#1E293B',
-        pants: '#0F172A',
-        shoes: '#090D16',
-        isFemale: false,
-      };
+      return { heightMul: 1.04, headScale: 0.92, skin: '#F3C6A5', hair: '#1E293B', shirt: accent || '#1E293B', pants: '#0F172A', shoes: '#090D16' };
     case 'doctor':
-      return {
-        heightMul: 1.03,
-        headScale: 0.94,
-        skin: '#F6CCA9',
-        hair: '#27272A',
-        shirt: '#F8FAFC',
-        pants: accent || '#06B6D4',
-        shoes: '#E2E8F0',
-        isFemale: false,
-      };
+      return { heightMul: 1.03, headScale: 0.94, skin: '#F6CCA9', hair: '#27272A', shirt: '#F8FAFC', pants: accent || '#06B6D4', shoes: '#E2E8F0' };
+    case 'nurse':
+      return { heightMul: 0.99, headScale: 0.95, skin: '#FCE0C8', hair: '#451A03', shirt: accent || '#38BDF8', pants: '#F8FAFC', shoes: '#FFFFFF' };
     case 'police':
-      return {
-        heightMul: 1.04,
-        headScale: 0.94,
-        skin: '#EFC09B',
-        hair: '#1E293B',
-        shirt: accent || '#1D4ED8',
-        pants: '#1E3A8A',
-        shoes: '#0F172A',
-        isFemale: false,
-      };
+      return { heightMul: 1.04, headScale: 0.94, skin: '#EFC09B', hair: '#1E293B', shirt: accent || '#1D4ED8', pants: '#1E3A8A', shoes: '#0F172A' };
+    case 'farmer':
+      return { heightMul: 1.02, headScale: 0.94, skin: '#DDA171', hair: '#29150B', shirt: accent || '#16A34A', pants: '#1D4ED8', shoes: '#78350F' };
+    case 'chef':
+      return { heightMul: 1.02, headScale: 0.95, skin: '#F6CCA9', hair: '#27272A', shirt: accent || '#F8FAFC', pants: '#334155', shoes: '#0F172A' };
+    case 'shopkeeper':
+      return { heightMul: 1.0, headScale: 0.95, skin: '#E5AA7B', hair: '#1C1917', shirt: accent || '#0D9488', pants: '#334155', shoes: '#451A03' };
     case 'villagerMan':
-      return {
-        heightMul: 1.01,
-        headScale: 0.95,
-        skin: '#DDA171',
-        hair: '#1C1917',
-        shirt: accent || '#D97706',
-        pants: '#FEF3C7',
-        shoes: '#78350F',
-        isFemale: false,
-      };
+      return { heightMul: 1.01, headScale: 0.95, skin: '#DDA171', hair: '#1C1917', shirt: accent || '#D97706', pants: '#FEF3C7', shoes: '#78350F' };
     case 'villagerWoman':
-      return {
-        heightMul: 0.98,
-        headScale: 0.95,
-        skin: '#E2A97A',
-        hair: '#18181B',
-        shirt: accent || '#E11D48',
-        pants: accent || '#BE123C',
-        shoes: '#78350F',
-        isFemale: true,
-      };
+      return { heightMul: 0.98, headScale: 0.95, skin: '#E2A97A', hair: '#18181B', shirt: accent || '#E11D48', pants: accent || '#BE123C', shoes: '#78350F' };
     case 'kid':
-      return {
-        heightMul: 0.78,
-        headScale: 1.12,
-        skin: '#FCD8BA',
-        hair: '#78350F',
-        shirt: accent || '#22C55E',
-        pants: '#0284C7',
-        shoes: '#F97316',
-        isFemale: false,
-      };
+      return { heightMul: 0.78, headScale: 1.12, skin: '#FCD8BA', hair: '#78350F', shirt: accent || '#22C55E', pants: '#0284C7', shoes: '#F97316' };
+    case 'baby':
+      return { heightMul: 0.62, headScale: 1.25, skin: '#FDE2CC', hair: '#92400E', shirt: accent || '#F472B6', pants: '#FFFFFF', shoes: '#FBBF24' };
     case 'grandfather':
-      return {
-        heightMul: 0.98,
-        headScale: 0.95,
-        skin: '#F2C5A1',
-        hair: '#E2E8F0',
-        shirt: accent || '#92400E',
-        pants: '#475569',
-        shoes: '#451A03',
-        isFemale: false,
-      };
+      return { heightMul: 0.98, headScale: 0.95, skin: '#F2C5A1', hair: '#E2E8F0', shirt: accent || '#92400E', pants: '#475569', shoes: '#451A03' };
     case 'superhero':
-      return {
-        heightMul: 1.06,
-        headScale: 0.92,
-        skin: '#F5C9A6',
-        hair: '#0F172A',
-        shirt: accent || '#EF4444',
-        pants: '#1D4ED8',
-        shoes: '#FACC15',
-        isFemale: false,
-      };
+      return { heightMul: 1.06, headScale: 0.92, skin: '#F5C9A6', hair: '#0F172A', shirt: accent || '#EF4444', pants: '#1D4ED8', shoes: '#FACC15' };
     case 'princess':
-      return {
-        heightMul: 0.99,
-        headScale: 0.95,
-        skin: '#FCE2CC',
-        hair: '#D97706',
-        shirt: accent || '#EC4899',
-        pants: accent || '#EC4899',
-        shoes: '#F472B6',
-        isFemale: true,
-      };
+      return { heightMul: 0.99, headScale: 0.95, skin: '#FCE2CC', hair: '#D97706', shirt: accent || '#EC4899', pants: accent || '#EC4899', shoes: '#F472B6' };
+    case 'monster':
+      return { heightMul: 1.04, headScale: 1.06, skin: accent || '#8B5CF6', hair: '#4C1D95', shirt: accent || '#7C3AED', pants: '#4C1D95', shoes: '#FACC15' };
     default:
-      return {
-        heightMul: 1,
-        headScale: 1,
-        skin: '#FCD5B5',
-        hair: '#451A03',
-        shirt: accent || '#3B82F6',
-        pants: '#1E293B',
-        shoes: '#0F172A',
-        isFemale: false,
-      };
+      return { heightMul: 1, headScale: 1, skin: '#FCD5B5', hair: '#451A03', shirt: accent || '#3B82F6', pants: '#1E293B', shoes: '#0F172A' };
   }
 }
 
@@ -443,7 +554,6 @@ function drawLimbSegment(
   ctx.save();
   ctx.rotate(upperAngle);
 
-  // Upper segment
   ctx.fillStyle = upperColor;
   ctx.strokeStyle = '#1E293B';
   ctx.lineWidth = outlineW;
@@ -452,7 +562,6 @@ function drawLimbSegment(
   ctx.fill();
   ctx.stroke();
 
-  // Joint -> Lower segment
   ctx.translate(0, upperLen);
   ctx.rotate(lowerAngle);
 
@@ -468,7 +577,6 @@ function drawLimbSegment(
   ctx.fill();
   ctx.stroke();
 
-  // Hand or Shoe
   ctx.translate(0, lowerLen);
   ctx.fillStyle = endColor;
   if (endType === 'shoe') {
@@ -492,24 +600,26 @@ function drawCartoonFace2D(
   expression: Expression2D,
   blinkClosed: boolean,
   lipOpen: number,
-  kind: Character2DKind
+  kind: Character2DKind,
+  activity: Animation2DState
 ) {
   const eyeY = -headR * 0.04;
   const eyeSpacing = headR * 0.36;
   const eyeRx = headR * 0.14;
-  const eyeRy = blinkClosed ? headR * 0.025 : headR * 0.18;
+  const isSleeping = activity === 'Sleep';
+  const eyeRy = blinkClosed || isSleeping ? headR * 0.025 : headR * 0.18;
 
-  // Rosy cheeks
+  // Cheeks
   ctx.fillStyle =
-    expression === 'Angry' ? 'rgba(239,68,68,0.28)' : 'rgba(251,113,133,0.24)';
+    expression === 'Angry' ? 'rgba(239,68,68,0.32)' : 'rgba(251,113,133,0.25)';
   ctx.beginPath();
   ctx.ellipse(-headR * 0.48, headR * 0.18, headR * 0.15, headR * 0.09, 0, 0, Math.PI * 2);
   ctx.ellipse(headR * 0.52, headR * 0.18, headR * 0.15, headR * 0.09, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Eyes (facing slightly right in local space: +x offset)
+  // Eyes
   for (const ex of [-eyeSpacing * 0.45, eyeSpacing * 0.95]) {
-    if (blinkClosed) {
+    if (blinkClosed || isSleeping) {
       ctx.strokeStyle = '#1E293B';
       ctx.lineWidth = Math.max(1.5, headR * 0.07);
       ctx.lineCap = 'round';
@@ -517,6 +627,15 @@ function drawCartoonFace2D(
       ctx.moveTo(ex - eyeRx, eyeY);
       ctx.lineTo(ex + eyeRx, eyeY);
       ctx.stroke();
+    } else if (expression === 'Love Eyes') {
+      // Glowing pink/red heart eyes
+      const hs = eyeRx * 1.25;
+      ctx.fillStyle = '#F43F5E';
+      ctx.beginPath();
+      ctx.moveTo(ex, eyeY + hs * 0.7);
+      ctx.bezierCurveTo(ex - hs * 1.1, eyeY - hs * 0.2, ex - hs * 0.85, eyeY - hs * 1.2, ex, eyeY - hs * 0.35);
+      ctx.bezierCurveTo(ex + hs * 0.85, eyeY - hs * 1.2, ex + hs * 1.1, eyeY - hs * 0.2, ex, eyeY + hs * 0.7);
+      ctx.fill();
     } else if (expression === 'Laughing') {
       ctx.strokeStyle = '#1E293B';
       ctx.lineWidth = Math.max(1.8, headR * 0.08);
@@ -525,8 +644,7 @@ function drawCartoonFace2D(
       ctx.arc(ex, eyeY + headR * 0.04, eyeRx * 0.95, Math.PI * 1.15, Math.PI * 1.85);
       ctx.stroke();
     } else {
-      const scaleSurprised = expression === 'Surprised' ? 1.18 : 1;
-      // Sclera
+      const scaleSurprised = expression === 'Surprised' || expression === 'Scared' ? 1.22 : 1;
       ctx.fillStyle = '#FFFFFF';
       ctx.strokeStyle = '#1E293B';
       ctx.lineWidth = Math.max(1.2, headR * 0.045);
@@ -535,18 +653,24 @@ function drawCartoonFace2D(
       ctx.fill();
       ctx.stroke();
 
-      // Iris / Pupil
-      const pupilR = eyeRx * (expression === 'Surprised' ? 0.55 : 0.72);
+      const pupilR = eyeRx * (expression === 'Surprised' || expression === 'Scared' ? 0.45 : 0.72);
       ctx.fillStyle = '#0F172A';
       ctx.beginPath();
-      ctx.arc(ex + eyeRx * 0.15, eyeY, pupilR, 0, Math.PI * 2);
+      ctx.arc(ex + eyeRx * 0.14, eyeY, pupilR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Catchlight highlight
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.arc(ex + eyeRx * 0.3, eyeY - pupilR * 0.35, pupilR * 0.34, 0, Math.PI * 2);
+      ctx.arc(ex + eyeRx * 0.28, eyeY - pupilR * 0.35, pupilR * 0.34, 0, Math.PI * 2);
       ctx.fill();
+
+      // Tear drops on Cry
+      if (expression === 'Cry') {
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath();
+        ctx.ellipse(ex + eyeRx * 0.15, eyeY + eyeRy * 1.45, eyeRx * 0.42, eyeRy * 0.65, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 
@@ -561,12 +685,12 @@ function drawCartoonFace2D(
       const tilt = idx === 0 ? 0.09 : -0.11;
       ctx.moveTo(bx - eyeRx, browY - headR * tilt);
       ctx.lineTo(bx + eyeRx, browY + headR * tilt);
-    } else if (expression === 'Sad') {
-      const tilt = idx === 0 ? -0.09 : 0.09;
+    } else if (expression === 'Sad' || expression === 'Cry' || expression === 'Scared') {
+      const tilt = idx === 0 ? -0.1 : 0.1;
       ctx.moveTo(bx - eyeRx, browY - headR * tilt);
       ctx.lineTo(bx + eyeRx, browY + headR * tilt);
     } else if (expression === 'Surprised') {
-      ctx.arc(bx, browY - headR * 0.04, eyeRx, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.arc(bx, browY - headR * 0.05, eyeRx, Math.PI * 1.15, Math.PI * 1.85);
     } else {
       ctx.moveTo(bx - eyeRx * 0.85, browY);
       ctx.quadraticCurveTo(bx, browY - headR * 0.06, bx + eyeRx * 0.85, browY);
@@ -574,14 +698,14 @@ function drawCartoonFace2D(
     ctx.stroke();
   }
 
-  // Cute Nose
+  // Nose
   ctx.fillStyle = 'rgba(180, 83, 9, 0.25)';
   ctx.beginPath();
   ctx.arc(headR * 0.15, headR * 0.13, headR * 0.07, 0, Math.PI * 2);
   ctx.fill();
 
-  // Glasses for teacher & grandfather
-  if (kind === 'teacher' || kind === 'grandfather') {
+  // Glasses
+  if (kind === 'teacher' || kind === 'teacherFemale' || kind === 'grandfather') {
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = Math.max(1.4, headR * 0.055);
     const r = headR * 0.22;
@@ -601,7 +725,6 @@ function drawCartoonFace2D(
     ctx.beginPath();
     ctx.roundRect(-headR * 0.55, eyeY - headR * 0.2, headR * 1.28, headR * 0.38, headR * 0.16);
     ctx.fill();
-    // Glowing white mask eyes
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.ellipse(-eyeSpacing * 0.45, eyeY, eyeRx * 0.85, eyeRy * 0.7, 0, 0, Math.PI * 2);
@@ -609,26 +732,24 @@ function drawCartoonFace2D(
     ctx.fill();
   }
 
-  // Grandfather & Villager Man mustache
-  if (kind === 'grandfather' || kind === 'villagerMan') {
+  // Mustache
+  if (kind === 'grandfather' || kind === 'villagerMan' || kind === 'chef' || kind === 'farmer') {
     ctx.fillStyle = kind === 'grandfather' ? '#E2E8F0' : '#1E293B';
-    ctx.strokeStyle = '#475569';
-    ctx.lineWidth = Math.max(1, headR * 0.03);
     ctx.beginPath();
-    ctx.ellipse(-headR * 0.03, headR * 0.25, headR * 0.19, headR * 0.08, -0.25, 0, Math.PI * 2);
-    ctx.ellipse(headR * 0.28, headR * 0.25, headR * 0.19, headR * 0.08, 0.25, 0, Math.PI * 2);
+    ctx.ellipse(-headR * 0.03, headR * 0.25, headR * 0.18, headR * 0.075, -0.22, 0, Math.PI * 2);
+    ctx.ellipse(headR * 0.28, headR * 0.25, headR * 0.18, headR * 0.075, 0.22, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Villager woman bindi
-  if (kind === 'villagerWoman') {
+  // Bindi
+  if (kind === 'villagerWoman' || kind === 'teacherFemale') {
     ctx.fillStyle = '#EF4444';
     ctx.beginPath();
     ctx.arc(headR * 0.12, eyeY - headR * 0.2, headR * 0.055, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Mouth (expression + dynamic lip-sync!)
+  // Mouth
   const mx = headR * 0.12;
   const my = headR * 0.4;
   const mouthOpen = Math.max(0, Math.min(1, lipOpen));
@@ -636,8 +757,17 @@ function drawCartoonFace2D(
   ctx.lineWidth = Math.max(1.5, headR * 0.065);
   ctx.lineCap = 'round';
 
+  if (kind === 'baby' && mouthOpen < 0.12 && expression !== 'Cry') {
+    // Cute baby pacifier
+    ctx.fillStyle = '#38BDF8';
+    ctx.beginPath();
+    ctx.arc(mx, my, headR * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    return;
+  }
+
   if (mouthOpen > 0.12) {
-    // Open lip-sync mouth with tongue
     const mw = headR * (0.2 + mouthOpen * 0.12);
     const mh = headR * (0.08 + mouthOpen * 0.18);
     ctx.fillStyle = '#7F1D1D';
@@ -645,14 +775,10 @@ function drawCartoonFace2D(
     ctx.ellipse(mx, my, mw, mh, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-
-    // Tongue
     ctx.fillStyle = '#FB7185';
     ctx.beginPath();
     ctx.ellipse(mx, my + mh * 0.45, mw * 0.65, mh * 0.35, 0, 0, Math.PI * 2);
     ctx.fill();
-
-    // Upper teeth
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(mx - mw * 0.55, my - mh * 0.72, mw * 1.1, mh * 0.35);
   } else if (expression === 'Laughing') {
@@ -664,23 +790,22 @@ function drawCartoonFace2D(
     ctx.stroke();
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(mx - headR * 0.18, my - headR * 0.06, headR * 0.36, headR * 0.08);
-  } else if (expression === 'Surprised') {
+  } else if (expression === 'Surprised' || expression === 'Scared') {
     ctx.fillStyle = '#7F1D1D';
     ctx.beginPath();
-    ctx.ellipse(mx, my + headR * 0.02, headR * 0.14, headR * 0.18, 0, 0, Math.PI * 2);
+    ctx.ellipse(mx, my + headR * 0.02, headR * 0.15, headR * 0.2, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  } else if (expression === 'Sad') {
+  } else if (expression === 'Sad' || expression === 'Cry') {
     ctx.beginPath();
-    ctx.arc(mx, my + headR * 0.16, headR * 0.2, Math.PI * 1.18, Math.PI * 1.82);
+    ctx.arc(mx, my + headR * 0.18, headR * 0.21, Math.PI * 1.16, Math.PI * 1.84);
     ctx.stroke();
   } else if (expression === 'Angry') {
     ctx.beginPath();
-    ctx.moveTo(mx - headR * 0.18, my + headR * 0.05);
-    ctx.quadraticCurveTo(mx, my - headR * 0.06, mx + headR * 0.18, my + headR * 0.04);
+    ctx.moveTo(mx - headR * 0.18, my + headR * 0.06);
+    ctx.quadraticCurveTo(mx, my - headR * 0.07, mx + headR * 0.18, my + headR * 0.05);
     ctx.stroke();
   } else {
-    // Warm Happy Smile
     ctx.beginPath();
     ctx.arc(mx, my - headR * 0.04, headR * 0.2, 0.15 * Math.PI, 0.85 * Math.PI);
     ctx.stroke();
@@ -699,8 +824,7 @@ function drawHairAndHeadgear2D(
   ctx.strokeStyle = '#1E293B';
   ctx.lineWidth = outlineW;
 
-  if (kind === 'girl') {
-    // Pigtails + bangs
+  if (kind === 'girl' || kind === 'studentGirl') {
     ctx.fillStyle = hairColor;
     ctx.beginPath();
     ctx.arc(-headR * 0.95, headR * 0.05, headR * 0.36, 0, Math.PI * 2);
@@ -716,7 +840,6 @@ function drawHairAndHeadgear2D(
     ctx.fill();
     ctx.stroke();
   } else if (kind === 'princess') {
-    // Flowing royal hair + golden crown
     ctx.fillStyle = hairColor;
     ctx.beginPath();
     ctx.ellipse(-headR * 0.55, headR * 0.35, headR * 0.45, headR * 0.85, 0.12, 0, Math.PI * 2);
@@ -726,7 +849,6 @@ function drawHairAndHeadgear2D(
     ctx.arc(0, -headR * 0.24, headR * 1.03, Math.PI * 0.96, Math.PI * 2.04);
     ctx.fill();
     ctx.stroke();
-    // Tiara
     ctx.fillStyle = '#FACC15';
     ctx.beginPath();
     ctx.moveTo(-headR * 0.48, -headR * 0.92);
@@ -740,7 +862,6 @@ function drawHairAndHeadgear2D(
     ctx.fill();
     ctx.stroke();
   } else if (kind === 'police') {
-    // Hair + Peaked Police Cap
     ctx.fillStyle = hairColor;
     ctx.beginPath();
     ctx.arc(0, -headR * 0.2, headR * 1.01, Math.PI, Math.PI * 2);
@@ -750,19 +871,71 @@ function drawHairAndHeadgear2D(
     ctx.roundRect(-headR * 1.02, -headR * 1.25, headR * 2.04, headR * 0.58, headR * 0.22);
     ctx.fill();
     ctx.stroke();
-    // Visor
     ctx.fillStyle = '#0F172A';
     ctx.beginPath();
     ctx.ellipse(headR * 0.35, -headR * 0.68, headR * 0.92, headR * 0.16, 0.06, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    // Gold badge
     ctx.fillStyle = '#FACC15';
     ctx.beginPath();
     ctx.arc(headR * 0.15, -headR * 0.96, headR * 0.16, 0, Math.PI * 2);
     ctx.fill();
+  } else if (kind === 'chef') {
+    // Tall puffy white Chef Hat
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(-headR * 0.35, -headR * 1.35, headR * 0.48, 0, Math.PI * 2);
+    ctx.arc(headR * 0.35, -headR * 1.35, headR * 0.48, 0, Math.PI * 2);
+    ctx.arc(0, -headR * 1.55, headR * 0.54, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillRect(-headR * 0.72, -headR * 1.15, headR * 1.44, headR * 0.44);
+    ctx.strokeRect(-headR * 0.72, -headR * 1.15, headR * 1.44, headR * 0.44);
+  } else if (kind === 'farmer') {
+    // Wide straw hat
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.ellipse(0, -headR * 0.72, headR * 1.55, headR * 0.26, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -headR * 0.75, headR * 0.85, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#EF4444';
+    ctx.fillRect(-headR * 0.82, -headR * 0.88, headR * 1.64, headR * 0.14);
+  } else if (kind === 'nurse') {
+    ctx.fillStyle = hairColor;
+    ctx.beginPath();
+    ctx.arc(0, -headR * 0.22, headR * 1.01, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.roundRect(-headR * 0.65, -headR * 1.38, headR * 1.3, headR * 0.54, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#EF4444';
+    ctx.fillRect(-headR * 0.08, -headR * 1.28, headR * 0.16, headR * 0.34);
+    ctx.fillRect(-headR * 0.17, -headR * 1.19, headR * 0.34, headR * 0.16);
+  } else if (kind === 'monster') {
+    // Cute curved horns
+    ctx.fillStyle = '#FACC15';
+    for (const sx of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(sx * headR * 0.42, -headR * 0.78);
+      ctx.lineTo(sx * headR * 0.75, -headR * 1.42);
+      ctx.lineTo(sx * headR * 0.78, -headR * 0.68);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (kind === 'baby') {
+    ctx.strokeStyle = hairColor;
+    ctx.lineWidth = Math.max(2, outlineW * 1.4);
+    ctx.beginPath();
+    ctx.arc(0, -headR * 1.05, headR * 0.22, Math.PI * 0.8, Math.PI * 2.3);
+    ctx.stroke();
   } else if (kind === 'kid') {
-    // Hair + Baseball Cap
     ctx.fillStyle = hairColor;
     ctx.beginPath();
     ctx.arc(0, -headR * 0.22, headR * 1.01, Math.PI, Math.PI * 2);
@@ -777,8 +950,7 @@ function drawHairAndHeadgear2D(
     ctx.ellipse(headR * 0.68, -headR * 0.48, headR * 0.72, headR * 0.15, 0.08, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  } else if (kind === 'teacher' || kind === 'villagerWoman') {
-    // Neat bun
+  } else if (kind === 'teacher' || kind === 'teacherFemale' || kind === 'villagerWoman') {
     ctx.fillStyle = hairColor;
     ctx.beginPath();
     ctx.arc(-headR * 0.85, -headR * 0.58, headR * 0.38, 0, Math.PI * 2);
@@ -789,7 +961,6 @@ function drawHairAndHeadgear2D(
     ctx.fill();
     ctx.stroke();
   } else {
-    // Spiky/styled hair
     ctx.fillStyle = hairColor;
     ctx.beginPath();
     ctx.arc(0, -headR * 0.22, headR * 1.02, Math.PI * 0.95, Math.PI * 2.05);
@@ -805,26 +976,101 @@ function drawHairAndHeadgear2D(
   ctx.restore();
 }
 
-function drawPet2D(
+function drawAnimal2D(
   ctx: CanvasRenderingContext2D,
-  kind: 'dog' | 'cat',
+  kind: 'dog' | 'cat' | 'bird' | 'cow' | 'lion',
   H: number,
   accent: string,
   options: DrawActor2DOptions
 ) {
   const pose = computePetPose(options.activity, options.poseTime);
-  const bodyW = H * 0.74;
-  const bodyH = H * 0.34;
-  const legLen = H * 0.26;
-  const legW = H * 0.1;
   const outlineW = Math.max(1.6, H * 0.018);
-  const furMain = kind === 'dog' ? accent || '#D97706' : accent || '#F59E0B';
-  const furLight = kind === 'dog' ? '#FDE68A' : '#FEF3C7';
+
+  if (kind === 'bird') {
+    const bodyR = H * 0.25;
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, bodyR * 1.1, H * 0.04, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(0, -H * 0.32 + pose.jumpY * H);
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = outlineW;
+
+    // Legs
+    for (const lx of [-bodyR * 0.22, bodyR * 0.22]) {
+      ctx.beginPath();
+      ctx.moveTo(lx, bodyR * 0.65);
+      ctx.lineTo(lx, bodyR * 1.25);
+      ctx.stroke();
+    }
+
+    // Body
+    ctx.fillStyle = accent || '#1E293B';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, bodyR * 1.08, bodyR * 0.85, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Flapping wing
+    ctx.save();
+    ctx.translate(-bodyR * 0.15, -bodyR * 0.1);
+    ctx.rotate(-0.4 + pose.wingFlap);
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.ellipse(-bodyR * 0.2, -bodyR * 0.35, bodyR * 0.45, bodyR * 0.72, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Head + yellow beak
+    ctx.fillStyle = accent || '#1E293B';
+    ctx.beginPath();
+    ctx.arc(bodyR * 0.78, -bodyR * 0.45, bodyR * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.moveTo(bodyR * 1.22, -bodyR * 0.52);
+    ctx.lineTo(bodyR * 1.78, -bodyR * 0.36);
+    ctx.lineTo(bodyR * 1.22, -bodyR * 0.22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(bodyR * 0.92, -bodyR * 0.54, bodyR * 0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0F172A';
+    ctx.beginPath();
+    ctx.arc(bodyR * 0.96, -bodyR * 0.54, bodyR * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  const scaleBody = kind === 'cow' || kind === 'lion' ? 1.28 : 1.0;
+  const bodyW = H * 0.74 * scaleBody;
+  const bodyH = H * 0.34 * scaleBody;
+  const legLen = H * 0.26 * scaleBody;
+  const legW = H * 0.1 * scaleBody;
+
+  const furMain =
+    kind === 'dog'
+      ? accent || '#D97706'
+      : kind === 'cat'
+        ? accent || '#F59E0B'
+        : kind === 'cow'
+          ? '#F8FAFC'
+          : accent || '#F59E0B';
+  const furLight = kind === 'cow' ? '#FCE7F3' : '#FEF3C7';
 
   ctx.save();
   ctx.translate(0, (pose.jumpY + pose.sitOffset) * H);
 
-  // Soft ground shadow (stays on y=0 relative to ground)
   ctx.save();
   ctx.translate(0, -(pose.jumpY + pose.sitOffset) * H);
   ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
@@ -833,7 +1079,6 @@ function drawPet2D(
   ctx.fill();
   ctx.restore();
 
-  // Back legs
   for (const [lx, ang] of [
     [-bodyW * 0.3, pose.legBL],
     [bodyW * 0.26, pose.legFL],
@@ -851,24 +1096,19 @@ function drawPet2D(
     ctx.restore();
   }
 
-  // Body + Tail
   ctx.save();
   ctx.translate(0, -legLen - bodyH * 0.35);
   ctx.rotate(pose.bodyTilt);
 
-  // Wagging tail
+  // Tail
   ctx.save();
   ctx.translate(-bodyW * 0.46, -bodyH * 0.1);
   ctx.rotate(-0.6 + pose.tailWag);
   ctx.strokeStyle = '#1E293B';
   ctx.lineWidth = outlineW;
-  ctx.fillStyle = furMain;
+  ctx.fillStyle = kind === 'lion' ? '#78350F' : furMain;
   ctx.beginPath();
-  if (kind === 'cat') {
-    ctx.roundRect(-H * 0.05, -H * 0.38, H * 0.09, H * 0.4, H * 0.05);
-  } else {
-    ctx.roundRect(-H * 0.045, -H * 0.26, H * 0.09, H * 0.28, H * 0.05);
-  }
+  ctx.roundRect(-H * 0.04, -H * 0.32, H * 0.08, H * 0.34, H * 0.04);
   ctx.fill();
   ctx.stroke();
   ctx.restore();
@@ -882,33 +1122,50 @@ function drawPet2D(
   ctx.fill();
   ctx.stroke();
 
-  // Belly patch
-  ctx.fillStyle = furLight;
-  ctx.beginPath();
-  ctx.ellipse(bodyW * 0.04, bodyH * 0.12, bodyW * 0.34, bodyH * 0.32, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Collar
-  ctx.fillStyle = '#EF4444';
-  ctx.beginPath();
-  ctx.roundRect(bodyW * 0.28, -bodyH * 0.38, H * 0.1, bodyH * 0.55, 5);
-  ctx.fill();
-  ctx.stroke();
+  if (kind === 'cow') {
+    ctx.fillStyle = '#1E293B';
+    ctx.beginPath();
+    ctx.ellipse(-bodyW * 0.14, -bodyH * 0.08, bodyW * 0.15, bodyH * 0.22, 0.4, 0, Math.PI * 2);
+    ctx.ellipse(bodyW * 0.18, bodyH * 0.05, bodyW * 0.11, bodyH * 0.16, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = furLight;
+    ctx.beginPath();
+    ctx.ellipse(bodyW * 0.04, bodyH * 0.12, bodyW * 0.34, bodyH * 0.32, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Head
-  const headR = H * 0.24;
+  const headR = H * 0.24 * scaleBody;
   ctx.save();
   ctx.translate(bodyW * 0.42, -bodyH * 0.38);
   ctx.rotate(pose.headPitch + pose.headYawRoll);
 
-  // Ears
-  ctx.fillStyle = kind === 'dog' ? '#78350F' : furMain;
+  // Lion Fluffy Mane
+  if (kind === 'lion') {
+    ctx.fillStyle = '#92400E';
+    ctx.beginPath();
+    ctx.arc(0, 0, headR * 1.42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Ears/Horns
   if (kind === 'dog') {
+    ctx.fillStyle = '#78350F';
     ctx.beginPath();
     ctx.ellipse(-headR * 0.68, -headR * 0.15, headR * 0.28, headR * 0.55, 0.32, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+  } else if (kind === 'cow') {
+    ctx.fillStyle = '#FDE68A';
+    ctx.beginPath();
+    ctx.arc(-headR * 0.55, -headR * 0.85, headR * 0.22, 0, Math.PI * 2);
+    ctx.arc(headR * 0.55, -headR * 0.85, headR * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   } else {
+    ctx.fillStyle = furMain;
     for (const ex of [-headR * 0.52, headR * 0.48]) {
       ctx.beginPath();
       ctx.moveTo(ex - headR * 0.28, -headR * 0.55);
@@ -920,23 +1177,19 @@ function drawPet2D(
     }
   }
 
-  // Head Circle
   ctx.fillStyle = furMain;
   ctx.beginPath();
   ctx.arc(0, 0, headR, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // Snout patch
   ctx.fillStyle = furLight;
   ctx.beginPath();
   ctx.ellipse(headR * 0.28, headR * 0.24, headR * 0.44, headR * 0.3, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Eyes
-  const blink = options.blinkClosed;
   for (const ex of [-headR * 0.15, headR * 0.42]) {
-    if (blink) {
+    if (options.blinkClosed) {
       ctx.strokeStyle = '#1E293B';
       ctx.beginPath();
       ctx.moveTo(ex - headR * 0.12, -headR * 0.1);
@@ -954,13 +1207,11 @@ function drawPet2D(
     }
   }
 
-  // Cute Nose
-  ctx.fillStyle = kind === 'dog' ? '#1E293B' : '#FB7185';
+  ctx.fillStyle = kind === 'cat' ? '#FB7185' : '#1E293B';
   ctx.beginPath();
-  ctx.ellipse(headR * 0.42, headR * 0.14, headR * 0.13, headR * 0.09, 0, 0, Math.PI * 2);
+  ctx.ellipse(headR * 0.42, headR * 0.14, headR * 0.14, headR * 0.09, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Mouth / Bark lip-sync
   if (options.lipOpen > 0.15) {
     ctx.fillStyle = '#991B1B';
     ctx.beginPath();
@@ -973,24 +1224,9 @@ function drawPet2D(
     ctx.stroke();
   }
 
-  // Cat whiskers
-  if (kind === 'cat') {
-    ctx.strokeStyle = '#1E293B';
-    ctx.lineWidth = Math.max(1, outlineW * 0.55);
-    for (const dy of [-0.05, 0.1]) {
-      ctx.beginPath();
-      ctx.moveTo(-headR * 0.25, headR * (0.2 + dy));
-      ctx.lineTo(-headR * 0.85, headR * (0.14 + dy * 1.4));
-      ctx.moveTo(headR * 0.58, headR * (0.2 + dy));
-      ctx.lineTo(headR * 1.05, headR * (0.14 + dy * 1.4));
-      ctx.stroke();
-    }
-  }
-
   ctx.restore();
   ctx.restore();
 
-  // Front legs
   for (const [lx, ang] of [
     [-bodyW * 0.18, pose.legBR],
     [bodyW * 0.36, pose.legFR],
@@ -1032,16 +1268,23 @@ function drawHuman2D(
   const upperArmLen = torsoH * 0.48;
   const foreArmLen = torsoH * 0.46;
 
-  // Ground Shadow (stays planted at ground y=0!)
+  // Ground Shadow
   const jumpScale = Math.max(0.55, 1 + pose.hipY * 1.5);
   ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
   ctx.beginPath();
   ctx.ellipse(0, 0, torsoW * 0.85 * jumpScale, H * 0.042 * jumpScale, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  ctx.save();
+  if (pose.wholeBodyRot !== 0) {
+    ctx.translate(0, -H * 0.22);
+    ctx.rotate(pose.wholeBodyRot);
+    ctx.translate(0, H * 0.22);
+  }
+
   const hipY = -hipHeight + pose.hipY * H;
 
-  // 1. Back Arm (Left arm when facing right)
+  // Back Arm
   ctx.save();
   ctx.translate(0, hipY);
   ctx.rotate(pose.torsoLean);
@@ -1062,7 +1305,7 @@ function drawHuman2D(
   );
   ctx.restore();
 
-  // 2. Back Leg (Left leg)
+  // Back Leg
   ctx.save();
   ctx.translate(-torsoW * 0.22, hipY);
   drawLimbSegment(
@@ -1081,7 +1324,7 @@ function drawHuman2D(
   );
   ctx.restore();
 
-  // 3. Flowing Superhero Cape behind torso
+  // Superhero Cape
   if (kind === 'superhero') {
     ctx.save();
     ctx.translate(0, hipY);
@@ -1100,7 +1343,7 @@ function drawHuman2D(
     ctx.restore();
   }
 
-  // 4. Front Leg (Right leg)
+  // Front Leg
   ctx.save();
   ctx.translate(torsoW * 0.2, hipY);
   drawLimbSegment(
@@ -1119,7 +1362,7 @@ function drawHuman2D(
   );
   ctx.restore();
 
-  // 5. Torso & Outfit Details
+  // Torso
   ctx.save();
   ctx.translate(0, hipY);
   ctx.rotate(pose.torsoLean);
@@ -1132,21 +1375,25 @@ function drawHuman2D(
   ctx.fill();
   ctx.stroke();
 
-  // Princess / Girl dress skirt flare
-  if (kind === 'princess' || kind === 'girl' || kind === 'villagerWoman') {
-    ctx.fillStyle = tr.shirt;
+  if (
+    kind === 'princess' ||
+    kind === 'girl' ||
+    kind === 'villagerWoman' ||
+    kind === 'studentGirl' ||
+    kind === 'teacherFemale'
+  ) {
+    ctx.fillStyle = kind === 'studentGirl' ? tr.pants : tr.shirt;
     ctx.beginPath();
     ctx.moveTo(-torsoW * 0.46, -torsoH * 0.2);
-    ctx.lineTo(-torsoW * 0.85, torsoH * (kind === 'princess' ? 0.88 : 0.45));
-    ctx.lineTo(torsoW * 0.85, torsoH * (kind === 'princess' ? 0.88 : 0.45));
+    ctx.lineTo(-torsoW * 0.85, torsoH * (kind === 'princess' ? 0.88 : 0.48));
+    ctx.lineTo(torsoW * 0.85, torsoH * (kind === 'princess' ? 0.88 : 0.48));
     ctx.lineTo(torsoW * 0.46, -torsoH * 0.2);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
   }
 
-  // Businessman Tie
-  if (kind === 'businessman') {
+  if (kind === 'businessman' || kind === 'studentBoy') {
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.moveTo(-torsoW * 0.16, -torsoH * 0.98);
@@ -1164,7 +1411,6 @@ function drawHuman2D(
     ctx.fill();
   }
 
-  // Doctor Stethoscope & Inner Scrubs
   if (kind === 'doctor') {
     ctx.fillStyle = tr.pants;
     ctx.fillRect(-torsoW * 0.18, -torsoH * 0.98, torsoW * 0.42, torsoH * 0.95);
@@ -1175,7 +1421,6 @@ function drawHuman2D(
     ctx.stroke();
   }
 
-  // Police Belt & Badge
   if (kind === 'police') {
     ctx.fillStyle = '#0F172A';
     ctx.fillRect(-torsoW * 0.5, -torsoH * 0.18, torsoW, torsoH * 0.15);
@@ -1186,7 +1431,6 @@ function drawHuman2D(
     ctx.fill();
   }
 
-  // Superhero Chest Emblem
   if (kind === 'superhero') {
     ctx.fillStyle = '#FACC15';
     ctx.beginPath();
@@ -1194,16 +1438,23 @@ function drawHuman2D(
     ctx.fill();
   }
 
+  if (kind === 'shopkeeper' || kind === 'chef') {
+    // Apron
+    ctx.fillStyle = kind === 'chef' ? '#E2E8F0' : '#FEF3C7';
+    ctx.beginPath();
+    ctx.roundRect(-torsoW * 0.38, -torsoH * 0.65, torsoW * 0.76, torsoH * 0.85, 5);
+    ctx.fill();
+    ctx.stroke();
+  }
+
   // Neck + Head
   ctx.save();
   ctx.translate(0, -torsoH);
   ctx.rotate(pose.headTilt);
 
-  // Neck
   ctx.fillStyle = tr.skin;
   ctx.fillRect(-headR * 0.18, -headR * 0.35, headR * 0.36, headR * 0.42);
 
-  // Head
   ctx.translate(0, -headR * 1.04);
   ctx.fillStyle = tr.skin;
   ctx.strokeStyle = '#1E293B';
@@ -1213,7 +1464,6 @@ function drawHuman2D(
   ctx.fill();
   ctx.stroke();
 
-  // Back ear
   ctx.fillStyle = tr.skin;
   ctx.beginPath();
   ctx.arc(-headR * 0.92, headR * 0.06, headR * 0.18, 0, Math.PI * 2);
@@ -1226,12 +1476,21 @@ function drawHuman2D(
     options.expression,
     options.blinkClosed,
     options.lipOpen,
-    kind
+    kind,
+    options.activity
   );
   drawHairAndHeadgear2D(ctx, headR, kind, tr.hair, tr.shirt, outlineW);
+
+  // Sleep Zzz indicator
+  if (options.activity === 'Sleep') {
+    ctx.fillStyle = '#BAE6FD';
+    ctx.font = `700 ${Math.round(headR * 0.55)}px "Outfit", sans-serif`;
+    const floatZ = (options.poseTime * 0.7) % 1;
+    ctx.fillText('Z', headR * 0.9, -headR * (0.9 + floatZ * 0.6));
+  }
   ctx.restore();
 
-  // 6. Front Arm (Right arm)
+  // Front Arm + Activity Props (Book, Phone, Cup)
   ctx.save();
   ctx.translate(torsoW * 0.32, -torsoH * 0.86);
   drawLimbSegment(
@@ -1248,9 +1507,116 @@ function drawHuman2D(
     tr.skin,
     outlineW
   );
+
+  // Activity handheld props
+  if (options.activity === 'Read Book' || options.activity === 'Write') {
+    ctx.save();
+    ctx.rotate(pose.rightShoulder);
+    ctx.translate(0, upperArmLen);
+    ctx.rotate(pose.rightElbow);
+    ctx.translate(0, foreArmLen);
+    ctx.fillStyle = '#38BDF8';
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = outlineW * 0.8;
+    ctx.fillRect(-torsoW * 0.3, -torsoW * 0.15, torsoW * 0.62, torsoW * 0.42);
+    ctx.strokeRect(-torsoW * 0.3, -torsoW * 0.15, torsoW * 0.62, torsoW * 0.42);
+    ctx.restore();
+  } else if (options.activity === 'Phone Call') {
+    ctx.save();
+    ctx.rotate(pose.rightShoulder);
+    ctx.translate(0, upperArmLen);
+    ctx.rotate(pose.rightElbow);
+    ctx.translate(0, foreArmLen);
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(-torsoW * 0.1, -torsoW * 0.26, torsoW * 0.22, torsoW * 0.38);
+    ctx.restore();
+  } else if (options.activity === 'Drink') {
+    ctx.save();
+    ctx.rotate(pose.rightShoulder);
+    ctx.translate(0, upperArmLen);
+    ctx.rotate(pose.rightElbow);
+    ctx.translate(0, foreArmLen);
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = outlineW * 0.7;
+    ctx.fillRect(-torsoW * 0.14, -torsoW * 0.22, torsoW * 0.28, torsoW * 0.32);
+    ctx.strokeRect(-torsoW * 0.14, -torsoW * 0.22, torsoW * 0.28, torsoW * 0.32);
+    ctx.restore();
+  }
   ctx.restore();
 
   ctx.restore();
+  ctx.restore();
+}
+
+function drawCustomSprite2D(
+  ctx: CanvasRenderingContext2D,
+  url: string,
+  H: number,
+  activity: Animation2DState,
+  t: number,
+  onReady?: () => void
+): { w: number; h: number } {
+  let dy = 0;
+  let rot = 0;
+  let scaleY = 1;
+  let scaleX = 1;
+
+  if (activity === 'Walk') {
+    dy = -Math.abs(Math.sin(t * 6)) * H * 0.05;
+    rot = Math.sin(t * 6) * 0.05;
+  } else if (activity === 'Run') {
+    dy = -Math.abs(Math.sin(t * 10)) * H * 0.09;
+    rot = 0.1 + Math.sin(t * 10) * 0.08;
+  } else if (activity === 'Jump') {
+    dy = -Math.sin(((t * 2.2) % 1) * Math.PI) * H * 0.25;
+  } else if (activity === 'Dance' || activity === 'Exercise') {
+    dy = -Math.abs(Math.sin(t * 6.5)) * H * 0.08;
+    rot = Math.sin(t * 6.5) * 0.1;
+  } else if (activity === 'Talk (Lip-Sync)') {
+    scaleY = 1 + Math.sin(t * 14) * 0.04;
+    scaleX = 1 - Math.sin(t * 14) * 0.03;
+  } else if (activity === 'Fly') {
+    dy = -H * 0.25 + Math.sin(t * 4) * H * 0.06;
+    rot = 0.12;
+  } else if (activity === 'Sleep' || activity === 'Fall Down') {
+    rot = Math.PI * 0.45;
+  } else if (activity === 'Scared / Shiver') {
+    rot = Math.sin(t * 32) * 0.06;
+  } else {
+    scaleY = 1 + Math.sin(t * 2.4) * 0.018;
+  }
+
+  const img = preloadCustomSpriteImage(url, onReady);
+  ctx.save();
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, H * 0.36, H * 0.045, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.translate(0, dy);
+  ctx.rotate(rot);
+  ctx.scale(scaleX, scaleY);
+
+  if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const aspect = img.naturalWidth / img.naturalHeight;
+    const drawH = H * 0.96;
+    const drawW = Math.min(H * 1.4, drawH * aspect);
+    ctx.drawImage(img, -drawW / 2, -drawH, drawW, drawH);
+    ctx.restore();
+    return { w: drawW, h: drawH };
+  }
+
+  // Crisp silhouette while image decodes
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+  ctx.strokeStyle = '#38BDF8';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(-H * 0.3, -H * 0.9, H * 0.6, H * 0.9, 10);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+  return { w: H * 0.6, h: H * 0.9 };
 }
 
 function drawProp2D(
@@ -1261,28 +1627,30 @@ function drawProp2D(
   activity: Animation2DState,
   t: number,
   bubbleText?: string
-) {
+): { w: number; h: number } {
   let dy = 0;
   let rot = 0;
   if (activity === 'Jump') {
-    const air = Math.sin(((t * 2.2) % 1) * Math.PI);
-    dy = -air * H * 0.25;
+    dy = -Math.sin(((t * 2.2) % 1) * Math.PI) * H * 0.25;
+  } else if (activity === 'Fly') {
+    dy = -H * 0.25 + Math.sin(t * 4) * H * 0.06;
   } else if (activity === 'Dance') {
     dy = -Math.abs(Math.sin(t * 6)) * H * 0.08;
     rot = Math.sin(t * 6) * 0.08;
-  } else if (activity === 'Walk' || activity === 'Run') {
-    const freq = activity === 'Run' ? 10 : 6;
-    dy = -Math.abs(Math.sin(t * freq)) * H * 0.04;
-    rot = Math.sin(t * freq) * 0.03;
+  } else if (activity === 'Walk' || activity === 'Run' || activity === 'Drive') {
+    const freq = activity === 'Run' || activity === 'Drive' ? 14 : 6;
+    dy = -Math.abs(Math.sin(t * freq)) * H * 0.03;
+    rot = Math.sin(t * freq) * 0.025;
   }
 
-  const outlineW = Math.max(1.5, H * 0.015);
-  ctx.save();
+  const outlineW = Math.max(1.5, H * 0.016);
+  let outW = H * 0.8;
+  let outH = H * 0.85;
 
-  // Ground shadow
+  ctx.save();
   ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
   ctx.beginPath();
-  ctx.ellipse(0, 0, H * 0.42, H * 0.055, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, H * 0.44, H * 0.055, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.translate(0, dy);
@@ -1291,19 +1659,22 @@ function drawProp2D(
   ctx.lineWidth = outlineW;
 
   switch (kind) {
-    case 'table': {
-      const tw = H * 0.85;
+    case 'table':
+    case 'diningTable': {
+      const tw = kind === 'diningTable' ? H * 1.15 : H * 0.85;
       const th = H * 0.48;
       ctx.fillStyle = '#78350F';
-      ctx.fillRect(-tw * 0.42, -th * 0.85, tw * 0.09, th * 0.85);
-      ctx.fillRect(tw * 0.33, -th * 0.85, tw * 0.09, th * 0.85);
-      ctx.strokeRect(-tw * 0.42, -th * 0.85, tw * 0.09, th * 0.85);
-      ctx.strokeRect(tw * 0.33, -th * 0.85, tw * 0.09, th * 0.85);
+      ctx.fillRect(-tw * 0.42, -th * 0.85, tw * 0.08, th * 0.85);
+      ctx.fillRect(tw * 0.34, -th * 0.85, tw * 0.08, th * 0.85);
+      ctx.strokeRect(-tw * 0.42, -th * 0.85, tw * 0.08, th * 0.85);
+      ctx.strokeRect(tw * 0.34, -th * 0.85, tw * 0.08, th * 0.85);
       ctx.fillStyle = accent || '#B45309';
       ctx.beginPath();
       ctx.roundRect(-tw * 0.5, -th, tw, th * 0.18, 6);
       ctx.fill();
       ctx.stroke();
+      outW = tw;
+      outH = th;
       break;
     }
     case 'chair': {
@@ -1320,29 +1691,91 @@ function drawProp2D(
       ctx.stroke();
       ctx.fillRect(cw * 0.3, -ch * 0.42, cw * 0.13, ch * 0.42);
       ctx.strokeRect(cw * 0.3, -ch * 0.42, cw * 0.13, ch * 0.42);
+      outW = cw;
+      outH = ch;
       break;
     }
-    case 'car': {
-      const cw = H * 1.15;
-      const ch = H * 0.52;
-      ctx.fillStyle = accent || '#EF4444';
+    case 'sofa': {
+      const sw = H * 1.15;
+      const sh = H * 0.55;
+      ctx.fillStyle = accent || '#0F766E';
       ctx.beginPath();
-      ctx.roundRect(-cw * 0.48, -ch * 0.58, cw * 0.96, ch * 0.42, 12);
+      ctx.roundRect(-sw / 2, -sh, sw, sh * 0.88, 12);
       ctx.fill();
       ctx.stroke();
+      ctx.fillStyle = '#14B8A6';
       ctx.beginPath();
-      ctx.roundRect(-cw * 0.28, -ch, cw * 0.54, ch * 0.48, 12);
+      ctx.roundRect(-sw * 0.4, -sh * 0.55, sw * 0.8, sh * 0.42, 8);
       ctx.fill();
       ctx.stroke();
-      // Windows
-      ctx.fillStyle = '#BAE6FD';
+      outW = sw;
+      outH = sh;
+      break;
+    }
+    case 'bed': {
+      const bw = H * 1.2;
+      const bh = H * 0.54;
+      ctx.fillStyle = '#78350F';
+      ctx.fillRect(-bw * 0.48, -bh, bw * 0.1, bh);
+      ctx.fillRect(bw * 0.38, -bh * 0.55, bw * 0.1, bh * 0.55);
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillRect(-bw * 0.38, -bh * 0.62, bw * 0.78, bh * 0.25);
+      ctx.strokeRect(-bw * 0.38, -bh * 0.62, bw * 0.78, bh * 0.25);
+      ctx.fillStyle = accent || '#3B82F6';
+      ctx.fillRect(-bw * 0.1, -bh * 0.62, bw * 0.5, bh * 0.28);
+      ctx.strokeRect(-bw * 0.1, -bh * 0.62, bw * 0.5, bh * 0.28);
+      outW = bw;
+      outH = bh;
+      break;
+    }
+    case 'tv': {
+      const tw = H * 0.95;
+      const th = H * 0.68;
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-tw * 0.08, -th * 0.22, tw * 0.16, th * 0.22);
+      ctx.fillStyle = accent || '#1E293B';
       ctx.beginPath();
-      ctx.roundRect(-cw * 0.22, -ch * 0.92, cw * 0.2, ch * 0.3, 5);
-      ctx.roundRect(cw * 0.02, -ch * 0.92, cw * 0.2, ch * 0.3, 5);
+      ctx.roundRect(-tw / 2, -th, tw, th * 0.78, 8);
       ctx.fill();
       ctx.stroke();
-      // Wheels
-      for (const wx of [-cw * 0.28, cw * 0.28]) {
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(-tw * 0.44, -th * 0.92, tw * 0.88, th * 0.62);
+      outW = tw;
+      outH = th;
+      break;
+    }
+    case 'car':
+    case 'bus': {
+      const isBus = kind === 'bus';
+      const cw = isBus ? H * 1.4 : H * 1.15;
+      const ch = isBus ? H * 0.72 : H * 0.52;
+      ctx.fillStyle = accent || (isBus ? '#F59E0B' : '#EF4444');
+      if (isBus) {
+        ctx.beginPath();
+        ctx.roundRect(-cw * 0.48, -ch, cw * 0.96, ch * 0.84, 10);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#BAE6FD';
+        for (let i = 0; i < 4; i++) {
+          ctx.fillRect(-cw * 0.4 + i * cw * 0.21, -ch * 0.86, cw * 0.16, ch * 0.34);
+        }
+      } else {
+        ctx.beginPath();
+        ctx.roundRect(-cw * 0.48, -ch * 0.58, cw * 0.96, ch * 0.42, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.roundRect(-cw * 0.28, -ch, cw * 0.54, ch * 0.48, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#BAE6FD';
+        ctx.beginPath();
+        ctx.roundRect(-cw * 0.22, -ch * 0.92, cw * 0.2, ch * 0.3, 5);
+        ctx.roundRect(cw * 0.02, -ch * 0.92, cw * 0.2, ch * 0.3, 5);
+        ctx.fill();
+        ctx.stroke();
+      }
+      for (const wx of [-cw * 0.3, cw * 0.3]) {
         ctx.fillStyle = '#0F172A';
         ctx.beginPath();
         ctx.arc(wx, -ch * 0.16, ch * 0.17, 0, Math.PI * 2);
@@ -1353,6 +1786,97 @@ function drawProp2D(
         ctx.arc(wx, -ch * 0.16, ch * 0.075, 0, Math.PI * 2);
         ctx.fill();
       }
+      outW = cw;
+      outH = ch;
+      break;
+    }
+    case 'bicycle':
+    case 'motorcycle': {
+      const bw = H * 1.0;
+      const bh = H * 0.55;
+      for (const wx of [-bw * 0.32, bw * 0.32]) {
+        ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = Math.max(3, outlineW * 1.5);
+        ctx.beginPath();
+        ctx.arc(wx, -bh * 0.3, bh * 0.28, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = accent || '#0EA5E9';
+      ctx.lineWidth = Math.max(3, outlineW * 1.6);
+      ctx.beginPath();
+      ctx.moveTo(-bw * 0.32, -bh * 0.3);
+      ctx.lineTo(0, -bh * 0.62);
+      ctx.lineTo(bw * 0.24, -bh * 0.62);
+      ctx.lineTo(bw * 0.32, -bh * 0.3);
+      ctx.stroke();
+      if (kind === 'motorcycle') {
+        ctx.fillStyle = accent || '#DC2626';
+        ctx.beginPath();
+        ctx.roundRect(-bw * 0.25, -bh * 0.72, bw * 0.45, bh * 0.28, 8);
+        ctx.fill();
+      }
+      outW = bw;
+      outH = bh;
+      break;
+    }
+    case 'boat': {
+      const bw = H * 1.15;
+      const bh = H * 0.65;
+      ctx.fillStyle = accent || '#B45309';
+      ctx.beginPath();
+      ctx.moveTo(-bw * 0.48, -bh * 0.4);
+      ctx.lineTo(bw * 0.48, -bh * 0.4);
+      ctx.lineTo(bw * 0.32, 0);
+      ctx.lineTo(-bw * 0.32, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(0, -bh);
+      ctx.lineTo(bw * 0.32, -bh * 0.45);
+      ctx.lineTo(0, -bh * 0.45);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      outW = bw;
+      outH = bh;
+      break;
+    }
+    case 'villageHut': {
+      const hw = H * 1.15;
+      const hh = H * 0.95;
+      ctx.fillStyle = '#FEF3C7';
+      ctx.fillRect(-hw * 0.4, -hh * 0.56, hw * 0.8, hh * 0.56);
+      ctx.strokeRect(-hw * 0.4, -hh * 0.56, hw * 0.8, hh * 0.56);
+      ctx.fillStyle = '#78350F';
+      ctx.fillRect(-hw * 0.12, -hh * 0.34, hw * 0.24, hh * 0.34);
+      ctx.fillStyle = accent || '#D97706';
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.5, -hh * 0.54);
+      ctx.lineTo(0, -hh);
+      ctx.lineTo(hw * 0.5, -hh * 0.54);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      outW = hw;
+      outH = hh;
+      break;
+    }
+    case 'cityBuilding': {
+      const bw = H * 0.8;
+      const bh = H * 1.1;
+      ctx.fillStyle = accent || '#64748B';
+      ctx.fillRect(-bw / 2, -bh, bw, bh);
+      ctx.strokeRect(-bw / 2, -bh, bw, bh);
+      ctx.fillStyle = '#BAE6FD';
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 3; c++) {
+          ctx.fillRect(-bw * 0.36 + c * bw * 0.28, -bh * 0.88 + r * bh * 0.2, bw * 0.16, bh * 0.12);
+        }
+      }
+      outW = bw;
+      outH = bh;
       break;
     }
     case 'tree': {
@@ -1368,6 +1892,33 @@ function drawProp2D(
       ctx.arc(0, -H * 0.78, H * 0.28, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      outW = H * 0.8;
+      outH = H;
+      break;
+    }
+    case 'flower': {
+      ctx.strokeStyle = '#16A34A';
+      ctx.lineWidth = Math.max(3, outlineW * 1.6);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -H * 0.58);
+      ctx.stroke();
+      ctx.fillStyle = accent || '#EC4899';
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = outlineW;
+      for (let a = 0; a < 5; a++) {
+        const ang = (a * Math.PI * 2) / 5;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * H * 0.15, -H * 0.62 + Math.sin(ang) * H * 0.15, H * 0.11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(0, -H * 0.62, H * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      outW = H * 0.55;
+      outH = H * 0.85;
       break;
     }
     case 'phone': {
@@ -1382,6 +1933,8 @@ function drawProp2D(
       ctx.beginPath();
       ctx.roundRect(-pw * 0.4, -ph * 0.88, pw * 0.8, ph * 0.72, 4);
       ctx.fill();
+      outW = pw;
+      outH = ph;
       break;
     }
     case 'laptop': {
@@ -1399,6 +1952,8 @@ function drawProp2D(
       ctx.roundRect(-lw * 0.48, -lh * 0.22, lw * 0.96, lh * 0.18, 5);
       ctx.fill();
       ctx.stroke();
+      outW = lw;
+      outH = lh;
       break;
     }
     case 'schoolBoard': {
@@ -1417,9 +1972,146 @@ function drawProp2D(
       ctx.font = `700 ${Math.max(10, Math.round(H * 0.13))}px "Outfit", sans-serif`;
       ctx.textAlign = 'center';
       ctx.fillText('A B C', 0, -bh * 0.58);
+      outW = bw;
+      outH = bh;
       break;
     }
-    case 'speechBubble': {
+    case 'foodPlate': {
+      const pw = H * 0.75;
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.ellipse(0, -H * 0.14, pw * 0.5, H * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = accent || '#F97316';
+      ctx.beginPath();
+      ctx.arc(-pw * 0.1, -H * 0.2, H * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#22C55E';
+      ctx.beginPath();
+      ctx.arc(pw * 0.14, -H * 0.18, H * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+      outW = pw;
+      outH = H * 0.36;
+      break;
+    }
+    case 'teaCup': {
+      const cw = H * 0.45;
+      const ch = H * 0.42;
+      ctx.fillStyle = accent || '#38BDF8';
+      ctx.beginPath();
+      ctx.roundRect(-cw * 0.4, -ch, cw * 0.8, ch, [4, 4, 14, 14]);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = accent || '#38BDF8';
+      ctx.lineWidth = Math.max(3, outlineW * 1.4);
+      ctx.beginPath();
+      ctx.arc(cw * 0.42, -ch * 0.5, ch * 0.28, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.stroke();
+      outW = cw;
+      outH = ch * 1.2;
+      break;
+    }
+    case 'moneyBag': {
+      const mw = H * 0.56;
+      const mh = H * 0.68;
+      ctx.fillStyle = accent || '#EAB308';
+      ctx.beginPath();
+      ctx.ellipse(0, -mh * 0.35, mw * 0.48, mh * 0.38, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-mw * 0.18, -mh * 0.65);
+      ctx.lineTo(-mw * 0.25, -mh);
+      ctx.lineTo(mw * 0.25, -mh);
+      ctx.lineTo(mw * 0.18, -mh * 0.65);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#15803D';
+      ctx.font = `800 ${Math.round(H * 0.22)}px "Outfit", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText('$', 0, -mh * 0.26);
+      outW = mw;
+      outH = mh;
+      break;
+    }
+    case 'giftBox': {
+      const gw = H * 0.58;
+      const gh = H * 0.58;
+      ctx.fillStyle = accent || '#EC4899';
+      ctx.fillRect(-gw / 2, -gh, gw, gh);
+      ctx.strokeRect(-gw / 2, -gh, gw, gh);
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(-gw * 0.12, -gh, gw * 0.24, gh);
+      ctx.fillRect(-gw / 2, -gh * 0.58, gw, gh * 0.2);
+      outW = gw;
+      outH = gh * 1.1;
+      break;
+    }
+    case 'football': {
+      const r = H * 0.24;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, -r, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(0, -r, r * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      outW = r * 2.2;
+      outH = r * 2.2;
+      break;
+    }
+    case 'umbrella': {
+      const uw = H * 0.85;
+      const uh = H * 0.85;
+      ctx.strokeStyle = '#78350F';
+      ctx.lineWidth = Math.max(3, outlineW * 1.3);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -uh * 0.85);
+      ctx.stroke();
+      ctx.fillStyle = accent || '#EF4444';
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = outlineW;
+      ctx.beginPath();
+      ctx.arc(0, -uh * 0.55, uw * 0.48, Math.PI, Math.PI * 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      outW = uw;
+      outH = uh;
+      break;
+    }
+    case 'fireCamp': {
+      const fw = H * 0.65;
+      const fh = H * 0.72;
+      ctx.fillStyle = '#78350F';
+      ctx.beginPath();
+      ctx.roundRect(-fw * 0.45, -fh * 0.18, fw * 0.9, fh * 0.18, 5);
+      ctx.fill();
+      ctx.stroke();
+      const flicker = Math.sin(t * 14) * fh * 0.08;
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath();
+      ctx.moveTo(-fw * 0.32, -fh * 0.16);
+      ctx.quadraticCurveTo(0, -fh - flicker, fw * 0.32, -fh * 0.16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.moveTo(-fw * 0.18, -fh * 0.16);
+      ctx.quadraticCurveTo(0, -fh * 0.68 - flicker, fw * 0.18, -fh * 0.16);
+      ctx.closePath();
+      ctx.fill();
+      outW = fw;
+      outH = fh;
+      break;
+    }
+    case 'speechBubble':
+    default: {
       const bw = H * 0.92;
       const bh = H * 0.48;
       ctx.fillStyle = accent || '#FFFFFF';
@@ -1438,11 +2130,14 @@ function drawProp2D(
       ctx.font = `700 ${Math.max(10, Math.round(H * 0.13))}px "Plus Jakarta Sans", sans-serif`;
       ctx.textAlign = 'center';
       ctx.fillText(bubbleText?.trim() || 'Hello!', 0, -H * 0.52);
+      outW = bw;
+      outH = H * 0.82;
       break;
     }
   }
 
   ctx.restore();
+  return { w: outW, h: outH };
 }
 
 export function drawSpeechBubbleAboveActor(
@@ -1494,7 +2189,6 @@ export function drawSpeechBubbleAboveActor(
   ctx.fill();
   ctx.stroke();
 
-  // Tail pointing toward character head
   const tailX = Math.max(bx + 14, Math.min(bx + boxW - 14, cx));
   ctx.beginPath();
   ctx.moveTo(tailX - 7, by + boxH - 1);
@@ -1524,7 +2218,8 @@ export function drawActor2D(
   flipX: boolean,
   options: DrawActor2DOptions
 ): ActorBounds {
-  const unitH = Math.min(stageW * 0.48, stageH * 0.46) * Math.max(0.35, actor.scale || 1);
+  const unitH =
+    Math.min(stageW * 0.48, stageH * 0.46) * Math.max(0.35, actor.scale || 1);
 
   ctx.save();
   ctx.translate(cx, cy);
@@ -1535,13 +2230,30 @@ export function drawActor2D(
   let visualHeight = unitH;
   let visualWidth = unitH * 0.62;
 
-  if (actor.actorType === 'character') {
+  if (actor.customImageUrl || actor.kind === 'customSprite') {
+    const dim = drawCustomSprite2D(
+      ctx,
+      actor.customImageUrl || '',
+      unitH,
+      options.activity,
+      options.poseTime,
+      options.onCustomImageReady
+    );
+    visualWidth = dim.w;
+    visualHeight = dim.h;
+  } else if (actor.actorType === 'character') {
     const kind = actor.kind as Character2DKind;
-    if (kind === 'dog' || kind === 'cat') {
+    if (
+      kind === 'dog' ||
+      kind === 'cat' ||
+      kind === 'bird' ||
+      kind === 'cow' ||
+      kind === 'lion'
+    ) {
       const petH = unitH * 0.68;
-      drawPet2D(ctx, kind, petH, actor.accentColor, options);
-      visualHeight = petH * 0.85;
-      visualWidth = petH * 0.92;
+      drawAnimal2D(ctx, kind, petH, actor.accentColor, options);
+      visualHeight = petH * 0.88;
+      visualWidth = petH * 0.96;
     } else {
       const tr = getCharacterTraits(kind, actor.accentColor);
       drawHuman2D(ctx, kind, unitH, actor.accentColor, options);
@@ -1551,7 +2263,7 @@ export function drawActor2D(
   } else {
     const pKind = actor.kind as Prop2DKind;
     const propH = unitH * 0.72;
-    drawProp2D(
+    const dim = drawProp2D(
       ctx,
       pKind,
       propH,
@@ -1560,16 +2272,12 @@ export function drawActor2D(
       options.poseTime,
       actor.bubbleText || actor.dialogue
     );
-    visualHeight = propH * 0.9;
-    visualWidth =
-      pKind === 'car' || pKind === 'schoolBoard' || pKind === 'table'
-        ? propH * 1.05
-        : propH * 0.78;
+    visualWidth = dim.w;
+    visualHeight = dim.h;
   }
 
   ctx.restore();
 
-  // Unflipped speech bubble above head (for characters with dialogue)
   if (
     actor.actorType === 'character' &&
     options.showBubble &&
@@ -1594,7 +2302,7 @@ export function drawActor2D(
 
 export function getActor2DThumbnailDataUrl(
   actorType: 'character' | 'prop',
-  kind: Character2DKind | Prop2DKind
+  kind: Exclude<Character2DKind, 'customSprite'> | Exclude<Prop2DKind, 'customSprite'>
 ): string {
   const key = `${actorType}:${kind}`;
   const cached = actorThumbCache.get(key);
@@ -1618,7 +2326,11 @@ export function getActor2DThumbnailDataUrl(
     name: kind,
     x: 0.5,
     y: 0.88,
-    scale: actorType === 'character' && (kind === 'dog' || kind === 'cat') ? 1.35 : 1.15,
+    scale:
+      actorType === 'character' &&
+      (kind === 'dog' || kind === 'cat' || kind === 'bird' || kind === 'cow' || kind === 'lion')
+        ? 1.25
+        : 1.15,
     flipX: false,
     expression: 'Happy',
     activity: actorType === 'character' ? 'Wave' : 'Idle',

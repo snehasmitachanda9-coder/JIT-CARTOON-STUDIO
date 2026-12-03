@@ -4,7 +4,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -110,21 +110,10 @@ async function generateWithFallback(
   ai: GoogleGenAI,
   params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>
 ) {
-  try {
-    return await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      ...params,
-    });
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('404') || msg.toLowerCase().includes('not found')) {
-      return await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        ...params,
-      });
-    }
-    throw err;
-  }
+  return await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    ...params,
+  });
 }
 
 async function startServer() {
@@ -396,6 +385,145 @@ Place 2 to 4 actors per scene on ground coordinates X in [-3.5, 3.5], Z in [-2.5
       res.json({ script: parsed });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to generate cartoon story';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  // 3. AI Director — Generate or Rebuild a Complete 2D Cartoon Scene (Bangla & English)
+  app.post('/api/ai/direct-scene', async (req, res) => {
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+    const selectedCharacterIds = Array.isArray(req.body?.selectedCharacterIds)
+      ? req.body.selectedCharacterIds
+          .filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
+          .slice(0, 8)
+      : [];
+    const variationSeed =
+      typeof req.body?.variationSeed === 'number' && Number.isFinite(req.body.variationSeed)
+        ? Math.max(0, Math.floor(req.body.variationSeed))
+        : 0;
+    const targetDuration =
+      typeof req.body?.targetDuration === 'number' && Number.isFinite(req.body.targetDuration)
+        ? Math.max(2, Math.min(30, req.body.targetDuration))
+        : null;
+    const previousSummary =
+      typeof req.body?.previousSummary === 'string' ? req.body.previousSummary.trim().slice(0, 600) : '';
+
+    if (!prompt || prompt.length > 1500) {
+      res.status(400).json({ error: 'Please write a scene prompt between 1 and 1500 characters.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        code: 'MISSING_API_KEY',
+        error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const hasBengali = /[\u0980-\u09FF]/.test(prompt);
+    const variationNotes =
+      variationSeed > 0
+        ? `REBUILD VARIATION #${variationSeed}: Generate a noticeably FRESH variation of the exact same prompt! Vary character X/Y positions, flipX facing directions, walk-path destinations (moveToX/moveToY), staggered actor startTime/endTime entrances, expressive facial expressions, nuanced activity choices, and fresh natural dialogue phrasing—while keeping every story event and selected character true to the prompt.${
+            previousSummary ? `\nAvoid repeating this previous layout & dialogue verbatim: ${previousSummary}` : ''
+          }`
+        : 'Create the primary, clearest animated staging for the prompt.';
+
+    const durationInstruction = targetDuration
+      ? `IMPORTANT: Set scene duration to EXACTLY ${targetDuration} seconds so timeline alignment stays locked.`
+      : 'Choose a natural scene duration between 5 and 12 seconds.';
+
+    try {
+      const response = await generateWithFallback(ai, {
+        contents: `Direct a lively 2D animated cartoon scene for this user prompt:
+"${prompt}"
+
+Selected cast characters requested by user: ${
+          selectedCharacterIds.length > 0 ? selectedCharacterIds.join(', ') : 'Auto-pick best matching characters (1 to 3)'
+        }.
+${durationInstruction}
+${variationNotes}
+
+Language rule: ${
+          hasBengali
+            ? 'The prompt uses Bengali. Write natural, expressive Bengali dialogue and scene title (with optional short English labels if needed).'
+            : 'Match the language and tone of the prompt cleanly in dialogue and scene title.'
+        }
+
+Strict allowed values:
+- backgroundId: village, classroom, office, park, livingRoom, hospital, forest, stage, beach, greenScreen
+- effects (optional array from): day, night, rain, snow, smoke, wind, ice, love, balloons, lightning, fire, confetti, sparkles
+- character kinds (actorType="character"): boy, girl, studentBoy, studentGirl, teacher, teacherFemale, businessman, doctor, nurse, police, farmer, chef, shopkeeper, villagerMan, villagerWoman, kid, baby, grandfather, superhero, princess, monster, dog, cat, bird, cow, lion
+- prop kinds (actorType="prop"): table, diningTable, chair, sofa, bed, tv, car, bus, bicycle, motorcycle, boat, villageHut, cityBuilding, tree, flower, phone, laptop, schoolBoard, foodPlate, teaCup, moneyBag, giftBox, football, umbrella, fireCamp
+- activities: Idle, Walk, Run, Talk (Lip-Sync), Sit, Wave, Point, Dance, Jump, Eat, Drink, Sleep, Read Book, Write, Phone Call, Clap, Think, Scared / Shiver, Fight / Punch, Fall Down, Pray / Namaste, Drive, Exercise, Fly
+- expressions: Happy, Sad, Angry, Laughing, Cry, Surprised, Scared, Love Eyes
+- Stage coordinate space: x in [0.14, 0.86], y in [0.68, 0.89] (ground level ~0.82-0.86; birds flying can use y ~0.35), scale in [0.82, 1.2], flipX false = facing right, true = facing left.
+- If a character walks/runs across stage, set hasMotionPath=true and provide moveToX, moveToY distinct from x, y.
+- Stagger actor startTime and endTime inside [0, duration] so conversations and entrances flow naturally!`,
+        config: {
+          systemInstruction:
+            'You are the AI Cartoon Director for JIT 2D Cartoon Studio. Output crisp, visually expressive 2D cartoon staging JSON with zero markdown.',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING, description: 'Short expressive scene title (max 28 chars).' },
+              backgroundId: { type: Type.STRING },
+              duration: { type: Type.NUMBER },
+              effects: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              effectIntensity: { type: Type.NUMBER },
+              actors: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    actorType: { type: Type.STRING },
+                    kind: { type: Type.STRING },
+                    name: { type: Type.STRING },
+                    x: { type: Type.NUMBER },
+                    y: { type: Type.NUMBER },
+                    scale: { type: Type.NUMBER },
+                    flipX: { type: Type.BOOLEAN },
+                    activity: { type: Type.STRING },
+                    expression: { type: Type.STRING },
+                    dialogue: { type: Type.STRING },
+                    hasMotionPath: { type: Type.BOOLEAN },
+                    moveToX: { type: Type.NUMBER },
+                    moveToY: { type: Type.NUMBER },
+                    startTime: { type: Type.NUMBER },
+                    endTime: { type: Type.NUMBER },
+                  },
+                  required: [
+                    'actorType',
+                    'kind',
+                    'name',
+                    'x',
+                    'y',
+                    'flipX',
+                    'activity',
+                    'expression',
+                    'dialogue',
+                    'startTime',
+                    'endTime',
+                  ],
+                },
+              },
+            },
+            required: ['title', 'backgroundId', 'duration', 'actors'],
+          },
+        },
+      });
+
+      const raw = (response.text || '{}').trim();
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      res.json({ scene: parsed });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to direct 2D scene';
       res.status(502).json({ error: msg });
     }
   });

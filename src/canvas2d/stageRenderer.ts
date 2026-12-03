@@ -1,5 +1,6 @@
 import { draw2DBackground } from './backgrounds2d';
 import { ActorBounds, drawActor2D } from './characters2d';
+import { drawSceneEffects2D } from './effects2d';
 import { Scene2D, SceneActor2D } from '../types/studio2d';
 
 export interface RenderedActorHit {
@@ -16,6 +17,8 @@ export interface RenderSceneOptions {
   lipSyncAmplitude?: number; // -1 if idle/none, 0..1 when mic/audio active
   isTtsSpeakingActorId?: string | null;
   onCustomImageReady?: () => void;
+  /** Optional clock override for live Edit Mode effect preview while timeline is paused */
+  effectTime?: number;
 }
 
 function hashActorSeed(id: string): number {
@@ -118,7 +121,7 @@ export function renderSceneAtTime(
     height,
     scene.backgroundId,
     scene.customBackground,
-    localTime,
+    options.effectTime ?? localTime,
     options.onCustomImageReady
   );
 
@@ -190,6 +193,14 @@ export function renderSceneAtTime(
   resolved.sort((a, b) => a.cy - b.cy);
 
   const hits: RenderedActorHit[] = [];
+  let selectedDrawBox: {
+    bx0: number;
+    by0: number;
+    bx1: number;
+    by1: number;
+    corners: Array<{ x: number; y: number }>;
+    handleR: number;
+  } | null = null;
 
   for (const item of resolved) {
     const { actor, state, cx, cy } = item;
@@ -205,6 +216,7 @@ export function renderSceneAtTime(
       lipOpen: state.lipOpen,
       showBubble,
       dialogueText: actor.dialogue,
+      onCustomImageReady: options.onCustomImageReady,
     });
 
     const pad = 7;
@@ -227,28 +239,44 @@ export function renderSceneAtTime(
       handleR,
     });
 
-    // Draw glowing selection box + 4 corner resize handles strictly while editing
     if (options.isEditing && options.selectedActorId === actor.id) {
-      ctx.save();
-      ctx.shadowColor = 'rgba(245, 158, 11, 0.72)';
-      ctx.shadowBlur = 12;
-      ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = Math.max(2, width * 0.003);
-      ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
-      ctx.shadowBlur = 0;
-
-      // 4 corner resize handles
-      for (const corner of corners) {
-        ctx.fillStyle = '#FFFFFF';
-        ctx.strokeStyle = '#F59E0B';
-        ctx.lineWidth = Math.max(2, width * 0.0032);
-        ctx.beginPath();
-        ctx.arc(corner.x, corner.y, handleR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.restore();
+      selectedDrawBox = { bx0, by0, bx1, by1, corners, handleR };
     }
+  }
+
+  // 4. Scene Atmospheric & Particle Effects (live 60fps in stage + deterministic in 1080p export)
+  if (scene.effects && scene.effects.length > 0) {
+    drawSceneEffects2D(
+      ctx,
+      width,
+      height,
+      scene.effects,
+      scene.effectIntensity ?? 0.85,
+      options.effectTime ?? localTime
+    );
+  }
+
+  // 5. Crisp Glowing Selection Box & 4 Corner Resize Handles above effects strictly while editing
+  if (selectedDrawBox) {
+    const { bx0, by0, bx1, by1, corners, handleR } = selectedDrawBox;
+    ctx.save();
+    ctx.shadowColor = 'rgba(245, 158, 11, 0.72)';
+    ctx.shadowBlur = 12;
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = Math.max(2, width * 0.003);
+    ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+    ctx.shadowBlur = 0;
+
+    for (const corner of corners) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = Math.max(2, width * 0.0032);
+      ctx.beginPath();
+      ctx.arc(corner.x, corner.y, handleR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   return hits;

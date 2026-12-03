@@ -16,27 +16,59 @@ export type Character2DKind =
   | 'boy'
   | 'girl'
   | 'teacher'
+  | 'teacherFemale'
   | 'businessman'
   | 'doctor'
+  | 'nurse'
   | 'police'
+  | 'farmer'
+  | 'chef'
+  | 'shopkeeper'
+  | 'studentBoy'
+  | 'studentGirl'
   | 'villagerMan'
   | 'villagerWoman'
   | 'kid'
+  | 'baby'
   | 'grandfather'
   | 'superhero'
   | 'princess'
+  | 'monster'
   | 'dog'
-  | 'cat';
+  | 'cat'
+  | 'bird'
+  | 'cow'
+  | 'lion'
+  | 'customSprite';
 
 export type Prop2DKind =
   | 'table'
+  | 'diningTable'
   | 'chair'
+  | 'sofa'
+  | 'bed'
+  | 'tv'
   | 'car'
+  | 'bus'
+  | 'bicycle'
+  | 'motorcycle'
+  | 'boat'
+  | 'villageHut'
+  | 'cityBuilding'
   | 'tree'
+  | 'flower'
   | 'phone'
   | 'laptop'
   | 'schoolBoard'
-  | 'speechBubble';
+  | 'foodPlate'
+  | 'teaCup'
+  | 'moneyBag'
+  | 'giftBox'
+  | 'football'
+  | 'umbrella'
+  | 'fireCamp'
+  | 'speechBubble'
+  | 'customSprite';
 
 export type Actor2DType = 'character' | 'prop';
 
@@ -49,14 +81,47 @@ export type Animation2DState =
   | 'Wave'
   | 'Point'
   | 'Dance'
-  | 'Jump';
+  | 'Jump'
+  | 'Eat'
+  | 'Drink'
+  | 'Sleep'
+  | 'Read Book'
+  | 'Write'
+  | 'Phone Call'
+  | 'Clap'
+  | 'Think'
+  | 'Scared / Shiver'
+  | 'Fight / Punch'
+  | 'Fall Down'
+  | 'Pray / Namaste'
+  | 'Drive'
+  | 'Exercise'
+  | 'Fly';
 
 export type Expression2D =
   | 'Happy'
   | 'Sad'
   | 'Angry'
+  | 'Laughing'
+  | 'Cry'
   | 'Surprised'
-  | 'Laughing';
+  | 'Scared'
+  | 'Love Eyes';
+
+export type Effect2DId =
+  | 'day'
+  | 'night'
+  | 'rain'
+  | 'snow'
+  | 'smoke'
+  | 'wind'
+  | 'ice'
+  | 'love'
+  | 'balloons'
+  | 'lightning'
+  | 'fire'
+  | 'confetti'
+  | 'sparkles';
 
 export interface SceneAudioTrack {
   url: string;
@@ -74,6 +139,8 @@ export interface SceneActor2D {
   actorType: Actor2DType;
   kind: Character2DKind | Prop2DKind;
   name: string;
+  /** Optional custom uploaded PNG/WebP/photo image URL */
+  customImageUrl?: string;
   /** Normalized horizontal position across stage (0..1, default 0.5) */
   x: number;
   /** Normalized vertical ground/anchor position across stage (0..1, default ~0.83) */
@@ -116,6 +183,16 @@ export interface Scene2D {
   bgm?: SceneAudioTrack | null;
   /** Background music volume 0..1 (default 0.35) */
   bgmVolume?: number;
+  /** Active animated atmospheric & particle effects */
+  effects?: Effect2DId[];
+  /** Particle / atmospheric intensity multiplier (0.4 = Low, 0.85 = Med, 1.35 = High) */
+  effectIntensity?: number;
+  /** Original prompt saved by AI Director for instant Rebuild / Edit & Rebuild */
+  aiPromptText?: string;
+  /** Character kinds/IDs selected in AI Director for this scene */
+  selectedCharacterIds?: string[];
+  /** Incremented on each Rebuild (Same) call so variations stay fresh */
+  aiVariationCount?: number;
 }
 
 export interface ExportProgress {
@@ -217,15 +294,27 @@ export const CHARACTER_2D_META: Record<
 > = {
   boy: {
     label: 'Boy',
-    role: 'Student',
+    role: 'Casual',
     defaultColor: '#3B82F6',
     swatches: ['#3B82F6', '#EF4444', '#10B981', '#F59E0B', '#6366F1'],
   },
   girl: {
     label: 'Girl',
-    role: 'Student',
+    role: 'Casual',
     defaultColor: '#EC4899',
     swatches: ['#EC4899', '#8B5CF6', '#F59E0B', '#14B8A6', '#EF4444'],
+  },
+  studentBoy: {
+    label: 'Student Boy',
+    role: 'School',
+    defaultColor: '#1D4ED8',
+    swatches: ['#1D4ED8', '#0284C7', '#15803D', '#7C3AED', '#B91C1C'],
+  },
+  studentGirl: {
+    label: 'Student Girl',
+    role: 'School',
+    defaultColor: '#2563EB',
+    swatches: ['#2563EB', '#DB2777', '#059669', '#7C3AED', '#D97706'],
   },
   teacher: {
     label: 'Teacher',
@@ -233,9 +322,15 @@ export const CHARACTER_2D_META: Record<
     defaultColor: '#0EA5E9',
     swatches: ['#0EA5E9', '#059669', '#7C3AED', '#D97706', '#475569'],
   },
+  teacherFemale: {
+    label: 'Teacher (F)',
+    role: 'Educator',
+    defaultColor: '#9333EA',
+    swatches: ['#9333EA', '#0284C7', '#E11D48', '#0D9488', '#D97706'],
+  },
   businessman: {
     label: 'Businessman',
-    role: 'Corporate',
+    role: 'Office',
     defaultColor: '#1E293B',
     swatches: ['#1E293B', '#1D4ED8', '#334155', '#7C2D12', '#0F766E'],
   },
@@ -245,11 +340,35 @@ export const CHARACTER_2D_META: Record<
     defaultColor: '#06B6D4',
     swatches: ['#06B6D4', '#2563EB', '#10B981', '#EC4899', '#6366F1'],
   },
+  nurse: {
+    label: 'Nurse',
+    role: 'Medical',
+    defaultColor: '#38BDF8',
+    swatches: ['#38BDF8', '#EC4899', '#10B981', '#8B5CF6', '#14B8A6'],
+  },
   police: {
     label: 'Police',
     role: 'Officer',
     defaultColor: '#1D4ED8',
     swatches: ['#1D4ED8', '#1E3A8A', '#0F172A', '#0369A1', '#3B82F6'],
+  },
+  farmer: {
+    label: 'Farmer',
+    role: 'Village',
+    defaultColor: '#16A34A',
+    swatches: ['#16A34A', '#CA8A04', '#B45309', '#0284C7', '#DC2626'],
+  },
+  chef: {
+    label: 'Chef',
+    role: 'Kitchen',
+    defaultColor: '#F8FAFC',
+    swatches: ['#F8FAFC', '#EF4444', '#F59E0B', '#3B82F6', '#10B981'],
+  },
+  shopkeeper: {
+    label: 'Shopkeeper',
+    role: 'Market',
+    defaultColor: '#0D9488',
+    swatches: ['#0D9488', '#D97706', '#2563EB', '#B91C1C', '#7C3AED'],
   },
   villagerMan: {
     label: 'Villager Man',
@@ -269,6 +388,12 @@ export const CHARACTER_2D_META: Record<
     defaultColor: '#22C55E',
     swatches: ['#22C55E', '#F59E0B', '#3B82F6', '#EC4899', '#EF4444'],
   },
+  baby: {
+    label: 'Baby',
+    role: 'Toddler',
+    defaultColor: '#F472B6',
+    swatches: ['#F472B6', '#38BDF8', '#FACC15', '#4ADE80', '#A78BFA'],
+  },
   grandfather: {
     label: 'Grandfather',
     role: 'Elder',
@@ -287,6 +412,12 @@ export const CHARACTER_2D_META: Record<
     defaultColor: '#EC4899',
     swatches: ['#EC4899', '#A855F7', '#38BDF8', '#F59E0B', '#F43F5E'],
   },
+  monster: {
+    label: 'Monster',
+    role: 'Fantasy',
+    defaultColor: '#8B5CF6',
+    swatches: ['#8B5CF6', '#10B981', '#06B6D4', '#EC4899', '#F59E0B'],
+  },
   dog: {
     label: 'Cute Dog',
     role: 'Pet',
@@ -299,6 +430,30 @@ export const CHARACTER_2D_META: Record<
     defaultColor: '#F59E0B',
     swatches: ['#F59E0B', '#E2E8F0', '#475569', '#EA580C', '#1E293B'],
   },
+  bird: {
+    label: 'Bird / Crow',
+    role: 'Sky',
+    defaultColor: '#1E293B',
+    swatches: ['#1E293B', '#38BDF8', '#EF4444', '#FACC15', '#22C55E'],
+  },
+  cow: {
+    label: 'Cow',
+    role: 'Farm',
+    defaultColor: '#F8FAFC',
+    swatches: ['#F8FAFC', '#D97706', '#92400E', '#E2E8F0', '#FDE68A'],
+  },
+  lion: {
+    label: 'Lion / Tiger',
+    role: 'Wild',
+    defaultColor: '#F59E0B',
+    swatches: ['#F59E0B', '#EA580C', '#D97706', '#B45309', '#FBBF24'],
+  },
+  customSprite: {
+    label: 'Custom Photo',
+    role: 'Upload',
+    defaultColor: '#38BDF8',
+    swatches: ['#38BDF8', '#F59E0B', '#EC4899', '#10B981', '#FFFFFF'],
+  },
 };
 
 export const PROP_2D_META: Record<
@@ -306,13 +461,32 @@ export const PROP_2D_META: Record<
   { label: string; defaultColor: string }
 > = {
   table: { label: 'Table', defaultColor: '#B45309' },
+  diningTable: { label: 'Dining Table', defaultColor: '#92400E' },
   chair: { label: 'Chair', defaultColor: '#92400E' },
+  sofa: { label: 'Sofa', defaultColor: '#0F766E' },
+  bed: { label: 'Bed', defaultColor: '#3B82F6' },
+  tv: { label: 'TV', defaultColor: '#1E293B' },
   car: { label: 'Car', defaultColor: '#EF4444' },
+  bus: { label: 'Bus', defaultColor: '#F59E0B' },
+  bicycle: { label: 'Bicycle', defaultColor: '#0EA5E9' },
+  motorcycle: { label: 'Motorcycle', defaultColor: '#DC2626' },
+  boat: { label: 'Boat', defaultColor: '#B45309' },
+  villageHut: { label: 'Village Hut', defaultColor: '#D97706' },
+  cityBuilding: { label: 'Building', defaultColor: '#64748B' },
   tree: { label: 'Tree', defaultColor: '#22C55E' },
+  flower: { label: 'Flower', defaultColor: '#EC4899' },
   phone: { label: 'Phone', defaultColor: '#1E293B' },
   laptop: { label: 'Laptop', defaultColor: '#64748B' },
   schoolBoard: { label: 'School Board', defaultColor: '#15803D' },
+  foodPlate: { label: 'Food Plate', defaultColor: '#F97316' },
+  teaCup: { label: 'Tea Cup', defaultColor: '#38BDF8' },
+  moneyBag: { label: 'Money Bag', defaultColor: '#EAB308' },
+  giftBox: { label: 'Gift Box', defaultColor: '#EC4899' },
+  football: { label: 'Football', defaultColor: '#F8FAFC' },
+  umbrella: { label: 'Umbrella', defaultColor: '#EF4444' },
+  fireCamp: { label: 'Fire Camp', defaultColor: '#F97316' },
   speechBubble: { label: 'Speech Bubble', defaultColor: '#FFFFFF' },
+  customSprite: { label: 'Custom Prop', defaultColor: '#38BDF8' },
 };
 
 export const CHARACTER_ANIMATIONS_2D: Animation2DState[] = [
@@ -325,6 +499,21 @@ export const CHARACTER_ANIMATIONS_2D: Animation2DState[] = [
   'Point',
   'Dance',
   'Jump',
+  'Eat',
+  'Drink',
+  'Sleep',
+  'Read Book',
+  'Write',
+  'Phone Call',
+  'Clap',
+  'Think',
+  'Scared / Shiver',
+  'Fight / Punch',
+  'Fall Down',
+  'Pray / Namaste',
+  'Drive',
+  'Exercise',
+  'Fly',
 ];
 
 export const PROP_ANIMATIONS_2D: Animation2DState[] = [
@@ -333,40 +522,95 @@ export const PROP_ANIMATIONS_2D: Animation2DState[] = [
   'Run',
   'Dance',
   'Jump',
+  'Fly',
+  'Drive',
 ];
 
 export const EXPRESSIONS_2D: Expression2D[] = [
   'Happy',
   'Sad',
   'Angry',
-  'Surprised',
   'Laughing',
+  'Cry',
+  'Surprised',
+  'Scared',
+  'Love Eyes',
 ];
 
-export const CHARACTER_KINDS_LIST: Character2DKind[] = [
+export const CHARACTER_KINDS_LIST: Exclude<Character2DKind, 'customSprite'>[] = [
   'boy',
   'girl',
+  'studentBoy',
+  'studentGirl',
   'teacher',
+  'teacherFemale',
   'businessman',
   'doctor',
+  'nurse',
   'police',
+  'farmer',
+  'chef',
+  'shopkeeper',
   'villagerMan',
   'villagerWoman',
   'kid',
+  'baby',
   'grandfather',
   'superhero',
   'princess',
+  'monster',
   'dog',
   'cat',
+  'bird',
+  'cow',
+  'lion',
 ];
 
-export const PROP_KINDS_LIST: Prop2DKind[] = [
+export const PROP_KINDS_LIST: Exclude<Prop2DKind, 'customSprite'>[] = [
   'table',
+  'diningTable',
   'chair',
+  'sofa',
+  'bed',
+  'tv',
   'car',
+  'bus',
+  'bicycle',
+  'motorcycle',
+  'boat',
+  'villageHut',
+  'cityBuilding',
   'tree',
+  'flower',
   'phone',
   'laptop',
   'schoolBoard',
+  'foodPlate',
+  'teaCup',
+  'moneyBag',
+  'giftBox',
+  'football',
+  'umbrella',
+  'fireCamp',
   'speechBubble',
+];
+
+export const EFFECTS_2D_META: Array<{
+  id: Effect2DId;
+  label: string;
+  emoji: string;
+}> = [
+  { id: 'day', label: 'Day Sunbeams', emoji: '☀️' },
+  { id: 'night', label: 'Starry Night', emoji: '🌙' },
+  { id: 'rain', label: 'Rain', emoji: '🌧️' },
+  { id: 'snow', label: 'Snow', emoji: '❄️' },
+  { id: 'smoke', label: 'Smoke / Fog', emoji: '🌫️' },
+  { id: 'wind', label: 'Wind & Leaves', emoji: '💨' },
+  { id: 'ice', label: 'Ice / Frost', emoji: '🧊' },
+  { id: 'love', label: 'Love Hearts', emoji: '❤️' },
+  { id: 'balloons', label: 'Balloons', emoji: '🎈' },
+  { id: 'lightning', label: 'Lightning', emoji: '⚡' },
+  { id: 'fire', label: 'Fire / Sparks', emoji: '🔥' },
+  { id: 'confetti', label: 'Confetti', emoji: '🎉' },
+  { id: 'sparkles', label: 'Magic Sparkles', emoji: '✨' },
 ];

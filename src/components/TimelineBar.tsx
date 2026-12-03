@@ -8,10 +8,13 @@ import {
   Minimize2,
   Music,
   Pause,
+  Pencil,
   Play,
   Plus,
   Redo2,
+  RefreshCw,
   SkipBack,
+  Sparkles,
   Trash2,
   Undo2,
   Users,
@@ -31,6 +34,7 @@ interface TimelineBarProps {
   canRedo: boolean;
   isFullscreen: boolean;
   noticeText?: string | null;
+  rebuildingSceneId?: string | null;
   onUndo: () => void;
   onRedo: () => void;
   onToggleFullscreen: () => void;
@@ -42,6 +46,8 @@ interface TimelineBarProps {
   onDuplicateScene: (id: string) => void;
   onReorderScene: (id: string, dir: -1 | 1) => void;
   onDeleteScene: (id: string) => void;
+  onRebuildSceneSame?: (sceneId: string) => void;
+  onEditAndRebuildScene?: (sceneId: string) => void;
   onUpdateActorTiming: (
     actorId: string,
     startTime: number,
@@ -205,6 +211,7 @@ export function TimelineBar({
   canRedo,
   isFullscreen,
   noticeText,
+  rebuildingSceneId,
   onUndo,
   onRedo,
   onToggleFullscreen,
@@ -216,6 +223,8 @@ export function TimelineBar({
   onDuplicateScene,
   onReorderScene,
   onDeleteScene,
+  onRebuildSceneSame,
+  onEditAndRebuildScene,
   onUpdateActorTiming,
   onDeleteActor,
   onTogglePlayStory,
@@ -487,6 +496,8 @@ export function TimelineBar({
             >
               {sceneLayouts.map(({ scene, index, leftPx, widthPx }) => {
                 const isActive = scene.id === activeSceneId;
+                const isAiScene = Boolean(scene.aiPromptText?.trim());
+                const isRebuildingThis = rebuildingSceneId === scene.id;
                 const hasAudio =
                   Boolean(scene.audio) ||
                   Boolean(scene.bgm) ||
@@ -509,79 +520,132 @@ export function TimelineBar({
                       }
                     }}
                     style={{ left: `${leftPx}px`, width: `${widthPx - 2}px` }}
-                    className={`absolute top-1 bottom-1 rounded-lg px-2.5 border flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
+                    className={`absolute top-1 bottom-1 rounded-lg px-2 border flex items-center justify-between gap-1 cursor-pointer transition-colors ${
                       isActive
-                        ? 'bg-[#1D263A] border-amber-500/85 text-amber-200'
-                        : 'bg-[#141A28] border-white/12 text-slate-300 hover:border-white/25'
+                        ? isAiScene
+                          ? 'bg-[#1D1B38] border-violet-400 text-amber-200'
+                          : 'bg-[#1D263A] border-amber-500/85 text-amber-200'
+                        : isAiScene
+                          ? 'bg-[#17152B] border-violet-500/45 text-violet-100 hover:border-violet-400/75'
+                          : 'bg-[#141A28] border-white/12 text-slate-300 hover:border-white/25'
                     }`}
                   >
-                    <div className="min-w-0 flex items-center gap-1.5">
+                    <div className="min-w-0 flex items-center gap-1">
+                      {isAiScene && (
+                        <Sparkles className="w-3 h-3 text-violet-300 shrink-0" />
+                      )}
                       <span className="text-xs font-bold truncate">
                         {scene.title || `Scene ${index + 1}`}
                       </span>
                       <span className="text-[10px] font-mono-tabular text-amber-400 shrink-0">
                         {scene.duration}s
                       </span>
-                      <span className="hidden md:inline text-[10px] text-slate-400 truncate max-w-[100px]">
-                        · {bgLabel}
-                      </span>
+                      {!isAiScene && (
+                        <span className="hidden md:inline text-[10px] text-slate-400 truncate max-w-[90px]">
+                          · {bgLabel}
+                        </span>
+                      )}
                       {hasAudio && (
                         <Volume2 className="w-3 h-3 text-emerald-400 shrink-0" />
                       )}
                     </div>
 
-                    {isActive && widthPx >= 135 && (
-                      <div className="flex items-center gap-0.5 shrink-0">
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {isAiScene && onRebuildSceneSame && (
                         <button
                           type="button"
-                          disabled={index === 0}
+                          disabled={Boolean(rebuildingSceneId)}
+                          onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
-                            onReorderScene(scene.id, -1);
+                            onRebuildSceneSame(scene.id);
                           }}
-                          title="Move scene left"
-                          className="p-1 rounded hover:bg-white/10 disabled:opacity-25 text-slate-300 cursor-pointer"
+                          title="Rebuild (Same Prompt)"
+                          aria-label="Rebuild same prompt"
+                          className="h-6 px-1.5 rounded bg-violet-500/25 hover:bg-violet-500/45 disabled:opacity-45 text-violet-100 text-[10px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
                         >
-                          <ChevronLeft className="w-3.5 h-3.5" />
+                          <RefreshCw
+                            className={`w-3 h-3 ${isRebuildingThis ? 'animate-spin' : ''}`}
+                          />
+                          {widthPx >= 250 && (
+                            <span className="hidden sm:inline">Rebuild</span>
+                          )}
                         </button>
+                      )}
+
+                      {isAiScene && onEditAndRebuildScene && (
                         <button
                           type="button"
-                          disabled={index === scenes.length - 1}
+                          disabled={Boolean(rebuildingSceneId)}
+                          onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
-                            onReorderScene(scene.id, 1);
+                            onEditAndRebuildScene(scene.id);
                           }}
-                          title="Move scene right"
-                          className="p-1 rounded hover:bg-white/10 disabled:opacity-25 text-slate-300 cursor-pointer"
+                          title="Edit & Rebuild"
+                          aria-label="Edit and rebuild scene"
+                          className="h-6 px-1.5 rounded bg-amber-500/20 hover:bg-amber-500/40 disabled:opacity-45 text-amber-200 text-[10px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
                         >
-                          <ChevronRight className="w-3.5 h-3.5" />
+                          <Pencil className="w-3 h-3" />
+                          {widthPx >= 285 && (
+                            <span className="hidden sm:inline">Edit</span>
+                          )}
                         </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDuplicateScene(scene.id);
-                          }}
-                          title="Duplicate scene"
-                          className="p-1 rounded hover:bg-white/10 text-slate-300 cursor-pointer"
-                        >
-                          <Copy className="w-3 h-3" />
-                        </button>
-                        {scenes.length > 1 && (
+                      )}
+
+                      {isActive && widthPx >= 150 && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={index === 0}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onReorderScene(scene.id, -1);
+                            }}
+                            title="Move scene left"
+                            className="p-1 rounded hover:bg-white/10 disabled:opacity-25 text-slate-300 cursor-pointer"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={index === scenes.length - 1}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onReorderScene(scene.id, 1);
+                            }}
+                            title="Move scene right"
+                            className="p-1 rounded hover:bg-white/10 disabled:opacity-25 text-slate-300 cursor-pointer"
+                          >
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onDeleteScene(scene.id);
+                              onDuplicateScene(scene.id);
                             }}
-                            title="Delete scene"
-                            className="p-1 rounded hover:bg-rose-500/25 text-slate-300 hover:text-rose-300 cursor-pointer"
+                            title="Duplicate scene"
+                            className="p-1 rounded hover:bg-white/10 text-slate-300 cursor-pointer"
                           >
-                            <Trash2 className="w-3 h-3" />
+                            <Copy className="w-3 h-3" />
                           </button>
-                        )}
-                      </div>
-                    )}
+                          {scenes.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDeleteScene(scene.id);
+                              }}
+                              title="Delete scene"
+                              className="p-1 rounded hover:bg-rose-500/25 text-slate-300 hover:text-rose-300 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
                 );
               })}

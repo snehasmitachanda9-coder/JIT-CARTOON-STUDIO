@@ -3,6 +3,7 @@ import {
   Check,
   Footprints,
   Image as ImageIcon,
+  Loader2,
   Mic,
   Music,
   Plus,
@@ -14,6 +15,7 @@ import {
   Upload,
   UserPlus,
   Volume2,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -21,11 +23,16 @@ import {
   BACKGROUND_META,
   BackgroundId,
   CHARACTER_2D_META,
+  CHARACTER_ANIMATIONS_2D,
   CHARACTER_KINDS_LIST,
   Character2DKind,
   CustomBackground2D,
+  EFFECTS_2D_META,
+  Effect2DId,
+  EXPRESSIONS_2D,
   Expression2D,
   PROP_2D_META,
+  PROP_ANIMATIONS_2D,
   PROP_KINDS_LIST,
   Prop2DKind,
   Scene2D,
@@ -41,7 +48,9 @@ export type DockTab =
   | 'background'
   | 'action'
   | 'walk'
+  | 'effects'
   | 'voice'
+  | 'aiDirector'
   | null;
 
 interface BottomDockProps {
@@ -49,10 +58,24 @@ interface BottomDockProps {
   scene: Scene2D;
   selectedActor: SceneActor2D | null;
   walkPathStep: WalkPathStep;
+  aiTargetScene: Scene2D | null;
+  aiPromptDraft: string;
+  aiSelectedCharIds: string[];
+  isAiGenerating: boolean;
+  aiError: string | null;
+  onChangeAiPrompt: (text: string) => void;
+  onToggleAiChar: (charKind: string) => void;
+  onSetAiTargetSceneId: (sceneId: string | null) => void;
+  onSubmitAiDirector: () => void;
   onSetActiveTab: (tab: DockTab) => void;
   onSelectActor: (id: string) => void;
-  onSpawnCharacter: (kind: Character2DKind) => void;
-  onSpawnProp: (kind: Prop2DKind) => void;
+  onSpawnCharacter: (kind: Exclude<Character2DKind, 'customSprite'>) => void;
+  onSpawnProp: (kind: Exclude<Prop2DKind, 'customSprite'>) => void;
+  onSpawnCustomSprite: (
+    actorType: 'character' | 'prop',
+    name: string,
+    imageUrl: string
+  ) => void;
   onUpdateScene: (patch: Partial<Scene2D>) => void;
   onUpdateActor: (actorId: string, patch: Partial<SceneActor2D>) => void;
   onStartWalkPath: () => void;
@@ -62,38 +85,132 @@ interface BottomDockProps {
 
 const ALL_BACKGROUNDS = Object.keys(BACKGROUND_META) as BackgroundId[];
 
-const QUICK_ACTION_PILLS: Array<{
-  label: string;
-  kind: 'activity' | 'expression';
-  activity?: Animation2DState;
-  expression?: Expression2D;
-  emoji: string;
-}> = [
-  { label: 'Idle', kind: 'activity', activity: 'Idle', emoji: '🧍' },
-  { label: 'Walk', kind: 'activity', activity: 'Walk', emoji: '🚶' },
-  { label: 'Run', kind: 'activity', activity: 'Run', emoji: '🏃' },
-  { label: 'Talk', kind: 'activity', activity: 'Talk (Lip-Sync)', emoji: '🗣️' },
-  { label: 'Sit', kind: 'activity', activity: 'Sit', emoji: '🪑' },
-  { label: 'Wave', kind: 'activity', activity: 'Wave', emoji: '👋' },
-  { label: 'Dance', kind: 'activity', activity: 'Dance', emoji: '💃' },
-  { label: 'Jump', kind: 'activity', activity: 'Jump', emoji: '⬆️' },
-  { label: 'Point', kind: 'activity', activity: 'Point', emoji: '👉' },
-  { label: 'Angry', kind: 'expression', expression: 'Angry', emoji: '😠' },
-  { label: 'Laugh', kind: 'expression', expression: 'Laughing', emoji: '😂' },
-  { label: 'Cry', kind: 'expression', expression: 'Sad', emoji: '😢' },
-  { label: 'Happy', kind: 'expression', expression: 'Happy', emoji: '😊' },
-  { label: 'Surprised', kind: 'expression', expression: 'Surprised', emoji: '😮' },
-];
+const ACTIVITY_EMOJI: Record<Animation2DState, string> = {
+  Idle: '🧍',
+  Walk: '🚶',
+  Run: '🏃',
+  'Talk (Lip-Sync)': '🗣️',
+  Sit: '🪑',
+  Wave: '👋',
+  Point: '👉',
+  Dance: '💃',
+  Jump: '⬆️',
+  Eat: '🍽️',
+  Drink: '🥤',
+  Sleep: '😴',
+  'Read Book': '📖',
+  Write: '✍️',
+  'Phone Call': '📱',
+  Clap: '👏',
+  Think: '🤔',
+  'Scared / Shiver': '😰',
+  'Fight / Punch': '🥊',
+  'Fall Down': '🤸',
+  'Pray / Namaste': '🙏',
+  Drive: '🚗',
+  Exercise: '🏋️',
+  Fly: '🦸',
+};
+
+const ACTIVITY_SHORT_LABEL: Partial<Record<Animation2DState, string>> = {
+  'Talk (Lip-Sync)': 'Talk',
+  'Scared / Shiver': 'Shiver',
+  'Fight / Punch': 'Punch',
+  'Pray / Namaste': 'Namaste',
+};
+
+const EXPRESSION_META: Record<Expression2D, { label: string; emoji: string }> = {
+  Happy: { label: 'Happy', emoji: '😊' },
+  Sad: { label: 'Sad', emoji: '😢' },
+  Angry: { label: 'Angry', emoji: '😠' },
+  Laughing: { label: 'Laugh', emoji: '😂' },
+  Cry: { label: 'Cry', emoji: '😭' },
+  Surprised: { label: 'Surprised', emoji: '😮' },
+  Scared: { label: 'Scared', emoji: '😨' },
+  'Love Eyes': { label: 'Love', emoji: '😍' },
+};
+
+function cleanUploadedFilename(fileName: string, fallback: string): string {
+  const base = fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+  if (!base) return fallback;
+  return base.slice(0, 22);
+}
+
+function readAndOptimizeUploadedImage(
+  file: File,
+  maxDim: number,
+  preserveAlpha: boolean
+): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawUrl) {
+        resolve('');
+        return;
+      }
+      // Small files stay untouched to preserve exact pixels & speed
+      if (file.size <= 320_000) {
+        resolve(rawUrl);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const longest = Math.max(img.naturalWidth || 1, img.naturalHeight || 1);
+        if (longest <= maxDim && file.size <= 500_000) {
+          resolve(rawUrl);
+          return;
+        }
+        const scale = Math.min(1, maxDim / longest);
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawUrl);
+          return;
+        }
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const isTransparentType =
+          preserveAlpha ||
+          file.type === 'image/png' ||
+          file.type === 'image/webp';
+        resolve(
+          isTransparentType
+            ? canvas.toDataURL('image/png')
+            : canvas.toDataURL('image/jpeg', 0.88)
+        );
+      };
+      img.onerror = () => resolve(rawUrl);
+      img.src = rawUrl;
+    };
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+}
 
 export function BottomDock({
   activeTab,
   scene,
   selectedActor,
   walkPathStep,
+  aiTargetScene,
+  aiPromptDraft,
+  aiSelectedCharIds,
+  isAiGenerating,
+  aiError,
+  onChangeAiPrompt,
+  onToggleAiChar,
+  onSetAiTargetSceneId,
+  onSubmitAiDirector,
   onSetActiveTab,
   onSelectActor,
   onSpawnCharacter,
   onSpawnProp,
+  onSpawnCustomSprite,
   onUpdateScene,
   onUpdateActor,
   onStartWalkPath,
@@ -103,7 +220,10 @@ export function BottomDock({
   const [libraryFilter, setLibraryFilter] = useState<'characters' | 'props'>(
     'characters'
   );
+  const [customSpriteName, setCustomSpriteName] = useState<string>('');
   const bgFileRef = useRef<HTMLInputElement>(null);
+  const customCharFileRef = useRef<HTMLInputElement>(null);
+  const customPropFileRef = useRef<HTMLInputElement>(null);
   const voiceAudioRef = useRef<HTMLInputElement>(null);
   const bgmAudioRef = useRef<HTMLInputElement>(null);
 
@@ -141,15 +261,25 @@ export function BottomDock({
     onSetActiveTab(activeTab === tab ? null : tab);
   };
 
-  const handleUploadCustomBg = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = typeof reader.result === 'string' ? reader.result : '';
-      if (!url) return;
-      const customBackground: CustomBackground2D = { url, name: file.name };
-      onUpdateScene({ customBackground });
-    };
-    reader.readAsDataURL(file);
+  const handleUploadCustomBg = async (file: File) => {
+    const url = await readAndOptimizeUploadedImage(file, 1600, false);
+    if (!url) return;
+    const customBackground: CustomBackground2D = { url, name: file.name };
+    onUpdateScene({ customBackground });
+  };
+
+  const handleUploadCustomSprite = async (
+    file: File,
+    actorType: 'character' | 'prop'
+  ) => {
+    const url = await readAndOptimizeUploadedImage(file, 560, true);
+    if (!url) return;
+    const fallback = actorType === 'character' ? 'Custom Character' : 'Custom Prop';
+    const finalName = customSpriteName.trim()
+      ? customSpriteName.trim().slice(0, 24)
+      : cleanUploadedFilename(file.name, fallback);
+    onSpawnCustomSprite(actorType, finalName, url);
+    setCustomSpriteName('');
   };
 
   const handleUploadAudioFile = (file: File, target: 'voice' | 'bgm') => {
@@ -208,6 +338,18 @@ export function BottomDock({
     }
   };
 
+  const toggleSceneEffect = (effectId: Effect2DId) => {
+    const current = scene.effects || [];
+    const exists = current.includes(effectId);
+    const next = exists
+      ? current.filter((e) => e !== effectId)
+      : [...current, effectId];
+    onUpdateScene({
+      effects: next,
+      effectIntensity: scene.effectIntensity ?? 0.85,
+    });
+  };
+
   const currentSwatches =
     selectedActor && selectedActor.actorType === 'character'
       ? CHARACTER_2D_META[selectedActor.kind as Character2DKind]?.swatches || [
@@ -258,31 +400,34 @@ export function BottomDock({
     );
   };
 
-  const visibleActionPills =
+  const activeEffects = scene.effects || [];
+  const effectIntensity = scene.effectIntensity ?? 0.85;
+  const visibleActivities =
     selectedActor?.actorType === 'prop'
-      ? QUICK_ACTION_PILLS.filter(
-          (p) =>
-            p.kind === 'activity' &&
-            (p.activity === 'Idle' ||
-              p.activity === 'Walk' ||
-              p.activity === 'Run' ||
-              p.activity === 'Dance' ||
-              p.activity === 'Jump')
-        )
-      : QUICK_ACTION_PILLS;
+      ? PROP_ANIMATIONS_2D
+      : CHARACTER_ANIMATIONS_2D;
 
   return (
     <footer className="shrink-0 bg-[#111622] border-t border-white/12 z-30 flex flex-col">
-      {/* Docked Beginner-Friendly Drawer */}
+      {/* Docked Drawer */}
       {activeTab !== null && (
-        <div className="max-h-[28dvh] min-h-[136px] border-b border-white/10 bg-[#0D121C] flex flex-col overflow-hidden">
+        <div
+          className={`${
+            activeTab === 'aiDirector' ? 'max-h-[42dvh]' : 'max-h-[32dvh]'
+          } min-h-[144px] border-b border-white/10 bg-[#0D121C] flex flex-col overflow-hidden`}
+        >
           <div className="h-9 px-3 border-b border-white/8 bg-[#121928] flex items-center justify-between gap-2 shrink-0">
             <span className="text-xs font-bold text-amber-300 truncate">
-              {activeTab === 'library' && 'Tap a Character or Prop to Add to Stage'}
+              {activeTab === 'library' && 'Characters, Props & Custom Image Upload'}
               {activeTab === 'background' && 'Scene Background & Photo Upload'}
-              {activeTab === 'action' && 'Action & Facial Expression'}
+              {activeTab === 'action' && '24 Actions & 8 Facial Expressions'}
               {activeTab === 'walk' && 'Walk Path (Start Point → Destination)'}
+              {activeTab === 'effects' && 'Scene Weather & Animated Effects'}
               {activeTab === 'voice' && 'Voiceover, Lip-Sync & Music'}
+              {activeTab === 'aiDirector' &&
+                (aiTargetScene
+                  ? `AI Director ✨ — Edit & Rebuild "${aiTargetScene.title}"`
+                  : 'AI Director ✨ — Prompt to Animated Scene (Bangla / English)')}
             </span>
             <button
               type="button"
@@ -298,10 +443,10 @@ export function BottomDock({
           </div>
 
           <div className="p-2.5 sm:p-3 overflow-y-auto studio-scroll flex-1 space-y-2.5">
-            {/* 1. + CHARACTER (LIBRARY) */}
+            {/* 1. + CHARACTER & PROPS + CUSTOM SPRITE UPLOAD */}
             {activeTab === 'library' && (
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setLibraryFilter('characters')}
@@ -324,10 +469,77 @@ export function BottomDock({
                   >
                     Props ({PROP_KINDS_LIST.length})
                   </button>
+
+                  {/* Custom Sprite Optional Name + Direct Upload Trigger */}
+                  <div className="flex items-center gap-1.5 ml-auto flex-1 sm:flex-initial justify-end">
+                    <input
+                      type="text"
+                      value={customSpriteName}
+                      onChange={(e) => setCustomSpriteName(e.target.value)}
+                      placeholder={
+                        libraryFilter === 'characters'
+                          ? 'Optional character name...'
+                          : 'Optional prop name...'
+                      }
+                      maxLength={24}
+                      className="h-9 px-2.5 rounded-lg bg-[#080C14] border border-white/12 text-xs text-slate-100 placeholder:text-slate-500 w-36 sm:w-44 focus:outline-none focus:border-sky-400"
+                    />
+                    <input
+                      ref={customCharFileRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleUploadCustomSprite(f, 'character');
+                        e.target.value = '';
+                      }}
+                    />
+                    <input
+                      ref={customPropFileRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleUploadCustomSprite(f, 'prop');
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        libraryFilter === 'characters'
+                          ? customCharFileRef.current?.click()
+                          : customPropFileRef.current?.click()
+                      }
+                      className="h-9 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {libraryFilter === 'characters'
+                          ? '+ Upload Custom Character'
+                          : '+ Upload Custom Prop'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
                 {libraryFilter === 'characters' ? (
-                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+                  <div className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-9 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => customCharFileRef.current?.click()}
+                      className="p-1.5 rounded-xl bg-sky-500/12 hover:bg-sky-500/22 border border-dashed border-sky-400/65 flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <div className="w-12 h-12 rounded-lg bg-sky-500/15 flex items-center justify-center text-sky-300">
+                        <Upload className="w-5 h-5" />
+                      </div>
+                      <span className="text-[10px] font-bold text-sky-200 truncate w-full text-center">
+                        + Custom Photo
+                      </span>
+                    </button>
+
                     {CHARACTER_KINDS_LIST.map((kind) => {
                       const meta = CHARACTER_2D_META[kind];
                       const thumb = actorThumbs[`character:${kind}`];
@@ -355,7 +567,20 @@ export function BottomDock({
                     })}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+                  <div className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-9 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => customPropFileRef.current?.click()}
+                      className="p-1.5 rounded-xl bg-sky-500/12 hover:bg-sky-500/22 border border-dashed border-sky-400/65 flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <div className="w-12 h-12 rounded-lg bg-sky-500/15 flex items-center justify-center text-sky-300">
+                        <Upload className="w-5 h-5" />
+                      </div>
+                      <span className="text-[10px] font-bold text-sky-200 truncate w-full text-center">
+                        + Custom Prop
+                      </span>
+                    </button>
+
                     {PROP_KINDS_LIST.map((kind) => {
                       const meta = PROP_2D_META[kind];
                       const thumb = actorThumbs[`prop:${kind}`];
@@ -397,7 +622,7 @@ export function BottomDock({
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
-                      if (f) handleUploadCustomBg(f);
+                      if (f) void handleUploadCustomBg(f);
                       e.target.value = '';
                     }}
                   />
@@ -407,7 +632,7 @@ export function BottomDock({
                     className="min-h-[40px] px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold flex items-center gap-2 cursor-pointer"
                   >
                     <Upload className="w-4 h-4" />
-                    <span>Upload Photo</span>
+                    <span>+ Upload Custom Background</span>
                   </button>
                   {scene.customBackground && (
                     <button
@@ -422,7 +647,8 @@ export function BottomDock({
 
                   <div className="flex items-center gap-2 ml-auto bg-[#151D2E] px-3 py-1.5 rounded-xl border border-white/10">
                     <span className="text-xs text-slate-300 whitespace-nowrap">
-                      Scene Length: <strong className="text-amber-300">{scene.duration}s</strong>
+                      Scene Length:{' '}
+                      <strong className="text-amber-300">{scene.duration}s</strong>
                     </span>
                     <input
                       type="range"
@@ -478,55 +704,84 @@ export function BottomDock({
               </div>
             )}
 
-            {/* 3. ACTION & FACE */}
+            {/* 3. ACTION & FACE (24 ACTIVITIES + 8 EXPRESSIONS) */}
             {activeTab === 'action' && (
               <div className="space-y-2.5">
                 {renderActorSelectorRow()}
                 {selectedActor && (
                   <>
-                    <div className="flex flex-wrap gap-1.5">
-                      {visibleActionPills.map((pill) => {
-                        const isActive =
-                          pill.kind === 'activity'
-                            ? selectedActor.activity === pill.activity
-                            : selectedActor.expression === pill.expression;
-                        return (
-                          <button
-                            key={pill.label}
-                            type="button"
-                            onClick={() => {
-                              if (pill.kind === 'activity' && pill.activity) {
-                                onUpdateActor(selectedActor.id, {
-                                  activity: pill.activity,
-                                });
-                              } else if (
-                                pill.kind === 'expression' &&
-                                pill.expression
-                              ) {
-                                onUpdateActor(selectedActor.id, {
-                                  expression: pill.expression,
-                                });
+                    {/* Activities */}
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                        Activities ({visibleActivities.length})
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {visibleActivities.map((act) => {
+                          const isActive = selectedActor.activity === act;
+                          return (
+                            <button
+                              key={act}
+                              type="button"
+                              onClick={() =>
+                                onUpdateActor(selectedActor.id, { activity: act })
                               }
-                            }}
-                            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition-colors ${
-                              isActive
-                                ? pill.kind === 'expression'
-                                  ? 'bg-sky-500 text-slate-950 border-sky-400'
-                                  : 'bg-amber-500 text-slate-950 border-amber-400'
-                                : 'bg-[#151D2E] text-slate-100 border-white/10 hover:border-white/30'
-                            }`}
-                          >
-                            <span aria-hidden="true">{pill.emoji}</span>
-                            <span>{pill.label}</span>
-                          </button>
-                        );
-                      })}
+                              className={`min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                isActive
+                                  ? 'bg-amber-500 text-slate-950 border-amber-400'
+                                  : 'bg-[#151D2E] text-slate-100 border-white/10 hover:border-white/30'
+                              }`}
+                            >
+                              <span aria-hidden="true">{ACTIVITY_EMOJI[act]}</span>
+                              <span>{ACTIVITY_SHORT_LABEL[act] ?? act}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
+                    {/* Facial Expressions (for characters) */}
+                    {selectedActor.actorType === 'character' &&
+                      selectedActor.kind !== 'customSprite' && (
+                        <div>
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                            Facial Expressions ({EXPRESSIONS_2D.length})
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {EXPRESSIONS_2D.map((expr) => {
+                              const meta = EXPRESSION_META[expr];
+                              const isActive = selectedActor.expression === expr;
+                              return (
+                                <button
+                                  key={expr}
+                                  type="button"
+                                  onClick={() =>
+                                    onUpdateActor(selectedActor.id, {
+                                      expression: expr,
+                                    })
+                                  }
+                                  className={`min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                    isActive
+                                      ? 'bg-sky-500 text-slate-950 border-sky-400'
+                                      : 'bg-[#151D2E] text-slate-100 border-white/10 hover:border-white/30'
+                                  }`}
+                                >
+                                  <span aria-hidden="true">{meta.emoji}</span>
+                                  <span>{meta.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                    {/* Speed & Outfit Colors */}
                     <div className="flex flex-wrap items-center gap-3 pt-0.5">
                       <div className="flex items-center gap-2 bg-[#151D2E] px-3 py-1.5 rounded-xl border border-white/10">
                         <span className="text-xs text-slate-300">
-                          Speed <strong className="text-amber-300">{selectedActor.speed.toFixed(1)}x</strong>
+                          Speed{' '}
+                          <strong className="text-amber-300">
+                            {selectedActor.speed.toFixed(1)}x
+                          </strong>
                         </span>
                         <input
                           type="range"
@@ -543,32 +798,38 @@ export function BottomDock({
                         />
                       </div>
 
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] text-slate-400 mr-1">Outfit:</span>
-                        {currentSwatches.map((hex) => (
-                          <button
-                            key={hex}
-                            type="button"
-                            onClick={() =>
-                              onUpdateActor(selectedActor.id, { accentColor: hex })
-                            }
-                            style={{ backgroundColor: hex }}
-                            className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
-                              selectedActor.accentColor === hex
-                                ? 'border-white scale-110'
-                                : 'border-transparent opacity-80'
-                            }`}
-                            aria-label={`Color ${hex}`}
-                          />
-                        ))}
-                      </div>
+                      {selectedActor.kind !== 'customSprite' && (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] text-slate-400 mr-1">
+                            Color:
+                          </span>
+                          {currentSwatches.map((hex) => (
+                            <button
+                              key={hex}
+                              type="button"
+                              onClick={() =>
+                                onUpdateActor(selectedActor.id, {
+                                  accentColor: hex,
+                                })
+                              }
+                              style={{ backgroundColor: hex }}
+                              className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
+                                selectedActor.accentColor === hex
+                                  ? 'border-white scale-110'
+                                  : 'border-transparent opacity-80'
+                              }`}
+                              aria-label={`Color ${hex}`}
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </>
                 )}
               </div>
             )}
 
-            {/* 4. WALK PATH (2-TAP RECORD FLOW — NO CLUNKY ARROWS OR X/Y COORDINATES) */}
+            {/* 4. WALK PATH */}
             {activeTab === 'walk' && (
               <div className="space-y-2.5">
                 {renderActorSelectorRow()}
@@ -613,7 +874,9 @@ export function BottomDock({
                           }
                           className="min-h-[44px] px-3.5 rounded-xl bg-[#182235] hover:bg-[#22304B] border border-amber-400/40 text-amber-200 text-xs font-semibold cursor-pointer"
                         >
-                          Style: {selectedActor.activity === 'Run' ? 'Run 🏃' : 'Walk 🚶'} (Tap to Switch)
+                          Style:{' '}
+                          {selectedActor.activity === 'Run' ? 'Run 🏃' : 'Walk 🚶'}{' '}
+                          (Tap to Switch)
                         </button>
 
                         <button
@@ -638,7 +901,97 @@ export function BottomDock({
               </div>
             )}
 
-            {/* 5. VOICE & MUSIC */}
+            {/* 5. ANIMATED WEATHER & PARTICLE EFFECTS */}
+            {activeTab === 'effects' && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-slate-300 font-medium">
+                    Combine effects (e.g. Night + Rain + Lightning):
+                  </span>
+
+                  <div className="flex items-center gap-1.5 ml-auto bg-[#151D2E] px-2.5 py-1 rounded-xl border border-white/10">
+                    <span className="text-[11px] text-slate-300 font-semibold">
+                      Intensity:
+                    </span>
+                    {(
+                      [
+                        { label: 'Low', val: 0.45 },
+                        { label: 'Medium', val: 0.85 },
+                        { label: 'High', val: 1.35 },
+                      ] as const
+                    ).map((preset) => {
+                      const active = Math.abs(effectIntensity - preset.val) < 0.18;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() =>
+                            onUpdateScene({ effectIntensity: preset.val })
+                          }
+                          className={`px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                            active
+                              ? 'bg-amber-500 text-slate-950'
+                              : 'bg-white/8 text-slate-300 hover:bg-white/14'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                    <input
+                      type="range"
+                      min={0.3}
+                      max={1.5}
+                      step={0.05}
+                      value={effectIntensity}
+                      onChange={(e) =>
+                        onUpdateScene({
+                          effectIntensity: Number(e.target.value),
+                        })
+                      }
+                      aria-label="Effect intensity"
+                      className="w-20 accent-amber-500 cursor-pointer ml-1"
+                    />
+                  </div>
+
+                  {activeEffects.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateScene({ effects: [] })}
+                      className="h-8 px-2.5 rounded-lg bg-rose-500/18 hover:bg-rose-500/28 text-rose-300 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Clear ({activeEffects.length})</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-7 gap-2">
+                  {EFFECTS_2D_META.map((ef) => {
+                    const active = activeEffects.includes(ef.id);
+                    return (
+                      <button
+                        key={ef.id}
+                        type="button"
+                        onClick={() => toggleSceneEffect(ef.id)}
+                        className={`min-h-[46px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer transition-all ${
+                          active
+                            ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.3)]'
+                            : 'bg-[#151D2E] hover:bg-[#1E2A42] text-slate-100 border-white/10 hover:border-white/25'
+                        }`}
+                      >
+                        <span className="text-base leading-none shrink-0" aria-hidden="true">
+                          {ef.emoji}
+                        </span>
+                        <span className="truncate">{ef.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 6. VOICE & MUSIC */}
             {activeTab === 'voice' && (
               <div className="space-y-2.5">
                 {renderActorSelectorRow()}
@@ -768,41 +1121,193 @@ export function BottomDock({
                 )}
               </div>
             )}
+
+            {/* 7. AI DIRECTOR ✨ (GENERATE OR EDIT & REBUILD SCENE) */}
+            {activeTab === 'aiDirector' && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onSetAiTargetSceneId(null)}
+                      className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                        aiTargetScene === null
+                          ? 'bg-violet-500 text-white border-violet-300'
+                          : 'bg-[#151D2E] text-slate-300 border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      + New AI Scene
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSetAiTargetSceneId(scene.id)}
+                      className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                        aiTargetScene?.id === scene.id
+                          ? 'bg-amber-500 text-slate-950 border-amber-300'
+                          : 'bg-[#151D2E] text-slate-300 border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      Rebuild &ldquo;{scene.title}&rdquo; ({scene.duration}s)
+                    </button>
+                  </div>
+
+                  {!aiPromptDraft.trim() && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeAiPrompt(
+                            'গ্রামের রাস্তায় রাজু ও মিনা হাসিমুখে কথা বলছে, হঠাৎ ঝুম বৃষ্টি নামল এবং বাজ পড়ল।'
+                          )
+                        }
+                        className="h-7 px-2 rounded-lg bg-[#161F32] hover:bg-[#1E2B45] border border-white/10 text-[10px] text-sky-200 cursor-pointer"
+                      >
+                        বাংলা গল্প নমুনা
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeAiPrompt(
+                            'In a sunny park, a joyful superhero and dog dance together while balloons float in the sky.'
+                          )
+                        }
+                        className="h-7 px-2 rounded-lg bg-[#161F32] hover:bg-[#1E2B45] border border-white/10 text-[10px] text-amber-200 cursor-pointer"
+                      >
+                        English Sample
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <textarea
+                  rows={3}
+                  value={aiPromptDraft}
+                  onChange={(e) => onChangeAiPrompt(e.target.value)}
+                  maxLength={1500}
+                  placeholder="Describe your scene in Bangla or English (e.g. রাজু আর মিনা ক্লাসরুমে কথা বলছে, তারপর মিনা নাচতে শুরু করল...)"
+                  className="w-full px-3 py-2 rounded-xl bg-[#070A11] border border-violet-400/35 focus:border-violet-400 text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none resize-none"
+                />
+
+                {/* Cast Character Selection */}
+                <div className="space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Select Cast Characters ({aiSelectedCharIds.length} selected)
+                  </div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                    {CHARACTER_KINDS_LIST.map((kind) => {
+                      const active = aiSelectedCharIds.includes(kind);
+                      const meta = CHARACTER_2D_META[kind];
+                      const thumb = actorThumbs[`character:${kind}`];
+                      return (
+                        <button
+                          key={kind}
+                          type="button"
+                          onClick={() => onToggleAiChar(kind)}
+                          className={`min-h-[36px] pl-1.5 pr-2.5 py-1 rounded-xl border flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-violet-500/30 border-violet-300 text-white'
+                              : 'bg-[#151D2E] border-white/10 text-slate-300 hover:border-white/25'
+                          }`}
+                        >
+                          <div className="w-6 h-6 rounded-md bg-[#090D16] overflow-hidden shrink-0">
+                            {thumb && (
+                              <img
+                                src={thumb}
+                                alt={meta.label}
+                                className="w-full h-full object-contain"
+                              />
+                            )}
+                          </div>
+                          <span className="text-[11px] font-semibold whitespace-nowrap">
+                            {meta.label}
+                          </span>
+                          {active && (
+                            <Check className="w-3 h-3 text-emerald-300 shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {aiError && (
+                  <div className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200">
+                    {aiError}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={isAiGenerating || !aiPromptDraft.trim()}
+                    onClick={onSubmitAiDirector}
+                    className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-violet-500 to-amber-500 hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-bold text-xs sm:text-sm flex items-center gap-2 cursor-pointer shadow-md"
+                  >
+                    {isAiGenerating ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>
+                          {aiTargetScene ? 'Rebuilding Scene...' : 'Generating Scene...'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4" />
+                        <span>
+                          {aiTargetScene ? '✨ Rebuild Scene' : '✨ Generate Scene'}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* 5 Crystal-Clear Beginner-Friendly Bottom Toolbar Buttons */}
+      {/* 6 Crystal-Clear Bottom Toolbar Buttons */}
       <nav
         aria-label="Cartoon Studio Main Toolbar"
-        className="h-15 sm:h-16 px-2 sm:px-6 grid grid-cols-5 items-center gap-1 sm:gap-3 bg-[#111622] max-w-4xl w-full mx-auto"
+        className="h-15 sm:h-16 px-1.5 sm:px-4 grid grid-cols-6 items-center gap-1 sm:gap-2.5 bg-[#111622] max-w-5xl w-full mx-auto"
       >
         {(
           [
             {
               id: 'library',
               label: '+ Character',
-              icon: <UserPlus className="w-5 h-5" />,
+              icon: <UserPlus className="w-4 h-4 sm:w-5 sm:h-5" />,
+              badgeCount: 0,
             },
             {
               id: 'background',
               label: 'Background',
-              icon: <ImageIcon className="w-5 h-5" />,
+              icon: <ImageIcon className="w-4 h-4 sm:w-5 sm:h-5" />,
+              badgeCount: 0,
             },
             {
               id: 'action',
               label: 'Action & Face',
-              icon: <Smile className="w-5 h-5" />,
+              icon: <Smile className="w-4 h-4 sm:w-5 sm:h-5" />,
+              badgeCount: 0,
             },
             {
               id: 'walk',
               label: 'Walk Path',
-              icon: <Sparkles className="w-5 h-5" />,
+              icon: <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />,
+              badgeCount: 0,
+            },
+            {
+              id: 'effects',
+              label: 'Effects',
+              icon: <Wand2 className="w-4 h-4 sm:w-5 sm:h-5" />,
+              badgeCount: activeEffects.length,
             },
             {
               id: 'voice',
               label: 'Voice & Music',
-              icon: <Mic className="w-5 h-5" />,
+              icon: <Mic className="w-4 h-4 sm:w-5 sm:h-5" />,
+              badgeCount: 0,
             },
           ] as const
         ).map((item) => {
@@ -812,16 +1317,21 @@ export function BottomDock({
               key={item.id}
               type="button"
               onClick={() => handleTabToggle(item.id)}
-              className={`min-h-[48px] px-1.5 sm:px-3 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`relative min-h-[48px] px-1 sm:px-2.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer whitespace-nowrap ${
                 isActive
                   ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
                   : 'text-slate-200 hover:bg-white/8 hover:text-white'
               }`}
             >
               {item.icon}
-              <span className="text-[10px] sm:text-xs font-semibold tracking-tight truncate max-w-full">
+              <span className="text-[9.5px] sm:text-xs font-semibold tracking-tight truncate max-w-full">
                 {item.label}
               </span>
+              {item.badgeCount > 0 && !isActive && (
+                <span className="absolute top-1 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-slate-950 text-[9px] font-bold flex items-center justify-center">
+                  {item.badgeCount}
+                </span>
+              )}
             </button>
           );
         })}

@@ -6,6 +6,7 @@ import {
   Monitor,
   Save,
   Smartphone,
+  Sparkles,
   Square as SquareIcon,
   X,
 } from 'lucide-react';
@@ -16,6 +17,8 @@ interface TopHeaderProps {
   aspectRatio: AspectRatioMode;
   hasCreatedProject: boolean;
   isExporting: boolean;
+  isAiDirectorOpen?: boolean;
+  onOpenAiDirector: () => void;
   onChangeAspectRatio: (ratio: AspectRatioMode) => void;
   onNewProject: () => void;
   onSaveProject: () => void;
@@ -27,6 +30,8 @@ export function TopHeader({
   aspectRatio,
   hasCreatedProject,
   isExporting,
+  isAiDirectorOpen,
+  onOpenAiDirector,
   onChangeAspectRatio,
   onNewProject,
   onSaveProject,
@@ -68,8 +73,24 @@ export function TopHeader({
           </div>
         </div>
 
-        {/* Right: Aspect Ratio Toggle, Save, Help (?), and Export HD (↑) */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Right: AI Director, Aspect Ratio Toggle, Save, Help (?), and Export HD (↑) */}
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenAiDirector}
+            title="AI Director (Generate or Rebuild Cartoon Scene)"
+            aria-label="Open AI Director"
+            className={`h-8 px-2.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors border ${
+              isAiDirectorOpen
+                ? 'bg-violet-500 text-white border-violet-300 shadow-[0_0_12px_rgba(139,92,246,0.45)]'
+                : 'bg-violet-500/20 hover:bg-violet-500/32 text-violet-200 border-violet-400/45'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            <span className="sm:hidden">AI</span>
+            <span className="hidden sm:inline">AI Director</span>
+          </button>
+
           <button
             type="button"
             onClick={cycleAspectRatio}

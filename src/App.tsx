@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pencil, RefreshCw, Sparkles, X } from 'lucide-react';
 import {
   AspectRatioMode,
   BACKGROUND_META,
@@ -28,6 +29,12 @@ import {
 import { SceneBackgroundModal } from './components/SceneBackgroundModal';
 import { ExportModal } from './components/ExportModal';
 import { StudioAudioManager } from './utils/audioManager';
+import { preloadCustomSpriteImage } from './canvas2d/characters2d';
+import {
+  buildScene2DFromAiResult,
+  requestAiDirectedScene,
+  summarizeSceneForRebuild,
+} from './utils/aiDirector';
 import {
   deleteSavedProject2DFromStorage,
   downloadProject2DAsJson,
@@ -242,6 +249,20 @@ export function App() {
 
   const [activeTab, setActiveTab] = useState<DockTab>(null);
   const [walkPathStep, setWalkPathStep] = useState<WalkPathStep>(null);
+
+  // AI Director state
+  const [aiTargetSceneId, setAiTargetSceneId] = useState<string | null>(null);
+  const [aiPromptDraft, setAiPromptDraft] = useState<string>('');
+  const [aiSelectedCharIds, setAiSelectedCharIds] = useState<string[]>([
+    'boy',
+    'girl',
+  ]);
+  const [rebuildingSceneId, setRebuildingSceneId] = useState<string | null>(null);
+  const [isAiGenerating, setIsAiGenerating] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [dismissedPostAiBarSceneId, setDismissedPostAiBarSceneId] = useState<
+    string | null
+  >(null);
 
   const [savedProjects, setSavedProjects] = useState<SavedProjectRecord2D[]>(() =>
     loadSavedProjects2D()
@@ -723,6 +744,30 @@ export function App() {
     [activeScene, commitScenes, pushNotice]
   );
 
+  const handleSpawnCustomSprite = useCallback(
+    (actorType: 'character' | 'prop', name: string, imageUrl: string) => {
+      preloadCustomSpriteImage(imageUrl);
+      const offset = (activeScene.actors.length % 4) * 0.08 - 0.12;
+      const x = Math.max(0.18, Math.min(0.82, 0.5 + offset));
+      const y = BACKGROUND_META[activeScene.backgroundId]?.groundY ?? 0.84;
+      const actor = makeActor(actorType, 'customSprite', x, y, activeScene.duration, {
+        name,
+        customImageUrl: imageUrl,
+        activity: 'Idle',
+      });
+      commitScenes((prev) =>
+        prev.map((sc) =>
+          sc.id === activeScene.id
+            ? { ...sc, actors: [...sc.actors, actor] }
+            : sc
+        )
+      );
+      setSelectedActorId(actor.id);
+      pushNotice(`Added custom ${actorType} "${name}"`);
+    },
+    [activeScene, commitScenes, pushNotice]
+  );
+
   // Direct stage drag / pinch / button updates without flooding undo stack on every pointer pixel
   const handleMoveActor = useCallback(
     (actorId: string, x: number, y: number) => {
@@ -1019,6 +1064,189 @@ export function App() {
     []
   );
 
+  // AI Director handlers (Generate New, Rebuild Same, Edit & Rebuild)
+  const aiTargetScene = useMemo(
+    () =>
+      aiTargetSceneId
+        ? scenes.find((sc) => sc.id === aiTargetSceneId) || null
+        : null,
+    [aiTargetSceneId, scenes]
+  );
+
+  const runAiDirector = useCallback(
+    async (opts: {
+      targetSceneId: string | null;
+      promptText: string;
+      selectedCharacterIds: string[];
+      variationSeed: number;
+      previousSummary?: string;
+    }) => {
+      const cleanPrompt = opts.promptText.trim();
+      if (!cleanPrompt) {
+        setAiError('Please describe what happens in your cartoon scene.');
+        return;
+      }
+
+      const existing = opts.targetSceneId
+        ? scenes.find((s) => s.id === opts.targetSceneId) || null
+        : null;
+
+      setIsAiGenerating(true);
+      setRebuildingSceneId(existing ? existing.id : '__new__');
+      setAiError(null);
+      setIsPlaying(false);
+      audioManagerRef.current?.stop();
+
+      try {
+        const raw = await requestAiDirectedScene({
+          prompt: cleanPrompt,
+          selectedCharacterIds: opts.selectedCharacterIds,
+          variationSeed: opts.variationSeed,
+          targetDuration: existing ? existing.duration : undefined,
+          previousSummary: opts.previousSummary,
+        });
+
+        const nextScene = buildScene2DFromAiResult(raw, {
+          promptText: cleanPrompt,
+          selectedCharacterIds: opts.selectedCharacterIds,
+          variationCount: opts.variationSeed,
+          existingScene: existing,
+        });
+
+        let targetStartTime = totalDuration;
+        if (existing) {
+          const idx = scenes.findIndex((s) => s.id === existing.id);
+          targetStartTime = scenes
+            .slice(0, Math.max(0, idx))
+            .reduce((acc, s) => acc + Math.max(2, s.duration), 0);
+          commitScenes((prev) =>
+            prev.map((sc) => (sc.id === existing.id ? nextScene : sc))
+          );
+        } else {
+          commitScenes((prev) => [...prev, nextScene]);
+        }
+
+        setActiveSceneId(nextScene.id);
+        setSelectedActorId(nextScene.actors[0]?.id ?? null);
+        setDismissedPostAiBarSceneId(null);
+        setActiveTab(null);
+        setWalkPathStep(null);
+
+        // Reset cues and auto-play the generated / rebuilt scene from its exact startTime
+        cuedRef.current.clear();
+        setStoryElapsed(targetStartTime);
+        setIsPlaying(true);
+        pushNotice(
+          existing
+            ? `Rebuilt "${nextScene.title}" (Variation #${opts.variationSeed})`
+            : `AI Director created "${nextScene.title}"!`
+        );
+      } catch (err: unknown) {
+        const msg =
+          err instanceof Error ? err.message : 'AI Director could not build scene.';
+        setAiError(msg);
+        pushNotice(msg);
+      } finally {
+        setIsAiGenerating(false);
+        setRebuildingSceneId(null);
+      }
+    },
+    [scenes, totalDuration, commitScenes, pushNotice]
+  );
+
+  const handleOpenAiDirector = useCallback(() => {
+    setWalkPathStep(null);
+    setAiError(null);
+    if (activeTab === 'aiDirector') {
+      setActiveTab(null);
+      return;
+    }
+    if (activeScene.aiPromptText?.trim()) {
+      setAiTargetSceneId(activeScene.id);
+      setAiPromptDraft(activeScene.aiPromptText);
+      if (activeScene.selectedCharacterIds?.length) {
+        setAiSelectedCharIds(activeScene.selectedCharacterIds);
+      }
+    } else {
+      setAiTargetSceneId(activeScene.actors.length === 0 ? activeScene.id : null);
+    }
+    setActiveTab('aiDirector');
+  }, [activeTab, activeScene]);
+
+  const handleToggleAiChar = useCallback((charKind: string) => {
+    setAiSelectedCharIds((prev) =>
+      prev.includes(charKind)
+        ? prev.filter((id) => id !== charKind)
+        : [...prev, charKind]
+    );
+  }, []);
+
+  const handleSubmitAiDirector = useCallback(() => {
+    const existing = aiTargetSceneId
+      ? scenes.find((s) => s.id === aiTargetSceneId) || null
+      : null;
+    const nextVar = existing ? (existing.aiVariationCount ?? 0) + 1 : 0;
+    void runAiDirector({
+      targetSceneId: existing ? existing.id : null,
+      promptText: aiPromptDraft,
+      selectedCharacterIds: aiSelectedCharIds,
+      variationSeed: nextVar,
+      previousSummary: existing ? summarizeSceneForRebuild(existing) : undefined,
+    });
+  }, [aiTargetSceneId, aiPromptDraft, aiSelectedCharIds, scenes, runAiDirector]);
+
+  const handleRebuildSceneSame = useCallback(
+    (sceneId: string) => {
+      const target = scenes.find((s) => s.id === sceneId);
+      if (!target || !target.aiPromptText?.trim() || isAiGenerating) return;
+      const charIds =
+        target.selectedCharacterIds && target.selectedCharacterIds.length > 0
+          ? target.selectedCharacterIds
+          : target.actors
+              .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
+              .map((a) => a.kind);
+      const nextVar = (target.aiVariationCount ?? 0) + 1;
+      void runAiDirector({
+        targetSceneId: target.id,
+        promptText: target.aiPromptText,
+        selectedCharacterIds: charIds,
+        variationSeed: nextVar,
+        previousSummary: summarizeSceneForRebuild(target),
+      });
+    },
+    [scenes, isAiGenerating, runAiDirector]
+  );
+
+  const handleEditAndRebuildScene = useCallback(
+    (sceneId: string) => {
+      const target = scenes.find((s) => s.id === sceneId);
+      if (!target) return;
+      setIsPlaying(false);
+      audioManagerRef.current?.stop();
+      setWalkPathStep(null);
+      setAiError(null);
+      setAiTargetSceneId(target.id);
+      setAiPromptDraft(target.aiPromptText || '');
+      const fallbackChars = target.actors
+        .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
+        .map((a) => a.kind);
+      setAiSelectedCharIds(
+        target.selectedCharacterIds && target.selectedCharacterIds.length > 0
+          ? target.selectedCharacterIds
+          : fallbackChars.length > 0
+            ? fallbackChars
+            : ['boy', 'girl']
+      );
+      setActiveSceneId(target.id);
+      setActiveTab('aiDirector');
+    },
+    [scenes]
+  );
+
+  const showPostAiBar =
+    Boolean(activeScene.aiPromptText?.trim()) &&
+    dismissedPostAiBarSceneId !== activeScene.id;
+
   return (
     <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-[#06080D] text-slate-100 select-none">
       {/* 1. Minimal Top Header */}
@@ -1027,6 +1255,8 @@ export function App() {
         aspectRatio={aspectRatio}
         hasCreatedProject={true}
         isExporting={exportState.active}
+        isAiDirectorOpen={activeTab === 'aiDirector'}
+        onOpenAiDirector={handleOpenAiDirector}
         onChangeAspectRatio={(ratio) => {
           setAspectRatio(ratio);
           pushNotice(`Stage set to ${ratio}`);
@@ -1058,6 +1288,60 @@ export function App() {
         />
       </main>
 
+      {/* Post-Generation AI Rebuild Bar Directly Below Stage */}
+      {showPostAiBar && (
+        <div
+          aria-label="AI Scene Quick Rebuild Controls"
+          className="shrink-0 bg-[#131126] border-t border-violet-400/35 px-2.5 sm:px-4 py-1 flex items-center justify-between gap-2 z-20"
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="text-[11px] font-medium text-violet-100 truncate">
+              {activeScene.aiPromptText}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={isAiGenerating}
+              onClick={() => handleRebuildSceneSame(activeScene.id)}
+              className="h-7 px-2.5 rounded-lg bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw
+                className={`w-3 h-3 ${
+                  rebuildingSceneId === activeScene.id ? 'animate-spin' : ''
+                }`}
+              />
+              <span>
+                {rebuildingSceneId === activeScene.id
+                  ? 'Rebuilding...'
+                  : '🔄 Rebuild (Same)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isAiGenerating}
+              onClick={() => handleEditAndRebuildScene(activeScene.id)}
+              className="h-7 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/45 disabled:opacity-50 text-amber-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <Pencil className="w-3 h-3" />
+              <span>✏️ Edit &amp; Rebuild</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDismissedPostAiBarSceneId(activeScene.id)}
+              aria-label="Hide AI quick rebuild bar"
+              className="h-7 w-7 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 3. Center-Playhead Multi-Scene Timeline */}
       <TimelineBar
         scenes={scenes}
@@ -1070,6 +1354,7 @@ export function App() {
         canRedo={redoStack.length > 0}
         isFullscreen={isFullscreen}
         noticeText={noticeText}
+        rebuildingSceneId={rebuildingSceneId}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onToggleFullscreen={handleToggleFullscreen}
@@ -1080,22 +1365,34 @@ export function App() {
         onDuplicateScene={handleDuplicateScene}
         onReorderScene={handleReorderScene}
         onDeleteScene={handleDeleteScene}
+        onRebuildSceneSame={handleRebuildSceneSame}
+        onEditAndRebuildScene={handleEditAndRebuildScene}
         onUpdateActorTiming={handleUpdateActorTiming}
         onDeleteActor={handleDeleteActor}
         onTogglePlayStory={togglePlayStory}
         onStopPlayback={stopPlayback}
       />
 
-      {/* 4. Docked 5-Button Beginner Toolbar & Tray */}
+      {/* 4. Docked 6-Button Beginner Toolbar & Tray */}
       <BottomDock
         activeTab={activeTab}
         scene={activeScene}
         selectedActor={selectedActor}
         walkPathStep={walkPathStep}
+        aiTargetScene={aiTargetScene}
+        aiPromptDraft={aiPromptDraft}
+        aiSelectedCharIds={aiSelectedCharIds}
+        isAiGenerating={isAiGenerating}
+        aiError={aiError}
+        onChangeAiPrompt={setAiPromptDraft}
+        onToggleAiChar={handleToggleAiChar}
+        onSetAiTargetSceneId={setAiTargetSceneId}
+        onSubmitAiDirector={handleSubmitAiDirector}
         onSetActiveTab={setActiveTab}
         onSelectActor={(id) => setSelectedActorId(id)}
         onSpawnCharacter={handleSpawnCharacter}
         onSpawnProp={handleSpawnProp}
+        onSpawnCustomSprite={handleSpawnCustomSprite}
         onUpdateScene={handleUpdateActiveScene}
         onUpdateActor={handleUpdateActor}
         onStartWalkPath={() => setWalkPathStep('start')}

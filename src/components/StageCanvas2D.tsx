@@ -14,6 +14,7 @@ import {
 } from '../types/studio2d';
 import { renderSceneAtTime, RenderedActorHit } from '../canvas2d/stageRenderer';
 import { preloadCustomBackgroundImage } from '../canvas2d/backgrounds2d';
+import { preloadCustomSpriteImage } from '../canvas2d/characters2d';
 
 export type WalkPathStep = 'start' | 'end' | null;
 
@@ -145,14 +146,21 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       return () => ro.disconnect();
     }, [aspectRatio]);
 
-    // Preload custom background if present
+    // Preload custom background & custom actor sprites if present
     useEffect(() => {
       if (scene.customBackground?.url) {
         preloadCustomBackgroundImage(scene.customBackground.url, () => {
           setImageTick((v) => v + 1);
         });
       }
-    }, [scene.customBackground?.url]);
+      for (const actor of scene.actors) {
+        if (actor.customImageUrl) {
+          preloadCustomSpriteImage(actor.customImageUrl, () => {
+            setImageTick((v) => v + 1);
+          });
+        }
+      }
+    }, [scene.customBackground?.url, scene.actors]);
 
     // Continuous 60fps high-DPI canvas render loop
     useEffect(() => {
@@ -183,6 +191,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
                 pickMotionTarget: walkPathStep !== null,
                 lipSyncAmplitude: isPlaying ? getLipSyncAmplitude() : -1,
                 isTtsSpeakingActorId: isPlaying ? ttsSpeakingActorId : null,
+                effectTime: isPlaying ? localTime : performance.now() / 1000,
                 onCustomImageReady: () => {
                   setImageTick((v) => v + 1);
                 },
