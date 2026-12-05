@@ -38,6 +38,7 @@ import {
   requestAiDirectedScene,
   summarizeSceneForRebuild,
 } from './utils/aiDirector';
+import { AiCreatedCharacterResult } from './utils/aiCharacterMaker';
 import {
   deleteSavedProject2DFromStorage,
   downloadProject2DAsJson,
@@ -861,6 +862,32 @@ export function App() {
       setSelection({ kind: 'actor', actorId: actor.id });
       setActiveTab('action');
       pushNotice(`Added custom ${actorType} "${name}"`);
+    },
+    [activeScene, commitScenes, pushNotice]
+  );
+
+  const handleSpawnAiCharacter = useCallback(
+    (created: AiCreatedCharacterResult) => {
+      const offset = (activeScene.actors.length % 4) * 0.08 - 0.12;
+      const x = Math.max(0.18, Math.min(0.82, 0.5 + offset));
+      const y = BACKGROUND_META[activeScene.backgroundId]?.groundY ?? 0.84;
+      const actor = makeActor('character', created.kind, x, y, activeScene.duration, {
+        name: created.name,
+        appearance: created.appearance,
+        accentColor: created.appearance.primaryColor,
+        handItem: created.handItem,
+        activity: 'Idle',
+      });
+      commitScenes((prev) =>
+        prev.map((sc) =>
+          sc.id === activeScene.id
+            ? { ...sc, actors: [...sc.actors, actor] }
+            : sc
+        )
+      );
+      setSelection({ kind: 'actor', actorId: actor.id });
+      setActiveTab('action');
+      pushNotice(`Created AI Character "${created.name}"`);
     },
     [activeScene, commitScenes, pushNotice]
   );
@@ -1793,6 +1820,7 @@ export function App() {
         onSpawnCharacter={handleSpawnCharacter}
         onSpawnProp={handleSpawnProp}
         onSpawnCustomSprite={handleSpawnCustomSprite}
+        onSpawnAiCharacter={handleSpawnAiCharacter}
         onUpdateScene={handleUpdateActiveScene}
         onUpdateActor={handleUpdateActor}
         onDeleteSelected={() => handleDeleteSelection()}

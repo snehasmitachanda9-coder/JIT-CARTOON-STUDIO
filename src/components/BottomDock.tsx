@@ -58,6 +58,10 @@ import {
 import { getBackgroundThumbnailDataUrl } from '../canvas2d/backgrounds2d';
 import { getActor2DThumbnailDataUrl, preloadCustomSpriteImage } from '../canvas2d/characters2d';
 import { MicRecordingSession, startMicRecording } from '../utils/audioManager';
+import {
+  AiCreatedCharacterResult,
+  requestAiCreatedCharacter,
+} from '../utils/aiCharacterMaker';
 import { WalkPathStep } from './StageCanvas2D';
 
 export type DockTab =
@@ -102,6 +106,7 @@ interface BottomDockProps {
     name: string,
     imageUrl: string
   ) => void;
+  onSpawnAiCharacter: (created: AiCreatedCharacterResult) => void;
   onUpdateScene: (patch: Partial<Scene2D>) => void;
   onUpdateActor: (actorId: string, patch: Partial<SceneActor2D>) => void;
   onDeleteSelected: () => void;
@@ -280,11 +285,15 @@ export function BottomDock({
   onStartWalkPath,
   onCancelWalkPath,
   onPreviewTTS,
+  onSpawnAiCharacter,
 }: BottomDockProps) {
-  const [libraryFilter, setLibraryFilter] = useState<'characters' | 'props'>(
+  const [libraryFilter, setLibraryFilter] = useState<'characters' | 'props' | 'aiMaker'>(
     'characters'
   );
   const [customSpriteName, setCustomSpriteName] = useState<string>('');
+  const [aiCharPrompt, setAiCharPrompt] = useState<string>('');
+  const [isCreatingAiChar, setIsCreatingAiChar] = useState<boolean>(false);
+  const [aiCharError, setAiCharError] = useState<string | null>(null);
   const [selectedStepIdx, setSelectedStepIdx] = useState<number>(0);
   const bgFileRef = useRef<HTMLInputElement>(null);
   const customCharFileRef = useRef<HTMLInputElement>(null);
@@ -417,6 +426,24 @@ export function BottomDock({
       });
     } else {
       onUpdateScene({ audio: track });
+    }
+  };
+
+  const handleGenerateAiCharacter = async () => {
+    const clean = aiCharPrompt.trim();
+    if (!clean || isCreatingAiChar) return;
+    setAiCharError(null);
+    setIsCreatingAiChar(true);
+    try {
+      const created = await requestAiCreatedCharacter(clean);
+      onSpawnAiCharacter(created);
+      setAiCharPrompt('');
+    } catch (err) {
+      setAiCharError(
+        err instanceof Error ? err.message : 'Could not create AI character.'
+      );
+    } finally {
+      setIsCreatingAiChar(false);
     }
   };
 
@@ -737,7 +764,7 @@ export function BottomDock({
               activeTab === 'aiDirector' ? 'pb-24 max-h-[42vh]' : ''
             }`}
           >
-            {/* 1. + CHARACTER & PROPS + CUSTOM SPRITE UPLOAD */}
+            {/* 1. + CHARACTER & PROPS + AI CHARACTER MAKER + CUSTOM SPRITE UPLOAD */}
             {activeTab === 'library' && (
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -763,64 +790,165 @@ export function BottomDock({
                   >
                     Props ({PROP_KINDS_LIST.length})
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setLibraryFilter('aiMaker')}
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                      libraryFilter === 'aiMaker'
+                        ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white border-violet-300 shadow-[0_0_12px_rgba(168,85,247,0.45)]'
+                        : 'bg-violet-500/15 hover:bg-violet-500/25 text-violet-200 border-violet-400/40'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>✨ AI Character Maker</span>
+                  </button>
 
-                  {/* Custom Sprite Optional Name + Direct Upload Trigger */}
-                  <div className="flex items-center gap-1.5 ml-auto flex-1 sm:flex-initial justify-end">
-                    <input
-                      type="text"
-                      value={customSpriteName}
-                      onChange={(e) => setCustomSpriteName(e.target.value)}
-                      placeholder={
-                        libraryFilter === 'characters'
-                          ? 'Optional character name...'
-                          : 'Optional prop name...'
-                      }
-                      maxLength={24}
-                      className="h-9 px-2.5 rounded-lg bg-[#080C14] border border-white/12 text-xs text-slate-100 placeholder:text-slate-500 w-36 sm:w-44 focus:outline-none focus:border-sky-400"
-                    />
-                    <input
-                      ref={customCharFileRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) void handleUploadCustomSprite(f, 'character');
-                        e.target.value = '';
-                      }}
-                    />
-                    <input
-                      ref={customPropFileRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) void handleUploadCustomSprite(f, 'prop');
-                        e.target.value = '';
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        libraryFilter === 'characters'
-                          ? customCharFileRef.current?.click()
-                          : customPropFileRef.current?.click()
-                      }
-                      className="h-9 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>
-                        {libraryFilter === 'characters'
-                          ? '+ Upload Custom Character'
-                          : '+ Upload Custom Prop'}
-                      </span>
-                    </button>
-                  </div>
+                  {libraryFilter !== 'aiMaker' && (
+                    <div className="flex items-center gap-1.5 ml-auto flex-1 sm:flex-initial justify-end">
+                      <input
+                        type="text"
+                        value={customSpriteName}
+                        onChange={(e) => setCustomSpriteName(e.target.value)}
+                        placeholder={
+                          libraryFilter === 'characters'
+                            ? 'Optional character name...'
+                            : 'Optional prop name...'
+                        }
+                        maxLength={24}
+                        className="h-9 px-2.5 rounded-lg bg-[#080C14] border border-white/12 text-xs text-slate-100 placeholder:text-slate-500 w-36 sm:w-44 focus:outline-none focus:border-sky-400"
+                      />
+                      <input
+                        ref={customCharFileRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) void handleUploadCustomSprite(f, 'character');
+                          e.target.value = '';
+                        }}
+                      />
+                      <input
+                        ref={customPropFileRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) void handleUploadCustomSprite(f, 'prop');
+                          e.target.value = '';
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          libraryFilter === 'characters'
+                            ? customCharFileRef.current?.click()
+                            : customPropFileRef.current?.click()
+                        }
+                        className="h-9 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>
+                          {libraryFilter === 'characters'
+                            ? '+ Upload Custom Character'
+                            : '+ Upload Custom Prop'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {libraryFilter === 'characters' ? (
+                {libraryFilter === 'aiMaker' ? (
+                  <div className="p-3 rounded-xl bg-gradient-to-br from-[#17142C] to-[#111827] border border-violet-400/35 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-violet-200 flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                          <span>✨ Create Character with AI (Bangla / English)</span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Describe outfit, colors, hair, beard, glasses, or prop — spawns a fully animated 2D character!
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <input
+                        type="text"
+                        value={aiCharPrompt}
+                        onChange={(e) => setAiCharPrompt(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleGenerateAiCharacter();
+                          }
+                        }}
+                        placeholder="e.g. লাল শাড়ি পরা গ্রাম্য মহিলা  or  Sunglasses detective in black coat..."
+                        maxLength={180}
+                        className="flex-1 min-h-[40px] px-3 rounded-xl bg-[#080B12] border border-violet-400/40 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                      />
+                      <button
+                        type="button"
+                        disabled={isCreatingAiChar || !aiCharPrompt.trim()}
+                        onClick={() => void handleGenerateAiCharacter()}
+                        className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shadow-md"
+                      >
+                        {isCreatingAiChar ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Creating...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-4 h-4" />
+                            <span>✨ Create Character with AI</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {aiCharError && (
+                      <div className="text-[11px] text-rose-300 bg-rose-500/15 border border-rose-400/35 px-2.5 py-1.5 rounded-lg">
+                        {aiCharError}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+                        Try:
+                      </span>
+                      {[
+                        'লাল শাড়ি পরা গ্রাম্য মহিলা',
+                        'সাদা দাড়িওয়ালা বৃদ্ধ দাদু লাঠি হাতে',
+                        'Sunglasses wearing detective in black coat',
+                      ].map((sample) => (
+                        <button
+                          key={sample}
+                          type="button"
+                          onClick={() => setAiCharPrompt(sample)}
+                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#1F1C3A] hover:bg-violet-500/30 border border-violet-400/30 text-[11px] text-violet-100 cursor-pointer transition-colors"
+                        >
+                          {sample}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : libraryFilter === 'characters' ? (
                   <div className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-9 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setLibraryFilter('aiMaker')}
+                      className="p-1.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-dashed border-violet-400/70 flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <div className="w-12 h-12 rounded-lg bg-violet-500/20 flex items-center justify-center text-amber-300">
+                        <Sparkles className="w-5 h-5" />
+                      </div>
+                      <span className="text-[10px] font-bold text-violet-200 truncate w-full text-center">
+                        ✨ AI Maker
+                      </span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => customCharFileRef.current?.click()}
@@ -970,7 +1098,7 @@ export function BottomDock({
                         : 'bg-[#151D2E] text-slate-200 border-white/10 hover:border-white/25'
                     }`}
                   >
-                    Fit Screen
+                    100% Fit
                   </button>
 
                   <button
@@ -1040,7 +1168,7 @@ export function BottomDock({
                     </span>
                     <input
                       type="range"
-                      min={0.5}
+                      min={0.3}
                       max={2.5}
                       step={0.05}
                       value={bgTransform.scale}
@@ -1064,8 +1192,8 @@ export function BottomDock({
                     </span>
                     <input
                       type="range"
-                      min={-0.6}
-                      max={0.6}
+                      min={-0.7}
+                      max={0.7}
                       step={0.02}
                       value={bgTransform.offsetX}
                       onChange={(e) =>
@@ -1088,8 +1216,8 @@ export function BottomDock({
                     </span>
                     <input
                       type="range"
-                      min={-0.6}
-                      max={0.6}
+                      min={-0.7}
+                      max={0.7}
                       step={0.02}
                       value={bgTransform.offsetY}
                       onChange={(e) =>
@@ -1104,7 +1232,7 @@ export function BottomDock({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
                   {ALL_BACKGROUNDS.map((bgId) => {
                     const active =
                       !scene.customBackground && scene.backgroundId === bgId;

@@ -155,17 +155,22 @@ export function draw2DBackground(
   ctx.fillStyle = '#090D16';
   ctx.fillRect(0, 0, w, h);
 
-  const scale = bgTransform?.scale ?? 1;
+  const scale = Math.max(0.3, Math.min(2.5, bgTransform?.scale ?? 1));
   const ox = (bgTransform?.offsetX ?? 0) * w;
   const oy = (bgTransform?.offsetY ?? 0) * h;
   const fitMode = bgTransform?.fitMode ?? 'cover';
 
   ctx.save();
-  if (scale !== 1 || ox !== 0 || oy !== 0) {
+  if (Math.abs(scale - 1) > 0.001 || ox !== 0 || oy !== 0) {
     ctx.translate(w / 2 + ox, h / 2 + oy);
     ctx.scale(scale, scale);
     ctx.translate(-w / 2, -h / 2);
   }
+
+  // Clip procedural backdrops to stage frame so scaling < 100% shrinks cleanly without spilling outside
+  ctx.beginPath();
+  ctx.rect(0, 0, w, h);
+  ctx.clip();
 
   draw2DBackgroundContent(
     ctx,
@@ -177,6 +182,13 @@ export function draw2DBackground(
     fitMode,
     onCustomImageReady
   );
+
+  // Clean subtle edge border when user shrinks background below 100%
+  if (scale < 0.995) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = Math.max(1.5, 2 / scale);
+    ctx.strokeRect(0, 0, w, h);
+  }
 
   ctx.restore();
 }
@@ -292,6 +304,138 @@ function draw2DBackgroundContent(
     drawVillageHutBg(ctx, w * 0.8, groundY + h * 0.02, w * 0.15, h * 0.2, '#FFEDD5', '#B45309');
     drawCartoonTreeBg(ctx, w * 0.06, groundY + h * 0.04, h * 0.36);
     drawCartoonTreeBg(ctx, w * 0.92, groundY + h * 0.04, h * 0.34, '#4ADE80', '#16A34A');
+    return;
+  }
+
+  if (backgroundId === 'market') {
+    const groundY = h * 0.76;
+    ctx.fillStyle = fillLinearGrad(ctx, 0, 0, 0, groundY, [
+      [0, '#38BDF8'],
+      [1, '#FEF3C7'],
+    ]);
+    ctx.fillRect(0, 0, w, groundY);
+    drawCloud(ctx, w * 0.22 + drift, h * 0.14, unit / 540);
+    drawCloud(ctx, w * 0.75 - drift, h * 0.16, (unit / 540) * 0.85);
+
+    // Distant foliage & shops
+    drawCartoonTreeBg(ctx, w * 0.06, groundY + h * 0.02, h * 0.32);
+    drawCartoonTreeBg(ctx, w * 0.94, groundY + h * 0.02, h * 0.32, '#4ADE80', '#16A34A');
+
+    // Market cobblestone ground
+    ctx.fillStyle = fillLinearGrad(ctx, 0, groundY, 0, h, [
+      [0, '#E7E5E4'],
+      [1, '#A8A29E'],
+    ]);
+    ctx.fillRect(0, groundY, w, h - groundY);
+
+    // Two vibrant market stalls with striped awnings
+    const stalls = [
+      { x: w * 0.25, w: w * 0.24, awning1: '#EF4444', awning2: '#FFFFFF', goods: '#F97316' },
+      { x: w * 0.73, w: w * 0.24, awning1: '#16A34A', awning2: '#FEF08A', goods: '#EAB308' },
+    ];
+    for (const st of stalls) {
+      const sx = st.x - st.w / 2;
+      const topY = groundY - h * 0.3;
+      const counterY = groundY - h * 0.11;
+      // Support posts
+      ctx.fillStyle = '#78350F';
+      ctx.fillRect(sx + st.w * 0.06, topY, st.w * 0.05, groundY - topY);
+      ctx.fillRect(sx + st.w * 0.89, topY, st.w * 0.05, groundY - topY);
+      // Shop counter
+      ctx.fillStyle = '#B45309';
+      ctx.strokeStyle = '#451A03';
+      ctx.lineWidth = Math.max(1.5, unit * 0.004);
+      ctx.fillRect(sx + st.w * 0.04, counterY, st.w * 0.92, groundY - counterY);
+      ctx.strokeRect(sx + st.w * 0.04, counterY, st.w * 0.92, groundY - counterY);
+      // Fruit/produce baskets
+      for (let b = 0; b < 3; b++) {
+        ctx.fillStyle = b === 1 ? '#EF4444' : st.goods;
+        ctx.beginPath();
+        ctx.arc(sx + st.w * (0.24 + b * 0.26), counterY - h * 0.015, st.w * 0.085, Math.PI, 0);
+        ctx.fill();
+      }
+      // Striped awning
+      const stripes = 6;
+      const sw = st.w / stripes;
+      for (let k = 0; k < stripes; k++) {
+        ctx.fillStyle = k % 2 === 0 ? st.awning1 : st.awning2;
+        ctx.fillRect(sx + k * sw, topY, sw + 0.5, h * 0.085);
+      }
+      ctx.strokeStyle = '#78350F';
+      ctx.strokeRect(sx, topY, st.w, h * 0.085);
+    }
+    return;
+  }
+
+  if (backgroundId === 'city') {
+    const sidewalkY = h * 0.72;
+    const roadY = h * 0.83;
+    ctx.fillStyle = fillLinearGrad(ctx, 0, 0, 0, sidewalkY, [
+      [0, '#0284C7'],
+      [1, '#BAE6FD'],
+    ]);
+    ctx.fillRect(0, 0, w, sidewalkY);
+    drawCloud(ctx, w * 0.2 + drift, h * 0.14, unit / 540);
+    drawCloud(ctx, w * 0.72 - drift, h * 0.12, (unit / 540) * 0.8);
+
+    // City skyline buildings
+    const bldgs = [
+      { fx: 0.03, fw: 0.16, fh: 0.48, col: '#475569' },
+      { fx: 0.21, fw: 0.18, fh: 0.56, col: '#334155' },
+      { fx: 0.42, fw: 0.17, fh: 0.44, col: '#64748B' },
+      { fx: 0.61, fw: 0.19, fh: 0.58, col: '#1E293B' },
+      { fx: 0.82, fw: 0.16, fh: 0.46, col: '#475569' },
+    ];
+    for (const b of bldgs) {
+      const bx = w * b.fx;
+      const bw = w * b.fw;
+      const bh = h * b.fh;
+      const by = sidewalkY - bh;
+      ctx.fillStyle = b.col;
+      ctx.fillRect(bx, by, bw, bh);
+      // Warm glowing windows
+      ctx.fillStyle = '#FEF08A';
+      const cols = 3;
+      const rows = 4;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          ctx.fillRect(
+            bx + bw * (0.16 + c * 0.26),
+            by + bh * (0.12 + r * 0.19),
+            bw * 0.15,
+            bh * 0.1
+          );
+        }
+      }
+    }
+
+    // Sidewalk & Asphalt road with dashed center stripes
+    ctx.fillStyle = '#CBD5E1';
+    ctx.fillRect(0, sidewalkY, w, roadY - sidewalkY);
+    ctx.fillStyle = '#94A3B8';
+    ctx.fillRect(0, roadY - h * 0.02, w, h * 0.02);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, roadY, w, h - roadY);
+
+    ctx.fillStyle = '#FACC15';
+    for (let sx = w * 0.06; sx < w * 0.96; sx += w * 0.16) {
+      ctx.fillRect(sx, roadY + (h - roadY) * 0.45, w * 0.09, h * 0.018);
+    }
+
+    // Street lamps
+    for (const lx of [w * 0.16, w * 0.84]) {
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = Math.max(2.5, unit * 0.008);
+      ctx.beginPath();
+      ctx.moveTo(lx, sidewalkY + h * 0.02);
+      ctx.lineTo(lx, sidewalkY - h * 0.24);
+      ctx.lineTo(lx + (lx < w / 2 ? w * 0.04 : -w * 0.04), sidewalkY - h * 0.24);
+      ctx.stroke();
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      ctx.arc(lx + (lx < w / 2 ? w * 0.04 : -w * 0.04), sidewalkY - h * 0.22, unit * 0.018, 0, Math.PI * 2);
+      ctx.fill();
+    }
     return;
   }
 

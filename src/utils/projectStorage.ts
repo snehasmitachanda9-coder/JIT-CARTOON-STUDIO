@@ -171,6 +171,10 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
               typeof a.customImageUrl === 'string' && a.customImageUrl
                 ? a.customImageUrl
                 : undefined,
+            appearance:
+              a.appearance && typeof a.appearance === 'object'
+                ? a.appearance
+                : undefined,
             x: ax,
             y: ay,
             scale: typeof a.scale === 'number' && Number.isFinite(a.scale) ? a.scale : 1,
@@ -264,7 +268,7 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
               scale:
                 typeof s.backgroundTransform.scale === 'number' &&
                 Number.isFinite(s.backgroundTransform.scale)
-                  ? Math.max(0.5, Math.min(2.5, s.backgroundTransform.scale))
+                  ? Math.max(0.3, Math.min(2.5, s.backgroundTransform.scale))
                   : 1,
               offsetX:
                 typeof s.backgroundTransform.offsetX === 'number' &&
@@ -298,6 +302,15 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
               autoFocusSpeaker: Boolean(s.camera.autoFocusSpeaker),
             }
           : undefined,
+      cameraShots: Array.isArray(s.cameraShots)
+        ? s.cameraShots.filter(
+            (sh) =>
+              sh &&
+              typeof sh === 'object' &&
+              typeof sh.startTime === 'number' &&
+              typeof sh.endTime === 'number'
+          )
+        : undefined,
       duration: dur,
       actors,
       audio: s.audio ?? null,

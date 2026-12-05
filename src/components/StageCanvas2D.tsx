@@ -548,7 +548,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
         const factor = dist / Math.max(8, pinchInitRef.current.dist);
         if (pinchInitRef.current.mode === 'bg' && onChangeBackgroundTransform) {
           const nextScale = Math.max(
-            0.5,
+            0.3,
             Math.min(2.5, Number((pinchInitRef.current.scale * factor).toFixed(2)))
           );
           const curBg = scene.backgroundTransform || {
@@ -578,8 +578,8 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       if (drag.mode === 'bgPan' && onChangeBackgroundTransform) {
         const dx = (sx - drag.startPointerX) / (Math.max(1, stageSize.w) * zoomFactor);
         const dy = (sy - drag.startPointerY) / (Math.max(1, stageSize.h) * zoomFactor);
-        const nextOx = Math.max(-0.6, Math.min(0.6, Number((drag.origX + dx).toFixed(3))));
-        const nextOy = Math.max(-0.6, Math.min(0.6, Number((drag.origY + dy).toFixed(3))));
+        const nextOx = Math.max(-0.7, Math.min(0.7, Number((drag.origX + dx).toFixed(3))));
+        const nextOy = Math.max(-0.7, Math.min(0.7, Number((drag.origY + dy).toFixed(3))));
         onChangeBackgroundTransform({
           scale: drag.origScale,
           offsetX: nextOx,

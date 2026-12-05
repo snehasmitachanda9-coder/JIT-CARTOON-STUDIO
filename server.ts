@@ -106,28 +106,53 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timeout after ${ms}ms`)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function generateWithFallback(
   ai: GoogleGenAI,
   params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>
 ) {
   try {
-    return await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      ...params,
-    });
+    return await withTimeout(
+      ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        ...params,
+      }),
+      6500,
+      'gemini-4-hydrogen'
+    );
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
+    const low = msg.toLowerCase();
     if (
       msg.includes('503') ||
       msg.includes('429') ||
       msg.includes('404') ||
-      msg.toLowerCase().includes('unavailable') ||
-      msg.toLowerCase().includes('high demand')
+      low.includes('timeout') ||
+      low.includes('unavailable') ||
+      low.includes('high demand') ||
+      low.includes('not found')
     ) {
-      return await ai.models.generateContent({
-        model: 'gemini-3.1-flash-lite',
-        ...params,
-      });
+      return await withTimeout(
+        ai.models.generateContent({
+          model: 'gemini-3.1-flash-lite',
+          ...params,
+        }),
+        12000,
+        'gemini-3.1-flash-lite'
+      );
     }
     throw err;
   }
@@ -414,12 +439,15 @@ Place 2 to 4 actors per scene on ground coordinates X in [-3.5, 3.5], Z in [-2.5
           .filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
           .slice(0, 8)
       : [];
-    const existingCast: Array<{ name?: string; actorType?: string; kind?: string }> = Array.isArray(
-      req.body?.existingCast
-    )
+    const existingCast: Array<{
+      name?: string;
+      actorType?: string;
+      kind?: string;
+      appearanceNote?: string;
+    }> = Array.isArray(req.body?.existingCast)
       ? (req.body.existingCast as unknown[])
           .filter(
-            (c): c is { name?: string; actorType?: string; kind?: string } =>
+            (c): c is { name?: string; actorType?: string; kind?: string; appearanceNote?: string } =>
               Boolean(c && typeof c === 'object')
           )
           .slice(0, 8)
@@ -452,26 +480,26 @@ Place 2 to 4 actors per scene on ground coordinates X in [-3.5, 3.5], Z in [-2.5
     const hasBengali = /[\u0980-\u09FF]/.test(prompt);
     const variationNotes =
       variationSeed > 0
-        ? `REBUILD VARIATION #${variationSeed}: Generate a noticeably FRESH variation of the exact same prompt! Vary character X/Y positions, flipX facing directions, walk-path destinations, expressive facial expressions, nuanced activity choices, and fresh natural dialogue phrasing—while keeping every story event and selected character strictly true to the prompt.${
+        ? `REBUILD VARIATION #${variationSeed}: Generate a noticeably FRESH variation of the exact same prompt! Vary character X/Y positions, flipX facing directions, walk-path destinations, expressive facial expressions, camera framing, and fresh natural dialogue phrasing—while keeping every story event and selected character strictly true to the prompt.${
             previousSummary ? `\nAvoid repeating this previous layout & dialogue verbatim: ${previousSummary}` : ''
           }`
-        : 'Create the primary, clearest animated staging for the prompt.';
+        : 'Create the clearest, liveliest animated staging matching EVERY detail of the prompt.';
 
     const durationInstruction = targetDuration
       ? `IMPORTANT: Set scene duration to EXACTLY ${targetDuration} seconds so timeline alignment stays locked.`
-      : 'Choose a natural scene duration between 5 and 12 seconds.';
+      : 'Choose a natural scene duration between 6 and 14 seconds.';
 
     const castInstruction =
       existingCast.length > 0
         ? `STRICT CAST PRESERVATION: The stage ALREADY contains these exact characters/props in order: ${existingCast
             .map(
               (c, idx) =>
-                `#${idx + 1} "${String(c.name || 'Character')}" (${String(c.actorType || 'character')}:${String(c.kind || 'girl')})`
+                `#${idx + 1} "${String(c.name || 'Character')}" (${String(c.actorType || 'character')}:${String(c.kind || 'girl')}${c.appearanceNote ? `, look=${c.appearanceNote}` : ''})`
             )
             .join(', ')}. NEVER swap, replace, or turn two Girls into a Boy and Girl! Return the EXACT same actors in the exact same order.`
         : selectedCharacterIds.length > 0
           ? `STRICT SELECTED CAST: Use these EXACT character kinds in order (preserve duplicates such as two 'girl's!): ${selectedCharacterIds.join(', ')}. NEVER swap a selected kind for another.`
-          : 'Detect the exact cast mentioned in the prompt (including plurals like "both girls" or "দুটি মেয়ে" = two "girl" actors!). Never insert random unrelated characters.';
+          : 'Detect EVERY character mentioned in the prompt (including plurals like "both girls" or "দুটি মেয়ে" = two "girl" actors, "detective", "grandpa", "woman", "farmer", etc.). Spawn the matching roles accurately and never insert unrelated characters.';
 
     try {
       const response = await generateWithFallback(ai, {
@@ -482,34 +510,30 @@ ${castInstruction}
 ${durationInstruction}
 ${variationNotes}
 
-Language rule: ${
+Language & Story Rule: ${
           hasBengali
-            ? 'The prompt uses Bengali. Write natural, expressive Bengali dialogue and scene title (matching the story emotion).'
-            : 'Match the language, emotion, and tone of the prompt accurately in dialogue and scene title. Never use generic filler phrases like "Let us walk together".'
+            ? 'The prompt uses Bengali. Write natural, expressive Bengali dialogue and scene title specifically about what is happening in THIS prompt.'
+            : 'Write natural, expressive dialogue and scene title specifically about what is happening in THIS prompt. Never use generic filler phrases.'
         }
 
 Strict allowed values:
-- backgroundId: village, classroom, office, park, livingRoom, hospital, forest, stage, beach, greenScreen
+- backgroundId: village, market, city, classroom, office, park, livingRoom, hospital, forest, stage, beach, greenScreen
 - effects (optional array from): day, night, rain, snow, smoke, wind, ice, love, balloons, lightning, fire, confetti, sparkles
 - character kinds (actorType="character"): boy, girl, studentBoy, studentGirl, teacher, teacherFemale, businessman, doctor, nurse, police, farmer, chef, shopkeeper, villagerMan, villagerWoman, kid, baby, grandfather, superhero, princess, monster, dog, cat, bird, cow, lion
 - prop kinds (actorType="prop"): table, diningTable, chair, sofa, bed, tv, car, bus, bicycle, motorcycle, boat, villageHut, cityBuilding, tree, flower, phone, laptop, schoolBoard, foodPlate, teaCup, moneyBag, giftBox, football, umbrella, fireCamp
 - activities: Idle, Walk, Run, Talk (Lip-Sync), Sit, Wave, Point, Dance, Jump, Eat, Drink, Sleep, Read Book, Write, Phone Call, Clap, Think, Scared / Shiver, Fight / Punch, Fall Down, Pray / Namaste, Drive, Exercise, Fly, Hug, Push, Swim, Cry, Laugh
 - expressions: Happy, Sad, Angry, Laughing, Cry, Surprised, Scared, Love Eyes
 - optional handItem object (when character holds something): { id: one of "none"|"phone"|"umbrella"|"bag"|"book"|"teaCup"|"stick"|"flower"|"mic"|"money"|"gift"|"torch"|"batSword", label: string, scale: 1, rotationDeg: 0 }
+- optional camera object: { preset: "wide"|"closeup"|"panLeftToRight"|"panRightToLeft"|"zoomIn"|"zoomOut", zoom: 1.0..2.0, focusX: 0.1..0.9, focusY: 0.2..0.8, autoFocusSpeaker: boolean }
+- optional cameraShots array: [{ startTime, endTime, preset, zoom, focusX, focusY }] for cinematic multi-shot pacing (e.g. wide shot during walk, closer shot during conversation or climax).
 - Stage coordinate space: x in [0.14, 0.86], y in [0.68, 0.89] (ground level ~0.82-0.86; birds flying can use y ~0.35), scale in [0.82, 1.2], flipX false = facing right, true = facing left.
 - CRITICAL SEQUENTIAL TIMELINE RULES ("steps" array on EVERY actor):
   * ALWAYS populate "steps" as ordered chronological keyframes spanning [0, duration] with NO gaps and NO teleporting (step[i].fromX = step[i-1].toX)!
-  * Example: If prompt says "as both the girls approach each other make them fight" (duration 6s):
-    - Left Girl (#1):
-      Step 1 (0.0 -> 2.5s): fromX 0.18, fromY 0.84 -> toX 0.42, toY 0.84, flipX false, activity "Walk", expression "Angry", confrontational dialogue
-      Step 2 (2.5 -> 6.0s): fromX 0.42, fromY 0.84 -> toX 0.42, toY 0.84, flipX false, activity "Fight / Punch", expression "Angry", fight dialogue
-    - Right Girl (#2):
-      Step 1 (0.0 -> 2.5s): fromX 0.82, fromY 0.84 -> toX 0.58, toY 0.84, flipX true, activity "Walk", expression "Angry", confrontational dialogue
-      Step 2 (2.5 -> 6.0s): fromX 0.58, fromY 0.84 -> toX 0.58, toY 0.84, flipX true, activity "Fight / Punch", expression "Angry", fight dialogue
-  * Never switch to unrelated happy/friendly activities or "Let us walk together" if the prompt asks for conflict/crying/fear!`,
+  * During "Walk" or "Run" steps, keep dialogue empty ("") unless prompt asks to talk while walking. Once standing/acting ("Talk (Lip-Sync)", "Sit", "Fight / Punch", "Hug", "Cry", etc.), deliver expressive prompt-specific dialogue!
+  * Strictly match EVERY action in order (e.g. walk -> sit -> talk, or walk -> argue/fight -> hug -> clap, or chase -> fall -> cry).`,
         config: {
           systemInstruction:
-            'You are the AI Cartoon Director for JIT 2D Cartoon Studio. Output crisp, deterministically sequenced 2D cartoon staging JSON with zero markdown.',
+            'You are the AI Cartoon Director for JIT 2D Cartoon Studio. Output crisp, deterministically sequenced 2D cartoon staging JSON matching the prompt 100%, with zero markdown.',
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
           responseSchema: {
@@ -523,6 +547,30 @@ Strict allowed values:
                 items: { type: Type.STRING },
               },
               effectIntensity: { type: Type.NUMBER },
+              camera: {
+                type: Type.OBJECT,
+                properties: {
+                  preset: { type: Type.STRING },
+                  zoom: { type: Type.NUMBER },
+                  focusX: { type: Type.NUMBER },
+                  focusY: { type: Type.NUMBER },
+                  autoFocusSpeaker: { type: Type.BOOLEAN },
+                },
+              },
+              cameraShots: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    startTime: { type: Type.NUMBER },
+                    endTime: { type: Type.NUMBER },
+                    preset: { type: Type.STRING },
+                    zoom: { type: Type.NUMBER },
+                    focusX: { type: Type.NUMBER },
+                    focusY: { type: Type.NUMBER },
+                  },
+                },
+              },
               actors: {
                 type: Type.ARRAY,
                 items: {
@@ -607,6 +655,114 @@ Strict allowed values:
       res.json({ scene: parsed });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to direct 2D scene';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  // 4. AI Character Maker — Generate Custom Rigged 2D Character Appearance from Prompt
+  app.post('/api/ai/create-character', async (req, res) => {
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+    if (!prompt || prompt.length > 400) {
+      res.status(400).json({ error: 'Please describe the character in 1 to 400 characters.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        code: 'MISSING_API_KEY',
+        error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    try {
+      const response = await generateWithFallback(ai, {
+        contents: `Design a custom 2D rigged cartoon character matching this Bangla or English prompt:
+"${prompt}"
+
+Return structured 2D character rig parameters so the character renders cleanly and distinctively on stage:
+- name: short character display name matching the prompt (max 22 chars)
+- kind: closest base archetype from: boy, girl, studentBoy, studentGirl, teacher, teacherFemale, businessman, doctor, nurse, police, farmer, chef, shopkeeper, villagerMan, villagerWoman, kid, baby, grandfather, superhero, princess
+- handItemId: optional hand prop from: none, phone, umbrella, bag, book, teaCup, stick, flower, mic, money, gift, torch, batSword
+- handItemLabel: short label for the hand prop
+- appearance:
+  * genderStyle: male | female | neutral
+  * ageGroup: baby | kid | teen | adult | elder
+  * headShape: round | oval | square | soft
+  * skinColor: hex string (natural warm cartoon skin tone matching character)
+  * hairStyle: short | spiky | parted | curly | long | braids | bun | bob | elderWhite | bald
+  * hairColor: hex string
+  * facialHair: none | mustache | fullBeard | whiteBeard
+  * headwear: none | cap | policeCap | turban | chefHat | strawHat | nurseCap | crown | fedora
+  * eyewear: none | glasses | sunglasses
+  * outfitStyle: casual | tshirtShorts | saree | panjabi | suit | trenchCoat | frock | uniform | doctorCoat | policeUniform | apron | farmer | royalGown | superhero
+  * primaryColor: hex string (main outfit color requested in prompt!)
+  * secondaryColor: hex string (pants/undershirt/blouse color)
+  * trimColor: hex string (saree border / belt / tie / accent color)
+  * shoeColor: hex string
+  * bindi: boolean (true for traditional South Asian/village woman when fitting)
+  * heightScale: number 0.65..1.1`,
+        config: {
+          systemInstruction:
+            'You are a character designer for a 2D cartoon studio. Output strictly valid JSON matching the schema.',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+              kind: { type: Type.STRING },
+              handItemId: { type: Type.STRING },
+              handItemLabel: { type: Type.STRING },
+              appearance: {
+                type: Type.OBJECT,
+                properties: {
+                  genderStyle: { type: Type.STRING },
+                  ageGroup: { type: Type.STRING },
+                  headShape: { type: Type.STRING },
+                  skinColor: { type: Type.STRING },
+                  hairStyle: { type: Type.STRING },
+                  hairColor: { type: Type.STRING },
+                  facialHair: { type: Type.STRING },
+                  headwear: { type: Type.STRING },
+                  eyewear: { type: Type.STRING },
+                  outfitStyle: { type: Type.STRING },
+                  primaryColor: { type: Type.STRING },
+                  secondaryColor: { type: Type.STRING },
+                  trimColor: { type: Type.STRING },
+                  shoeColor: { type: Type.STRING },
+                  bindi: { type: Type.BOOLEAN },
+                  heightScale: { type: Type.NUMBER },
+                },
+                required: [
+                  'genderStyle',
+                  'ageGroup',
+                  'headShape',
+                  'skinColor',
+                  'hairStyle',
+                  'hairColor',
+                  'facialHair',
+                  'headwear',
+                  'eyewear',
+                  'outfitStyle',
+                  'primaryColor',
+                  'secondaryColor',
+                  'trimColor',
+                  'shoeColor',
+                ],
+              },
+            },
+            required: ['name', 'kind', 'appearance'],
+          },
+        },
+      });
+
+      const raw = (response.text || '{}').trim();
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      res.json({ character: parsed });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to create character';
       res.status(502).json({ error: msg });
     }
   });

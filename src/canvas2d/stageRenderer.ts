@@ -241,44 +241,112 @@ export function computeSceneCamera(
   let cx = baseCx;
   let cy = baseCy;
 
-  switch (cam.preset) {
-    case 'wide': {
-      zoom = 1;
-      cx = 0.5;
-      cy = 0.5;
-      break;
+  const shots = scene.cameraShots;
+  if (shots && shots.length > 0) {
+    const sortedShots = [...shots].sort((a, b) => a.startTime - b.startTime);
+    let activeIdx = sortedShots.findIndex(
+      (s) => localTime >= s.startTime && localTime <= s.endTime
+    );
+    if (activeIdx < 0) {
+      activeIdx =
+        localTime < sortedShots[0].startTime ? 0 : sortedShots.length - 1;
     }
-    case 'closeup': {
-      zoom = Math.max(1.45, baseZoom > 1.05 ? baseZoom : 1.6);
-      cx = baseCx;
-      cy = baseCy;
-      break;
+    const shot = sortedShots[activeIdx];
+    const prevShot = activeIdx > 0 ? sortedShots[activeIdx - 1] : null;
+
+    const resolveShotFrame = (sh: typeof shot) => {
+      let fZoom = clamp(sh.zoom ?? 1, 1, 2.4);
+      let fCx = clamp(sh.focusX ?? 0.5, 0.08, 0.92);
+      let fCy = clamp(sh.focusY ?? 0.5, 0.14, 0.86);
+
+      if (
+        typeof sh.focusActorIndex === 'number' &&
+        sh.focusActorIndex >= 0 &&
+        scene.actors[sh.focusActorIndex]
+      ) {
+        const targetActor = scene.actors[sh.focusActorIndex];
+        const rtMatch = resolved.find((r) => r.actor.id === targetActor.id);
+        if (rtMatch) {
+          fCx = clamp(rtMatch.state.normX, 0.1, 0.9);
+          fCy = clamp(
+            rtMatch.state.normY - 0.14 * (rtMatch.actor.scale || 1),
+            0.18,
+            0.82
+          );
+        }
+      }
+
+      const span = Math.max(0.25, sh.endTime - sh.startTime);
+      const su = clamp((localTime - sh.startTime) / span, 0, 1);
+      const sEase = su * su * (3 - 2 * su);
+
+      if (sh.preset === 'zoomIn') {
+        fZoom = 1 + (Math.max(1.35, fZoom) - 1) * sEase;
+      } else if (sh.preset === 'zoomOut') {
+        const zStart = Math.max(1.35, fZoom);
+        fZoom = zStart - (zStart - 1) * sEase;
+      } else if (sh.preset === 'panLeftToRight') {
+        fZoom = Math.max(1.2, fZoom);
+        fCx = 0.28 + 0.44 * sEase;
+      } else if (sh.preset === 'panRightToLeft') {
+        fZoom = Math.max(1.2, fZoom);
+        fCx = 0.72 - 0.44 * sEase;
+      }
+      return { zoom: fZoom, cx: fCx, cy: fCy };
+    };
+
+    const targetFrame = resolveShotFrame(shot);
+    const blend = smoothstep(shot.startTime, shot.startTime + 0.35, localTime);
+    if (prevShot && blend < 0.999) {
+      const prevFrame = resolveShotFrame(prevShot);
+      zoom = prevFrame.zoom + (targetFrame.zoom - prevFrame.zoom) * blend;
+      cx = prevFrame.cx + (targetFrame.cx - prevFrame.cx) * blend;
+      cy = prevFrame.cy + (targetFrame.cy - prevFrame.cy) * blend;
+    } else {
+      zoom = targetFrame.zoom;
+      cx = targetFrame.cx;
+      cy = targetFrame.cy;
     }
-    case 'panLeftToRight': {
-      zoom = Math.max(1.25, baseZoom > 1.05 ? baseZoom : 1.38);
-      cx = 0.26 + (0.74 - 0.26) * ease;
-      cy = baseCy;
-      break;
-    }
-    case 'panRightToLeft': {
-      zoom = Math.max(1.25, baseZoom > 1.05 ? baseZoom : 1.38);
-      cx = 0.74 + (0.26 - 0.74) * ease;
-      cy = baseCy;
-      break;
-    }
-    case 'zoomIn': {
-      const targetZ = Math.max(1.4, baseZoom > 1.05 ? baseZoom : 1.65);
-      zoom = 1 + (targetZ - 1) * ease;
-      cx = 0.5 + (baseCx - 0.5) * ease;
-      cy = 0.5 + (baseCy - 0.5) * ease;
-      break;
-    }
-    case 'zoomOut': {
-      const startZ = Math.max(1.4, baseZoom > 1.05 ? baseZoom : 1.65);
-      zoom = startZ - (startZ - 1) * ease;
-      cx = baseCx + (0.5 - baseCx) * ease;
-      cy = baseCy + (0.5 - baseCy) * ease;
-      break;
+  } else {
+    switch (cam.preset) {
+      case 'wide': {
+        zoom = 1;
+        cx = 0.5;
+        cy = 0.5;
+        break;
+      }
+      case 'closeup': {
+        zoom = Math.max(1.45, baseZoom > 1.05 ? baseZoom : 1.6);
+        cx = baseCx;
+        cy = baseCy;
+        break;
+      }
+      case 'panLeftToRight': {
+        zoom = Math.max(1.25, baseZoom > 1.05 ? baseZoom : 1.38);
+        cx = 0.26 + (0.74 - 0.26) * ease;
+        cy = baseCy;
+        break;
+      }
+      case 'panRightToLeft': {
+        zoom = Math.max(1.25, baseZoom > 1.05 ? baseZoom : 1.38);
+        cx = 0.74 + (0.26 - 0.74) * ease;
+        cy = baseCy;
+        break;
+      }
+      case 'zoomIn': {
+        const targetZ = Math.max(1.4, baseZoom > 1.05 ? baseZoom : 1.65);
+        zoom = 1 + (targetZ - 1) * ease;
+        cx = 0.5 + (baseCx - 0.5) * ease;
+        cy = 0.5 + (baseCy - 0.5) * ease;
+        break;
+      }
+      case 'zoomOut': {
+        const startZ = Math.max(1.4, baseZoom > 1.05 ? baseZoom : 1.65);
+        zoom = startZ - (startZ - 1) * ease;
+        cx = baseCx + (0.5 - baseCx) * ease;
+        cy = baseCy + (0.5 - baseCy) * ease;
+        break;
+      }
     }
   }
 

@@ -3,9 +3,16 @@ import {
   Animation2DState,
   CHARACTER_2D_META,
   Character2DKind,
+  CustomCharacterRig2D,
   Expression2D,
   PROP_2D_META,
   Prop2DKind,
+  RigEyewear,
+  RigFacialHair,
+  RigHairStyle,
+  RigHeadShape,
+  RigHeadwear,
+  RigOutfitStyle,
   SceneActor2D,
   SPEECH_FONT_META,
   TextStyle2D,
@@ -582,53 +589,500 @@ function computePetPose(activity: Animation2DState, t: number): PetPose2D {
   return base;
 }
 
-function getCharacterTraits(kind: Character2DKind, accent: string) {
-  switch (kind) {
-    case 'boy':
-      return { heightMul: 0.9, headScale: 1.04, skin: '#FCD5B5', hair: '#451A03', shirt: accent || '#3B82F6', pants: '#1D4ED8', shoes: '#EF4444' };
-    case 'girl':
-      return { heightMul: 0.89, headScale: 1.04, skin: '#FCE0C8', hair: '#29150B', shirt: accent || '#EC4899', pants: '#312E81', shoes: '#F43F5E' };
-    case 'studentBoy':
-      return { heightMul: 0.91, headScale: 1.03, skin: '#F7CEAE', hair: '#1E293B', shirt: '#F8FAFC', pants: accent || '#1D4ED8', shoes: '#0F172A' };
-    case 'studentGirl':
-      return { heightMul: 0.9, headScale: 1.03, skin: '#FCE0C8', hair: '#3E2723', shirt: '#F8FAFC', pants: accent || '#2563EB', shoes: '#1E293B' };
-    case 'teacher':
-      return { heightMul: 1.02, headScale: 0.94, skin: '#F5C9A6', hair: '#3E2723', shirt: accent || '#0EA5E9', pants: '#334155', shoes: '#1E293B' };
-    case 'teacherFemale':
-      return { heightMul: 1.0, headScale: 0.94, skin: '#F6CCA9', hair: '#29150B', shirt: accent || '#9333EA', pants: '#4C1D95', shoes: '#1E293B' };
-    case 'businessman':
-      return { heightMul: 1.04, headScale: 0.92, skin: '#F3C6A5', hair: '#1E293B', shirt: accent || '#1E293B', pants: '#0F172A', shoes: '#090D16' };
-    case 'doctor':
-      return { heightMul: 1.03, headScale: 0.94, skin: '#F6CCA9', hair: '#27272A', shirt: '#F8FAFC', pants: accent || '#06B6D4', shoes: '#E2E8F0' };
-    case 'nurse':
-      return { heightMul: 0.99, headScale: 0.95, skin: '#FCE0C8', hair: '#451A03', shirt: accent || '#38BDF8', pants: '#F8FAFC', shoes: '#FFFFFF' };
-    case 'police':
-      return { heightMul: 1.04, headScale: 0.94, skin: '#EFC09B', hair: '#1E293B', shirt: accent || '#1D4ED8', pants: '#1E3A8A', shoes: '#0F172A' };
-    case 'farmer':
-      return { heightMul: 1.02, headScale: 0.94, skin: '#DDA171', hair: '#29150B', shirt: accent || '#16A34A', pants: '#1D4ED8', shoes: '#78350F' };
-    case 'chef':
-      return { heightMul: 1.02, headScale: 0.95, skin: '#F6CCA9', hair: '#27272A', shirt: accent || '#F8FAFC', pants: '#334155', shoes: '#0F172A' };
-    case 'shopkeeper':
-      return { heightMul: 1.0, headScale: 0.95, skin: '#E5AA7B', hair: '#1C1917', shirt: accent || '#0D9488', pants: '#334155', shoes: '#451A03' };
-    case 'villagerMan':
-      return { heightMul: 1.01, headScale: 0.95, skin: '#DDA171', hair: '#1C1917', shirt: accent || '#D97706', pants: '#FEF3C7', shoes: '#78350F' };
-    case 'villagerWoman':
-      return { heightMul: 0.98, headScale: 0.95, skin: '#E2A97A', hair: '#18181B', shirt: accent || '#E11D48', pants: accent || '#BE123C', shoes: '#78350F' };
-    case 'kid':
-      return { heightMul: 0.78, headScale: 1.12, skin: '#FCD8BA', hair: '#78350F', shirt: accent || '#22C55E', pants: '#0284C7', shoes: '#F97316' };
-    case 'baby':
-      return { heightMul: 0.62, headScale: 1.25, skin: '#FDE2CC', hair: '#92400E', shirt: accent || '#F472B6', pants: '#FFFFFF', shoes: '#FBBF24' };
-    case 'grandfather':
-      return { heightMul: 0.98, headScale: 0.95, skin: '#F2C5A1', hair: '#E2E8F0', shirt: accent || '#92400E', pants: '#475569', shoes: '#451A03' };
-    case 'superhero':
-      return { heightMul: 1.06, headScale: 0.92, skin: '#F5C9A6', hair: '#0F172A', shirt: accent || '#EF4444', pants: '#1D4ED8', shoes: '#FACC15' };
-    case 'princess':
-      return { heightMul: 0.99, headScale: 0.95, skin: '#FCE2CC', hair: '#D97706', shirt: accent || '#EC4899', pants: accent || '#EC4899', shoes: '#F472B6' };
-    case 'monster':
-      return { heightMul: 1.04, headScale: 1.06, skin: accent || '#8B5CF6', hair: '#4C1D95', shirt: accent || '#7C3AED', pants: '#4C1D95', shoes: '#FACC15' };
-    default:
-      return { heightMul: 1, headScale: 1, skin: '#FCD5B5', hair: '#451A03', shirt: accent || '#3B82F6', pants: '#1E293B', shoes: '#0F172A' };
-  }
+interface CharacterRigTraits {
+  heightMul: number;
+  headScale: number;
+  torsoTaper: number;
+  headShape: RigHeadShape;
+  skin: string;
+  hair: string;
+  hairStyle: RigHairStyle;
+  facialHair: RigFacialHair;
+  headwear: RigHeadwear;
+  eyewear: RigEyewear;
+  irisColor: string;
+  shirt: string;
+  pants: string;
+  shoes: string;
+  trim: string;
+  outfitStyle: RigOutfitStyle;
+  shorts?: boolean;
+  hasCape?: boolean;
+  bindi?: boolean;
+}
+
+function getCharacterTraits(
+  kind: Character2DKind,
+  accent: string,
+  appearance?: CustomCharacterRig2D
+): CharacterRigTraits {
+  const base: CharacterRigTraits = (() => {
+    switch (kind) {
+      case 'boy':
+        return {
+          heightMul: 0.9,
+          headScale: 1.04,
+          torsoTaper: 0.96,
+          headShape: 'round',
+          skin: '#FCD5B5',
+          hair: '#451A03',
+          hairStyle: 'spiky',
+          facialHair: 'none',
+          headwear: 'none',
+          eyewear: 'none',
+          irisColor: '#2563EB',
+          shirt: accent || '#3B82F6',
+          pants: '#1D4ED8',
+          shoes: '#EF4444',
+          trim: '#93C5FD',
+          outfitStyle: 'tshirtShorts',
+        };
+      case 'girl':
+        return {
+          heightMul: 0.89,
+          headScale: 1.04,
+          torsoTaper: 0.88,
+          headShape: 'oval',
+          skin: '#FCE0C8',
+          hair: '#29150B',
+          hairStyle: 'braids',
+          facialHair: 'none',
+          headwear: 'none',
+          eyewear: 'none',
+          irisColor: '#7C3AED',
+          shirt: accent || '#EC4899',
+          pants: '#312E81',
+          shoes: '#F43F5E',
+          trim: '#FDE68A',
+          outfitStyle: 'frock',
+        };
+      case 'studentBoy':
+        return {
+          heightMul: 0.91,
+          headScale: 1.03,
+          torsoTaper: 0.96,
+          headShape: 'round',
+          skin: '#F7CEAE',
+          hair: '#1E293B',
+          hairStyle: 'parted',
+          facialHair: 'none',
+          headwear: 'none',
+          eyewear: 'none',
+          irisColor: '#1E40AF',
+          shirt: '#F8FAFC',
+          pants: accent || '#1D4ED8',
+          shoes: '#0F172A',
+          trim: '#EF4444',
+          outfitStyle: 'uniform',
+        };
+      case 'studentGirl':
+        return {
+          heightMul: 0.9,
+          headScale: 1.03,
+          torsoTaper: 0.88,
+          headShape: 'oval',
+          skin: '#FCE0C8',
+          hair: '#3E2723',
+          hairStyle: 'braids',
+          facialHair: 'none',
+          headwear: 'none',
+          eyewear: 'none',
+          irisColor: '#1D4ED8',
+          shirt: '#F8FAFC',
+          pants: accent || '#2563EB',
+          shoes: '#1E293B',
+          trim: '#FFFFFF',
+          outfitStyle: 'uniform',
+        };
+      case 'teacher':
+        return {
+          heightMul: 1.02,
+          headScale: 0.94,
+          torsoTaper: 0.98,
+          headShape: 'square',
+          skin: '#F5C9A6',
+          hair: '#3E2723',
+          hairStyle: 'parted',
+          facialHair: 'mustache',
+          headwear: 'none',
+          eyewear: 'glasses',
+          irisColor: '#334155',
+          shirt: accent || '#0EA5E9',
+          pants: '#334155',
+          shoes: '#1E293B',
+          trim: '#EF4444',
+          outfitStyle: 'suit',
+        };
+      case 'teacherFemale':
+        return {
+          heightMul: 1.0,
+          headScale: 0.94,
+          torsoTaper: 0.87,
+          headShape: 'oval',
+          skin: '#F6CCA9',
+          hair: '#29150B',
+          hairStyle: 'bun',
+          facialHair: 'none',
+          headwear: 'none',
+          eyewear: 'glasses',
+          irisColor: '#4338CA',
+          shirt: accent || '#9333EA',
+          pants: '#4C1D95',
+          shoes: '#1E293B',
+          trim: '#FACC15',
+          outfitStyle: 'saree',
+          bindi: true,
+        };
+      case 'businessman':
+        return {
+          heightMul: 1.04,
+          headScale: 0.92,
+          torsoTaper: 1.02,
+          headShape: 'square',
+          skin: '#F3C6A5',
+          hair: '#1E293B',
+          hairStyle: 'parted',
+          facialHair: 'none',
+          headwear: 'none',
+          eyewear: 'none',
+          irisColor: '#1E293B',
+          shirt: accent || '#1E293B',
+          pants: '#0F172A',
+          shoes: '#090D16',
+          trim: '#EF4444',
+          outfitStyle: 'suit',
+        };
+      case 'doctor':
+        return {
+          heightMul: 1.03,
+          headScale: 0.94,
+          torsoTaper: 0.98,
+          headShape: 'oval',
+          skin: '#F6CCA9',
+          hair: '#27272A',
+          hairStyle: 'parted',
+          facialHair: 'none',
+          headwear: 'none',
+          eyewear: 'glasses',
+          irisColor: '#0284C7',
+          shirt: '#F8FAFC',
+          pants: accent || '#06B6D4',
+          shoes: '#E2E8F0',
+          trim: '#38BDF8',
+          outfitStyle: 'doctorCoat',
+        };
+      case 'nurse':
+        return {
+          heightMul: 0.99,
+          headScale: 0.95,
+          torsoTaper: 0.88,
+          headShape: 'soft',
+          skin: '#FCE0C8',
+          hair: '#451A03',
+          hairStyle: 'bob',
+          facialHair: 'none',
+          headwear: 'nurseCap',
+          eyewear: 'none',
+          irisColor: '#0EA5E9',
+          shirt: accent || '#38BDF8',
+          pants: '#F8FAFC',
+          shoes: '#FFFFFF',
+          trim: '#EF4444',
+          outfitStyle: 'doctorCoat',
+        };
+      case 'police':
+        return {
+          heightMul: 1.04,
+          headScale: 0.94,
+          torsoTaper: 1.04,
+          headShape: 'square',
+          skin: '#EFC09B',
+          hair: '#1E293B',
+          hairStyle: 'short',
+          facialHair: 'mustache',
+          headwear: 'policeCap',
+          eyewear: 'none',
+          irisColor: '#1E293B',
+          shirt: accent || '#1D4ED8',
+          pants: '#1E3A8A',
+          shoes: '#0F172A',
+          trim: '#FACC15',
+          outfitStyle: 'policeUniform',
+        };
+      case 'farmer':
+        return {
+          heightMul: 1.02,
+          headScale: 0.94,
+          torsoTaper: 1.0,
+          headShape: 'round',
+          skin: '#DDA171',
+          hair: '#29150B',
+          hairStyle: 'short',
+          facialHair: 'mustache',
+          headwear: 'strawHat',
+          eyewear: 'none',
+          irisColor: '#451A03',
+          shirt: accent || '#16A34A',
+          pants: '#1D4ED8',
+          shoes: '#78350F',
+          trim: '#FBBF24',
+          outfitStyle: 'farmer',
+        };
+      case 'chef':
+        return {
+          heightMul: 1.02,
+          headScale: 0.95,
+          torsoTaper: 1.05,
+          headShape: 'round',
+          skin: '#F6CCA9',
+          hair: '#27272A',
+          hairStyle: 'short',
+          facialHair: 'mustache',
+          headwear: 'chefHat',
+          eyewear: 'none',
+          irisColor: '#451A03',
+          shirt: accent || '#F8FAFC',
+          pants: '#334155',
+          shoes: '#0F172A',
+          trim: '#F97316',
+          outfitStyle: 'apron',
+        };
+      case 'shopkeeper':
+        return {
+          heightMul: 1.0,
+          headScale: 0.95,
+          torsoTaper: 1.04,
+          headShape: 'round',
+          skin: '#E5AA7B',
+          hair: '#1C1917',
+          hairStyle: 'parted',
+          facialHair: 'mustache',
+          headwear: 'none',
+          eyewear: 'none',
+          irisColor: '#3F2712',
+          shirt: accent || '#0D9488',
+          pants: '#334155',
+          shoes: '#451A03',
+          trim: '#FDE68A',
+          outfitStyle: 'apron',
+        };
+      case 'villagerMan':
+        return {
+          heightMul: 1.01,
+          headScale: 0.95,
+          torsoTaper: 0.98,
+          headShape: 'oval',
+          skin: '#DDA171',
+          hair: '#1C1917',
+          hairStyle: 'short',
+          facialHair: 'mustache',
+          headwear: 'none',
+          eyewear: 'none',
+          irisColor: '#3F2712',
+          shirt: accent || '#D97706',
+          pants: '#FEF3C7',
+          shoes: '#78350F',
+          trim: '#F59E0B',
+          outfitStyle: 'panjabi',
+        };
+      case 'villagerWoman':
+        return {
+          heightMul: 0.98,
+          headScale: 0.95,
+          torsoTaper: 0.86,
+          headShape: 'oval',
+          skin: '#E2A97A',
+          hair: '#18181B',
+          hairStyle: 'bun',
+          facialHair: 'none',
+          headwear: 'none',
+          eyewear: 'none',
+          irisColor: '#3F2712',
+          shirt: accent || '#E11D48',
+          pants: '#BE123C',
+          shoes: '#78350F',
+          trim: '#FACC15',
+          outfitStyle: 'saree',
+          bindi: true,
+        };
+      case 'kid':
+        return {
+          heightMul: 0.78,
+          headScale: 1.12,
+          torsoTaper: 0.95,
+          headShape: 'round',
+          skin: '#FCD8BA',
+          hair: '#78350F',
+          hairStyle: 'curly',
+          facialHair: 'none',
+          headwear: 'cap',
+          eyewear: 'none',
+          irisColor: '#16A34A',
+          shirt: accent || '#22C55E',
+          pants: '#0284C7',
+          shoes: '#F97316',
+          trim: '#FACC15',
+          outfitStyle: 'tshirtShorts',
+          shorts: true,
+        };
+      case 'baby':
+        return {
+          heightMul: 0.62,
+          headScale: 1.25,
+          torsoTaper: 1.04,
+          headShape: 'soft',
+          skin: '#FDE2CC',
+          hair: '#92400E',
+          hairStyle: 'curly',
+          facialHair: 'none',
+          headwear: 'none',
+          eyewear: 'none',
+          irisColor: '#2563EB',
+          shirt: accent || '#F472B6',
+          pants: '#FFFFFF',
+          shoes: '#FBBF24',
+          trim: '#FDE68A',
+          outfitStyle: 'tshirtShorts',
+          shorts: true,
+        };
+      case 'grandfather':
+        return {
+          heightMul: 0.98,
+          headScale: 0.95,
+          torsoTaper: 0.96,
+          headShape: 'oval',
+          skin: '#F2C5A1',
+          hair: '#E2E8F0',
+          hairStyle: 'elderWhite',
+          facialHair: 'whiteBeard',
+          headwear: 'none',
+          eyewear: 'glasses',
+          irisColor: '#475569',
+          shirt: accent || '#92400E',
+          pants: '#475569',
+          shoes: '#451A03',
+          trim: '#FDE68A',
+          outfitStyle: 'panjabi',
+        };
+      case 'superhero':
+        return {
+          heightMul: 1.06,
+          headScale: 0.92,
+          torsoTaper: 1.08,
+          headShape: 'square',
+          skin: '#F5C9A6',
+          hair: '#0F172A',
+          hairStyle: 'spiky',
+          facialHair: 'none',
+          headwear: 'none',
+          eyewear: 'none',
+          irisColor: '#2563EB',
+          shirt: accent || '#EF4444',
+          pants: '#1D4ED8',
+          shoes: '#FACC15',
+          trim: '#FACC15',
+          outfitStyle: 'superhero',
+          hasCape: true,
+        };
+      case 'princess':
+        return {
+          heightMul: 0.99,
+          headScale: 0.95,
+          torsoTaper: 0.84,
+          headShape: 'oval',
+          skin: '#FCE2CC',
+          hair: '#D97706',
+          hairStyle: 'long',
+          facialHair: 'none',
+          headwear: 'crown',
+          eyewear: 'none',
+          irisColor: '#EC4899',
+          shirt: accent || '#EC4899',
+          pants: '#BE185D',
+          shoes: '#F472B6',
+          trim: '#FACC15',
+          outfitStyle: 'royalGown',
+        };
+      case 'monster':
+        return {
+          heightMul: 1.04,
+          headScale: 1.06,
+          torsoTaper: 1.12,
+          headShape: 'square',
+          skin: accent || '#8B5CF6',
+          hair: '#4C1D95',
+          hairStyle: 'spiky',
+          facialHair: 'none',
+          headwear: 'none',
+          eyewear: 'none',
+          irisColor: '#FACC15',
+          shirt: accent || '#7C3AED',
+          pants: '#4C1D95',
+          shoes: '#FACC15',
+          trim: '#A855F7',
+          outfitStyle: 'casual',
+        };
+      default:
+        return {
+          heightMul: 1,
+          headScale: 1,
+          torsoTaper: 1,
+          headShape: 'round',
+          skin: '#FCD5B5',
+          hair: '#451A03',
+          hairStyle: 'short',
+          facialHair: 'none',
+          headwear: 'none',
+          eyewear: 'none',
+          irisColor: '#2563EB',
+          shirt: accent || '#3B82F6',
+          pants: '#1E293B',
+          shoes: '#0F172A',
+          trim: '#93C5FD',
+          outfitStyle: 'casual',
+        };
+    }
+  })();
+
+  if (!appearance) return base;
+
+  const ageH =
+    appearance.heightScale ??
+    (appearance.ageGroup === 'baby'
+      ? 0.64
+      : appearance.ageGroup === 'kid'
+        ? 0.8
+        : appearance.ageGroup === 'teen'
+          ? 0.91
+          : 1.0);
+  const ageHead =
+    appearance.ageGroup === 'baby'
+      ? 1.24
+      : appearance.ageGroup === 'kid'
+        ? 1.1
+        : 0.96;
+
+  return {
+    ...base,
+    heightMul: ageH,
+    headScale: ageHead,
+    torsoTaper: appearance.genderStyle === 'female' ? 0.86 : 1.0,
+    headShape: appearance.headShape || base.headShape,
+    skin: appearance.skinColor || base.skin,
+    hair: appearance.hairColor || base.hair,
+    hairStyle: appearance.hairStyle || base.hairStyle,
+    facialHair: appearance.facialHair || base.facialHair,
+    headwear: appearance.headwear || base.headwear,
+    eyewear: appearance.eyewear || base.eyewear,
+    shirt: accent || appearance.primaryColor || base.shirt,
+    pants: appearance.secondaryColor || base.pants,
+    shoes: appearance.shoeColor || base.shoes,
+    trim: appearance.trimColor || base.trim,
+    outfitStyle: appearance.outfitStyle || base.outfitStyle,
+    bindi: appearance.bindi ?? base.bindi,
+    shorts: appearance.outfitStyle === 'tshirtShorts' && appearance.ageGroup === 'kid',
+    hasCape: appearance.outfitStyle === 'superhero',
+  };
 }
 
 function drawLimbSegment(
@@ -695,7 +1149,8 @@ function drawCartoonFace2D(
   blinkClosed: boolean,
   lipOpen: number,
   kind: Character2DKind,
-  activity: Animation2DState
+  activity: Animation2DState,
+  tr: CharacterRigTraits
 ) {
   const effectiveExpr: Expression2D =
     activity === 'Cry'
@@ -703,86 +1158,107 @@ function drawCartoonFace2D(
       : activity === 'Laugh'
         ? 'Laughing'
         : expression;
-  const eyeY = -headR * 0.04;
+  const eyeY = -headR * 0.05;
   const eyeSpacing = headR * 0.36;
-  const eyeRx = headR * 0.14;
+  const eyeRx = headR * 0.148;
   const isSleeping = activity === 'Sleep';
-  const eyeRy = blinkClosed || isSleeping ? headR * 0.025 : headR * 0.18;
+  const eyeRy = blinkClosed || isSleeping ? headR * 0.025 : headR * 0.185;
 
-  // Cheeks
+  // Warm Cheek Blush
   ctx.fillStyle =
-    effectiveExpr === 'Angry' ? 'rgba(239,68,68,0.32)' : 'rgba(251,113,133,0.25)';
+    effectiveExpr === 'Angry' ? 'rgba(239,68,68,0.34)' : 'rgba(251,113,133,0.28)';
   ctx.beginPath();
-  ctx.ellipse(-headR * 0.48, headR * 0.18, headR * 0.15, headR * 0.09, 0, 0, Math.PI * 2);
-  ctx.ellipse(headR * 0.52, headR * 0.18, headR * 0.15, headR * 0.09, 0, 0, Math.PI * 2);
+  ctx.ellipse(-headR * 0.44, headR * 0.18, headR * 0.15, headR * 0.085, 0, 0, Math.PI * 2);
+  ctx.ellipse(headR * 0.54, headR * 0.18, headR * 0.15, headR * 0.085, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Eyes
-  for (const ex of [-eyeSpacing * 0.45, eyeSpacing * 0.95]) {
+  // Expressive Layered Eyes (Sclera + Colored Iris + Pupil + Dual Specular Glints)
+  for (const ex of [-eyeSpacing * 0.42, eyeSpacing * 0.96]) {
     if (blinkClosed || isSleeping) {
       ctx.strokeStyle = '#1E293B';
-      ctx.lineWidth = Math.max(1.5, headR * 0.07);
+      ctx.lineWidth = Math.max(1.6, headR * 0.07);
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(ex - eyeRx, eyeY);
-      ctx.lineTo(ex + eyeRx, eyeY);
+      ctx.quadraticCurveTo(ex, eyeY + headR * 0.05, ex + eyeRx, eyeY);
       ctx.stroke();
     } else if (effectiveExpr === 'Love Eyes') {
-      // Glowing pink/red heart eyes
-      const hs = eyeRx * 1.25;
+      const hs = eyeRx * 1.28;
       ctx.fillStyle = '#F43F5E';
       ctx.beginPath();
-      ctx.moveTo(ex, eyeY + hs * 0.7);
-      ctx.bezierCurveTo(ex - hs * 1.1, eyeY - hs * 0.2, ex - hs * 0.85, eyeY - hs * 1.2, ex, eyeY - hs * 0.35);
-      ctx.bezierCurveTo(ex + hs * 0.85, eyeY - hs * 1.2, ex + hs * 1.1, eyeY - hs * 0.2, ex, eyeY + hs * 0.7);
+      ctx.moveTo(ex, eyeY + hs * 0.72);
+      ctx.bezierCurveTo(ex - hs * 1.15, eyeY - hs * 0.2, ex - hs * 0.85, eyeY - hs * 1.22, ex, eyeY - hs * 0.35);
+      ctx.bezierCurveTo(ex + hs * 0.85, eyeY - hs * 1.22, ex + hs * 1.15, eyeY - hs * 0.2, ex, eyeY + hs * 0.72);
       ctx.fill();
     } else if (effectiveExpr === 'Laughing') {
       ctx.strokeStyle = '#1E293B';
-      ctx.lineWidth = Math.max(1.8, headR * 0.08);
+      ctx.lineWidth = Math.max(2, headR * 0.085);
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(ex, eyeY + headR * 0.04, eyeRx * 0.95, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.arc(ex, eyeY + headR * 0.06, eyeRx * 0.96, Math.PI * 1.14, Math.PI * 1.86);
       ctx.stroke();
     } else {
-      const scaleSurprised = effectiveExpr === 'Surprised' || effectiveExpr === 'Scared' ? 1.22 : 1;
+      const scaleSurprised = effectiveExpr === 'Surprised' || effectiveExpr === 'Scared' ? 1.2 : 1;
+      const rx = eyeRx * scaleSurprised;
+      const ry = eyeRy * scaleSurprised;
+
       ctx.fillStyle = '#FFFFFF';
       ctx.strokeStyle = '#1E293B';
       ctx.lineWidth = Math.max(1.2, headR * 0.045);
       ctx.beginPath();
-      ctx.ellipse(ex, eyeY, eyeRx * scaleSurprised, eyeRy * scaleSurprised, 0, 0, Math.PI * 2);
+      ctx.ellipse(ex, eyeY, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      const pupilR = eyeRx * (effectiveExpr === 'Surprised' || effectiveExpr === 'Scared' ? 0.45 : 0.72);
-      ctx.fillStyle = '#0F172A';
+      // Colored Iris
+      const irisR = rx * (effectiveExpr === 'Surprised' || effectiveExpr === 'Scared' ? 0.54 : 0.76);
+      const ix = ex + rx * 0.14;
+      ctx.fillStyle = tr.irisColor;
       ctx.beginPath();
-      ctx.arc(ex + eyeRx * 0.14, eyeY, pupilR, 0, Math.PI * 2);
+      ctx.arc(ix, eyeY, irisR, 0, Math.PI * 2);
       ctx.fill();
 
+      // Deep Pupil
+      const pupilR = irisR * 0.62;
+      ctx.fillStyle = '#090D16';
+      ctx.beginPath();
+      ctx.arc(ix, eyeY, pupilR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp White Dual Glints
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.arc(ex + eyeRx * 0.28, eyeY - pupilR * 0.35, pupilR * 0.34, 0, Math.PI * 2);
+      ctx.arc(ix + irisR * 0.28, eyeY - irisR * 0.32, irisR * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(ix - irisR * 0.26, eyeY + irisR * 0.28, irisR * 0.14, 0, Math.PI * 2);
       ctx.fill();
 
-      // Tear drops on Cry
+      // Upper Eyelid Accent Curve
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = Math.max(1.5, headR * 0.055);
+      ctx.beginPath();
+      ctx.arc(ex, eyeY, rx * 1.02, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.stroke();
+
       if (effectiveExpr === 'Cry') {
         ctx.fillStyle = '#38BDF8';
         ctx.beginPath();
-        ctx.ellipse(ex + eyeRx * 0.15, eyeY + eyeRy * 1.45, eyeRx * 0.42, eyeRy * 0.65, 0, 0, Math.PI * 2);
+        ctx.ellipse(ex + eyeRx * 0.15, eyeY + eyeRy * 1.48, eyeRx * 0.4, eyeRy * 0.68, 0, 0, Math.PI * 2);
         ctx.fill();
       }
     }
   }
 
-  // Eyebrows
-  ctx.strokeStyle = kind === 'grandfather' ? '#94A3B8' : '#1E293B';
-  ctx.lineWidth = Math.max(1.6, headR * 0.075);
+  // Expressive Eyebrows
+  ctx.strokeStyle = tr.hairStyle === 'elderWhite' ? '#CBD5E1' : '#1E293B';
+  ctx.lineWidth = Math.max(1.7, headR * 0.08);
   ctx.lineCap = 'round';
-  const browY = eyeY - headR * 0.28;
-  for (const [idx, bx] of [-eyeSpacing * 0.45, eyeSpacing * 0.95].entries()) {
+  const browY = eyeY - headR * 0.29;
+  for (const [idx, bx] of [-eyeSpacing * 0.42, eyeSpacing * 0.96].entries()) {
     ctx.beginPath();
     if (effectiveExpr === 'Angry') {
-      const tilt = idx === 0 ? 0.09 : -0.11;
+      const tilt = idx === 0 ? 0.1 : -0.11;
       ctx.moveTo(bx - eyeRx, browY - headR * tilt);
       ctx.lineTo(bx + eyeRx, browY + headR * tilt);
     } else if (effectiveExpr === 'Sad' || effectiveExpr === 'Cry' || effectiveExpr === 'Scared') {
@@ -792,73 +1268,111 @@ function drawCartoonFace2D(
     } else if (effectiveExpr === 'Surprised') {
       ctx.arc(bx, browY - headR * 0.05, eyeRx, Math.PI * 1.15, Math.PI * 1.85);
     } else {
-      ctx.moveTo(bx - eyeRx * 0.85, browY);
-      ctx.quadraticCurveTo(bx, browY - headR * 0.06, bx + eyeRx * 0.85, browY);
+      ctx.moveTo(bx - eyeRx * 0.88, browY);
+      ctx.quadraticCurveTo(bx, browY - headR * 0.07, bx + eyeRx * 0.88, browY);
     }
     ctx.stroke();
   }
 
-  // Nose
-  ctx.fillStyle = 'rgba(180, 83, 9, 0.25)';
+  // Sculpted Cartoon Nose
+  ctx.strokeStyle = 'rgba(146, 64, 14, 0.55)';
+  ctx.lineWidth = Math.max(1.2, headR * 0.042);
   ctx.beginPath();
-  ctx.arc(headR * 0.15, headR * 0.13, headR * 0.07, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.arc(headR * 0.16, headR * 0.12, headR * 0.075, -Math.PI * 0.4, Math.PI * 0.55);
+  ctx.stroke();
 
-  // Glasses
-  if (kind === 'teacher' || kind === 'teacherFemale' || kind === 'grandfather') {
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = Math.max(1.4, headR * 0.055);
-    const r = headR * 0.22;
+  // Eyewear (Glasses / Cool Sunglasses)
+  if (tr.eyewear === 'glasses') {
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = Math.max(1.5, headR * 0.055);
+    const r = headR * 0.225;
+    for (const gx of [-eyeSpacing * 0.42, eyeSpacing * 0.96]) {
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.2)';
+      ctx.beginPath();
+      ctx.arc(gx, eyeY, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.beginPath();
-    ctx.arc(-eyeSpacing * 0.45, eyeY, r, 0, Math.PI * 2);
-    ctx.moveTo(-eyeSpacing * 0.45 + r, eyeY);
-    ctx.lineTo(eyeSpacing * 0.95 - r, eyeY);
+    ctx.moveTo(-eyeSpacing * 0.42 + r, eyeY);
+    ctx.lineTo(eyeSpacing * 0.96 - r, eyeY);
     ctx.stroke();
+  } else if (tr.eyewear === 'sunglasses') {
+    const rw = headR * 0.36;
+    const rh = headR * 0.28;
+    ctx.fillStyle = '#090D16';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = Math.max(1.5, headR * 0.055);
+    for (const gx of [-eyeSpacing * 0.42, eyeSpacing * 0.96]) {
+      ctx.beginPath();
+      ctx.roundRect(gx - rw / 2, eyeY - rh / 2, rw, rh, [4, 4, 9, 9]);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = Math.max(1.2, headR * 0.035);
+      ctx.beginPath();
+      ctx.moveTo(gx - rw * 0.25, eyeY - rh * 0.3);
+      ctx.lineTo(gx + rw * 0.1, eyeY + rh * 0.25);
+      ctx.stroke();
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = Math.max(1.5, headR * 0.055);
+    }
     ctx.beginPath();
-    ctx.arc(eyeSpacing * 0.95, eyeY, r, 0, Math.PI * 2);
+    ctx.moveTo(-eyeSpacing * 0.42 + rw / 2, eyeY - rh * 0.25);
+    ctx.lineTo(eyeSpacing * 0.96 - rw / 2, eyeY - rh * 0.25);
     ctx.stroke();
   }
 
-  // Superhero domino mask
+  // Superhero Mask
   if (kind === 'superhero') {
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.beginPath();
-    ctx.roundRect(-headR * 0.55, eyeY - headR * 0.2, headR * 1.28, headR * 0.38, headR * 0.16);
+    ctx.roundRect(-headR * 0.56, eyeY - headR * 0.21, headR * 1.32, headR * 0.39, headR * 0.16);
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.ellipse(-eyeSpacing * 0.45, eyeY, eyeRx * 0.85, eyeRy * 0.7, 0, 0, Math.PI * 2);
-    ctx.ellipse(eyeSpacing * 0.95, eyeY, eyeRx * 0.85, eyeRy * 0.7, 0, 0, Math.PI * 2);
+    ctx.ellipse(-eyeSpacing * 0.42, eyeY, eyeRx * 0.85, eyeRy * 0.7, 0, 0, Math.PI * 2);
+    ctx.ellipse(eyeSpacing * 0.96, eyeY, eyeRx * 0.85, eyeRy * 0.7, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Mustache
-  if (kind === 'grandfather' || kind === 'villagerMan' || kind === 'chef' || kind === 'farmer') {
-    ctx.fillStyle = kind === 'grandfather' ? '#E2E8F0' : '#1E293B';
+  // Facial Hair (White Beard / Full Beard / Mustache)
+  if (tr.facialHair === 'whiteBeard' || tr.facialHair === 'fullBeard') {
+    ctx.fillStyle = tr.facialHair === 'whiteBeard' ? '#E2E8F0' : tr.hair;
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = Math.max(1.2, headR * 0.04);
     ctx.beginPath();
-    ctx.ellipse(-headR * 0.03, headR * 0.25, headR * 0.18, headR * 0.075, -0.22, 0, Math.PI * 2);
-    ctx.ellipse(headR * 0.28, headR * 0.25, headR * 0.18, headR * 0.075, 0.22, 0, Math.PI * 2);
+    ctx.moveTo(-headR * 0.52, headR * 0.18);
+    ctx.quadraticCurveTo(headR * 0.12, headR * 1.38, headR * 0.74, headR * 0.22);
+    ctx.quadraticCurveTo(headR * 0.12, headR * 0.65, -headR * 0.52, headR * 0.18);
+    ctx.fill();
+    ctx.stroke();
+  }
+  if (tr.facialHair !== 'none') {
+    ctx.fillStyle = tr.facialHair === 'whiteBeard' ? '#F8FAFC' : '#1E293B';
+    ctx.beginPath();
+    ctx.ellipse(-headR * 0.02, headR * 0.26, headR * 0.19, headR * 0.075, -0.22, 0, Math.PI * 2);
+    ctx.ellipse(headR * 0.3, headR * 0.26, headR * 0.19, headR * 0.075, 0.22, 0, Math.PI * 2);
     ctx.fill();
   }
 
   // Bindi
-  if (kind === 'villagerWoman' || kind === 'teacherFemale') {
+  if (tr.bindi) {
     ctx.fillStyle = '#EF4444';
     ctx.beginPath();
-    ctx.arc(headR * 0.12, eyeY - headR * 0.2, headR * 0.055, 0, Math.PI * 2);
+    ctx.arc(headR * 0.14, eyeY - headR * 0.2, headR * 0.058, 0, Math.PI * 2);
     ctx.fill();
   }
 
   // Mouth
-  const mx = headR * 0.12;
-  const my = headR * 0.4;
+  const mx = headR * 0.14;
+  const my = headR * 0.42;
   const mouthOpen = Math.max(0, Math.min(1, lipOpen));
   ctx.strokeStyle = '#1E293B';
   ctx.lineWidth = Math.max(1.5, headR * 0.065);
   ctx.lineCap = 'round';
 
   if (kind === 'baby' && mouthOpen < 0.12 && effectiveExpr !== 'Cry') {
-    // Cute baby pacifier
     ctx.fillStyle = '#38BDF8';
     ctx.beginPath();
     ctx.arc(mx, my, headR * 0.14, 0, Math.PI * 2);
@@ -868,7 +1382,7 @@ function drawCartoonFace2D(
   }
 
   if (mouthOpen > 0.12) {
-    const mw = headR * (0.2 + mouthOpen * 0.12);
+    const mw = headR * (0.21 + mouthOpen * 0.12);
     const mh = headR * (0.08 + mouthOpen * 0.18);
     ctx.fillStyle = '#7F1D1D';
     ctx.beginPath();
@@ -916,56 +1430,134 @@ function drawHairAndHeadgear2D(
   ctx: CanvasRenderingContext2D,
   headR: number,
   kind: Character2DKind,
-  hairColor: string,
-  accent: string,
+  tr: CharacterRigTraits,
   outlineW: number
 ) {
   ctx.save();
   ctx.strokeStyle = '#1E293B';
   ctx.lineWidth = outlineW;
+  const hairColor = tr.hair;
+  const hs = tr.hairStyle;
 
-  if (kind === 'girl' || kind === 'studentGirl') {
+  // Hair styles
+  if (hs === 'braids') {
+    ctx.fillStyle = hairColor;
+    for (const [bx, by, br] of [
+      [-headR * 0.96, -headR * 0.02, headR * 0.34],
+      [-headR * 1.06, headR * 0.34, headR * 0.28],
+      [-headR * 1.02, headR * 0.66, headR * 0.22],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = tr.shirt;
+    ctx.beginPath();
+    ctx.arc(-headR * 0.78, -headR * 0.24, headR * 0.16, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = hairColor;
     ctx.beginPath();
-    ctx.arc(-headR * 0.95, headR * 0.05, headR * 0.36, 0, Math.PI * 2);
+    ctx.arc(0, -headR * 0.25, headR * 1.03, Math.PI * 0.96, Math.PI * 2.02);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.arc(-headR * 0.72, -headR * 0.22, headR * 0.16, 0, Math.PI * 2);
-    ctx.fill();
+  } else if (hs === 'bun') {
     ctx.fillStyle = hairColor;
     ctx.beginPath();
-    ctx.arc(0, -headR * 0.25, headR * 1.02, Math.PI * 0.96, Math.PI * 2.02);
+    ctx.arc(-headR * 0.94, -headR * 0.45, headR * 0.38, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  } else if (kind === 'princess') {
+    ctx.beginPath();
+    ctx.arc(0, -headR * 0.22, headR * 1.03, Math.PI * 0.96, Math.PI * 2.04);
+    ctx.fill();
+    ctx.stroke();
+  } else if (hs === 'long') {
     ctx.fillStyle = hairColor;
     ctx.beginPath();
-    ctx.ellipse(-headR * 0.55, headR * 0.35, headR * 0.45, headR * 0.85, 0.12, 0, Math.PI * 2);
+    ctx.ellipse(-headR * 0.62, headR * 0.36, headR * 0.46, headR * 0.92, 0.14, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(0, -headR * 0.24, headR * 1.03, Math.PI * 0.96, Math.PI * 2.04);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#FACC15';
+  } else if (hs === 'bob') {
+    ctx.fillStyle = hairColor;
     ctx.beginPath();
-    ctx.moveTo(-headR * 0.48, -headR * 0.92);
-    ctx.lineTo(-headR * 0.32, -headR * 1.42);
-    ctx.lineTo(-headR * 0.08, -headR * 1.12);
-    ctx.lineTo(headR * 0.12, -headR * 1.5);
-    ctx.lineTo(headR * 0.3, -headR * 1.12);
-    ctx.lineTo(headR * 0.52, -headR * 1.38);
-    ctx.lineTo(headR * 0.48, -headR * 0.92);
+    ctx.arc(-headR * 0.62, headR * 0.08, headR * 0.48, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -headR * 0.22, headR * 1.03, Math.PI * 0.95, Math.PI * 2.04);
+    ctx.fill();
+    ctx.stroke();
+  } else if (hs === 'elderWhite') {
+    ctx.fillStyle = hairColor;
+    ctx.beginPath();
+    ctx.arc(-headR * 0.72, -headR * 0.35, headR * 0.38, Math.PI * 0.7, Math.PI * 1.7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -headR * 0.34, headR * 0.96, Math.PI * 1.02, Math.PI * 1.98);
+    ctx.fill();
+    ctx.stroke();
+  } else if (hs === 'curly') {
+    ctx.fillStyle = hairColor;
+    for (const [cx, cy, cr] of [
+      [-headR * 0.65, -headR * 0.65, headR * 0.36],
+      [-headR * 0.15, -headR * 0.95, headR * 0.4],
+      [headR * 0.42, -headR * 0.85, headR * 0.36],
+      [-headR * 0.88, -headR * 0.22, headR * 0.3],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (hs === 'parted') {
+    ctx.fillStyle = hairColor;
+    ctx.beginPath();
+    ctx.arc(0, -headR * 0.22, headR * 1.03, Math.PI * 0.96, Math.PI * 2.04);
+    ctx.quadraticCurveTo(headR * 0.35, -headR * 0.62, -headR * 0.75, -headR * 0.45);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-  } else if (kind === 'police') {
+  } else if (hs === 'spiky') {
     ctx.fillStyle = hairColor;
     ctx.beginPath();
-    ctx.arc(0, -headR * 0.2, headR * 1.01, Math.PI, Math.PI * 2);
+    ctx.arc(0, -headR * 0.22, headR * 1.02, Math.PI * 0.95, Math.PI * 2.05);
+    ctx.lineTo(headR * 0.58, -headR * 0.98);
+    ctx.lineTo(headR * 0.2, -headR * 1.28);
+    ctx.lineTo(-headR * 0.14, -headR * 1.05);
+    ctx.lineTo(-headR * 0.54, -headR * 1.24);
+    ctx.closePath();
     ctx.fill();
+    ctx.stroke();
+  } else if (hs === 'short') {
+    ctx.fillStyle = hairColor;
+    ctx.beginPath();
+    ctx.arc(0, -headR * 0.24, headR * 1.02, Math.PI * 0.96, Math.PI * 2.04);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Monster horns preserved cleanly
+  if (kind === 'monster') {
+    ctx.fillStyle = '#FACC15';
+    for (const sx of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(sx * headR * 0.42, -headR * 0.78);
+      ctx.lineTo(sx * headR * 0.75, -headR * 1.42);
+      ctx.lineTo(sx * headR * 0.78, -headR * 0.68);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // Headwear Layer
+  const hw = tr.headwear;
+  if (hw === 'policeCap') {
     ctx.fillStyle = '#1E3A8A';
     ctx.beginPath();
     ctx.roundRect(-headR * 1.02, -headR * 1.25, headR * 2.04, headR * 0.58, headR * 0.22);
@@ -980,8 +1572,30 @@ function drawHairAndHeadgear2D(
     ctx.beginPath();
     ctx.arc(headR * 0.15, -headR * 0.96, headR * 0.16, 0, Math.PI * 2);
     ctx.fill();
-  } else if (kind === 'chef') {
-    // Tall puffy white Chef Hat
+  } else if (hw === 'fedora') {
+    ctx.fillStyle = tr.shirt === '#F8FAFC' ? '#334155' : tr.shirt;
+    ctx.beginPath();
+    ctx.ellipse(0, -headR * 0.76, headR * 1.38, headR * 0.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(-headR * 0.74, -headR * 1.34, headR * 1.48, headR * 0.6, [10, 10, 2, 2]);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = tr.trim || '#F59E0B';
+    ctx.fillRect(-headR * 0.73, -headR * 0.92, headR * 1.46, headR * 0.14);
+  } else if (hw === 'turban') {
+    ctx.fillStyle = tr.trim || '#F59E0B';
+    ctx.beginPath();
+    ctx.arc(-headR * 0.25, -headR * 0.88, headR * 0.74, 0, Math.PI * 2);
+    ctx.arc(headR * 0.28, -headR * 0.88, headR * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = tr.shirt;
+    ctx.beginPath();
+    ctx.arc(headR * 0.12, -headR * 1.0, headR * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (hw === 'chefHat') {
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.arc(-headR * 0.35, -headR * 1.35, headR * 0.48, 0, Math.PI * 2);
@@ -991,8 +1605,7 @@ function drawHairAndHeadgear2D(
     ctx.stroke();
     ctx.fillRect(-headR * 0.72, -headR * 1.15, headR * 1.44, headR * 0.44);
     ctx.strokeRect(-headR * 0.72, -headR * 1.15, headR * 1.44, headR * 0.44);
-  } else if (kind === 'farmer') {
-    // Wide straw hat
+  } else if (hw === 'strawHat') {
     ctx.fillStyle = '#FACC15';
     ctx.beginPath();
     ctx.ellipse(0, -headR * 0.72, headR * 1.55, headR * 0.26, 0, 0, Math.PI * 2);
@@ -1004,11 +1617,7 @@ function drawHairAndHeadgear2D(
     ctx.stroke();
     ctx.fillStyle = '#EF4444';
     ctx.fillRect(-headR * 0.82, -headR * 0.88, headR * 1.64, headR * 0.14);
-  } else if (kind === 'nurse') {
-    ctx.fillStyle = hairColor;
-    ctx.beginPath();
-    ctx.arc(0, -headR * 0.22, headR * 1.01, Math.PI, Math.PI * 2);
-    ctx.fill();
+  } else if (hw === 'nurseCap') {
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.roundRect(-headR * 0.65, -headR * 1.38, headR * 1.3, headR * 0.54, 6);
@@ -1017,58 +1626,28 @@ function drawHairAndHeadgear2D(
     ctx.fillStyle = '#EF4444';
     ctx.fillRect(-headR * 0.08, -headR * 1.28, headR * 0.16, headR * 0.34);
     ctx.fillRect(-headR * 0.17, -headR * 1.19, headR * 0.34, headR * 0.16);
-  } else if (kind === 'monster') {
-    // Cute curved horns
+  } else if (hw === 'crown') {
     ctx.fillStyle = '#FACC15';
-    for (const sx of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(sx * headR * 0.42, -headR * 0.78);
-      ctx.lineTo(sx * headR * 0.75, -headR * 1.42);
-      ctx.lineTo(sx * headR * 0.78, -headR * 0.68);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-  } else if (kind === 'baby') {
-    ctx.strokeStyle = hairColor;
-    ctx.lineWidth = Math.max(2, outlineW * 1.4);
     ctx.beginPath();
-    ctx.arc(0, -headR * 1.05, headR * 0.22, Math.PI * 0.8, Math.PI * 2.3);
-    ctx.stroke();
-  } else if (kind === 'kid') {
-    ctx.fillStyle = hairColor;
-    ctx.beginPath();
-    ctx.arc(0, -headR * 0.22, headR * 1.01, Math.PI, Math.PI * 2);
+    ctx.moveTo(-headR * 0.48, -headR * 0.92);
+    ctx.lineTo(-headR * 0.32, -headR * 1.42);
+    ctx.lineTo(-headR * 0.08, -headR * 1.12);
+    ctx.lineTo(headR * 0.12, -headR * 1.5);
+    ctx.lineTo(headR * 0.3, -headR * 1.12);
+    ctx.lineTo(headR * 0.52, -headR * 1.38);
+    ctx.lineTo(headR * 0.48, -headR * 0.92);
+    ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = accent || '#22C55E';
+    ctx.stroke();
+  } else if (hw === 'cap') {
+    ctx.fillStyle = tr.shirt || '#22C55E';
     ctx.beginPath();
     ctx.arc(0, -headR * 0.45, headR * 1.04, Math.PI, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#FACC15';
+    ctx.fillStyle = tr.trim || '#FACC15';
     ctx.beginPath();
     ctx.ellipse(headR * 0.68, -headR * 0.48, headR * 0.72, headR * 0.15, 0.08, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  } else if (kind === 'teacher' || kind === 'teacherFemale' || kind === 'villagerWoman') {
-    ctx.fillStyle = hairColor;
-    ctx.beginPath();
-    ctx.arc(-headR * 0.85, -headR * 0.58, headR * 0.38, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, -headR * 0.22, headR * 1.02, Math.PI * 0.96, Math.PI * 2.04);
-    ctx.fill();
-    ctx.stroke();
-  } else {
-    ctx.fillStyle = hairColor;
-    ctx.beginPath();
-    ctx.arc(0, -headR * 0.22, headR * 1.02, Math.PI * 0.95, Math.PI * 2.05);
-    ctx.lineTo(headR * 0.55, -headR * 0.98);
-    ctx.lineTo(headR * 0.18, -headR * 1.24);
-    ctx.lineTo(-headR * 0.15, -headR * 1.04);
-    ctx.lineTo(-headR * 0.52, -headR * 1.22);
-    ctx.closePath();
     ctx.fill();
     ctx.stroke();
   }
@@ -1563,16 +2142,17 @@ function drawHuman2D(
   kind: Character2DKind,
   baseH: number,
   accent: string,
-  options: DrawActor2DOptions
+  options: DrawActor2DOptions,
+  appearance?: CustomCharacterRig2D
 ): { handOffset?: { dx: number; dy: number; r: number } } {
-  const tr = getCharacterTraits(kind, accent);
+  const tr = getCharacterTraits(kind, accent, appearance);
   const H = baseH * tr.heightMul;
   const pose = computeHumanPose(options.activity, options.poseTime);
   const outlineW = Math.max(1.5, H * 0.014);
 
   const hipHeight = H * 0.36;
   const torsoH = H * 0.31;
-  const torsoW = H * 0.21;
+  const torsoW = H * 0.215 * tr.torsoTaper;
   const headR = H * 0.165 * tr.headScale;
   const thighLen = hipHeight * 0.52;
   const shinLen = hipHeight * 0.48;
@@ -1599,13 +2179,13 @@ function drawHuman2D(
   ctx.save();
   ctx.translate(0, hipY);
   ctx.rotate(pose.torsoLean);
-  ctx.translate(-torsoW * 0.35, -torsoH * 0.86);
+  ctx.translate(-torsoW * 0.36, -torsoH * 0.86);
   drawLimbSegment(
     ctx,
     upperArmLen,
     foreArmLen,
-    torsoW * 0.34,
-    torsoW * 0.28,
+    torsoW * 0.33,
+    torsoW * 0.27,
     pose.leftShoulder,
     pose.leftElbow,
     tr.shirt,
@@ -1628,7 +2208,7 @@ function drawHuman2D(
     pose.leftHip,
     pose.leftKnee,
     tr.pants,
-    kind === 'boy' || kind === 'kid' ? tr.skin : tr.pants,
+    tr.shorts ? tr.skin : tr.pants,
     'shoe',
     tr.shoes,
     outlineW
@@ -1636,12 +2216,12 @@ function drawHuman2D(
   ctx.restore();
 
   // Superhero Cape
-  if (kind === 'superhero') {
+  if (tr.hasCape) {
     ctx.save();
     ctx.translate(0, hipY);
     ctx.rotate(pose.torsoLean);
     const flutter = Math.sin(options.poseTime * 5) * torsoW * 0.14;
-    ctx.fillStyle = '#FACC15';
+    ctx.fillStyle = tr.trim || '#FACC15';
     ctx.strokeStyle = '#1E293B';
     ctx.lineWidth = outlineW;
     ctx.beginPath();
@@ -1666,45 +2246,119 @@ function drawHuman2D(
     pose.rightHip,
     pose.rightKnee,
     tr.pants,
-    kind === 'boy' || kind === 'kid' ? tr.skin : tr.pants,
+    tr.shorts ? tr.skin : tr.pants,
     'shoe',
     tr.shoes,
     outlineW
   );
   ctx.restore();
 
-  // Torso
+  // Torso & Layered Clothing Details
   ctx.save();
   ctx.translate(0, hipY);
   ctx.rotate(pose.torsoLean);
 
+  const waistShrink = tr.torsoTaper < 0.92 ? 0.88 : 1.0;
   ctx.fillStyle = tr.shirt;
   ctx.strokeStyle = '#1E293B';
   ctx.lineWidth = outlineW;
   ctx.beginPath();
-  ctx.roundRect(-torsoW * 0.5, -torsoH, torsoW, torsoH * 1.05, torsoW * 0.34);
+  ctx.moveTo(-torsoW * 0.5, -torsoH * 0.95);
+  ctx.lineTo(torsoW * 0.5, -torsoH * 0.95);
+  ctx.lineTo(torsoW * 0.48 * waistShrink, torsoH * 0.05);
+  ctx.lineTo(-torsoW * 0.48 * waistShrink, torsoH * 0.05);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  if (
-    kind === 'princess' ||
-    kind === 'girl' ||
-    kind === 'villagerWoman' ||
-    kind === 'studentGirl' ||
-    kind === 'teacherFemale'
-  ) {
-    ctx.fillStyle = kind === 'studentGirl' ? tr.pants : tr.shirt;
+  if (tr.outfitStyle === 'saree') {
+    // Flowing pleated lower saree drape + golden zari hem + diagonal shoulder pallu
+    ctx.fillStyle = tr.shirt;
     ctx.beginPath();
-    ctx.moveTo(-torsoW * 0.46, -torsoH * 0.2);
-    ctx.lineTo(-torsoW * 0.85, torsoH * (kind === 'princess' ? 0.88 : 0.48));
-    ctx.lineTo(torsoW * 0.85, torsoH * (kind === 'princess' ? 0.88 : 0.48));
-    ctx.lineTo(torsoW * 0.46, -torsoH * 0.2);
+    ctx.moveTo(-torsoW * 0.45, -torsoH * 0.18);
+    ctx.lineTo(-torsoW * 0.82, torsoH * 0.68);
+    ctx.lineTo(torsoW * 0.82, torsoH * 0.68);
+    ctx.lineTo(torsoW * 0.45, -torsoH * 0.18);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-  }
 
-  if (kind === 'businessman' || kind === 'studentBoy') {
+    // Zari hem stripe
+    ctx.fillStyle = tr.trim || '#FACC15';
+    ctx.fillRect(-torsoW * 0.78, torsoH * 0.55, torsoW * 1.56, torsoH * 0.11);
+
+    // Diagonal pallu drape over chest & shoulder
+    ctx.fillStyle = tr.pants;
+    ctx.beginPath();
+    ctx.moveTo(-torsoW * 0.48, -torsoH * 0.96);
+    ctx.lineTo(torsoW * 0.45, -torsoH * 0.1);
+    ctx.lineTo(torsoW * 0.45, torsoH * 0.05);
+    ctx.lineTo(-torsoW * 0.48, -torsoH * 0.68);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = tr.trim || '#FACC15';
+    ctx.lineWidth = Math.max(1.2, outlineW * 0.8);
+    ctx.stroke();
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = outlineW;
+  } else if (tr.outfitStyle === 'panjabi') {
+    // Traditional long kurta / panjabi skirt flap + front buttoned placket
+    ctx.fillStyle = tr.shirt;
+    ctx.beginPath();
+    ctx.roundRect(-torsoW * 0.5, -torsoH * 0.2, torsoW, torsoH * 0.68, torsoW * 0.18);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = tr.trim || '#FDE68A';
+    ctx.lineWidth = Math.max(1.4, outlineW * 0.85);
+    ctx.beginPath();
+    ctx.moveTo(torsoW * 0.05, -torsoH * 0.94);
+    ctx.lineTo(torsoW * 0.05, -torsoH * 0.35);
+    ctx.stroke();
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = outlineW;
+  } else if (tr.outfitStyle === 'trenchCoat') {
+    // Detective trench coat skirt + notched lapels + waist belt + double buttons
+    ctx.fillStyle = tr.shirt;
+    ctx.beginPath();
+    ctx.moveTo(-torsoW * 0.48, -torsoH * 0.25);
+    ctx.lineTo(-torsoW * 0.72, torsoH * 0.62);
+    ctx.lineTo(torsoW * 0.72, torsoH * 0.62);
+    ctx.lineTo(torsoW * 0.48, -torsoH * 0.25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Coat lapels + undershirt V
+    ctx.fillStyle = tr.pants;
+    ctx.beginPath();
+    ctx.moveTo(-torsoW * 0.14, -torsoH * 0.96);
+    ctx.lineTo(torsoW * 0.24, -torsoH * 0.96);
+    ctx.lineTo(torsoW * 0.06, -torsoH * 0.42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = tr.trim || '#F59E0B';
+    ctx.fillRect(-torsoW * 0.5, -torsoH * 0.28, torsoW, torsoH * 0.12);
+    for (const by of [-torsoH * 0.52, -torsoH * 0.06]) {
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(-torsoW * 0.15, by, torsoW * 0.055, 0, Math.PI * 2);
+      ctx.arc(torsoW * 0.22, by, torsoW * 0.055, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (tr.outfitStyle === 'frock' || tr.outfitStyle === 'royalGown' || tr.outfitStyle === 'uniform') {
+    ctx.fillStyle = tr.outfitStyle === 'uniform' ? tr.pants : tr.shirt;
+    ctx.beginPath();
+    ctx.moveTo(-torsoW * 0.44, -torsoH * 0.2);
+    ctx.lineTo(-torsoW * 0.86, torsoH * (tr.outfitStyle === 'royalGown' ? 0.9 : 0.48));
+    ctx.lineTo(torsoW * 0.86, torsoH * (tr.outfitStyle === 'royalGown' ? 0.9 : 0.48));
+    ctx.lineTo(torsoW * 0.44, -torsoH * 0.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Sash waistband
+    ctx.fillStyle = tr.trim || '#FACC15';
+    ctx.fillRect(-torsoW * 0.46, -torsoH * 0.25, torsoW * 0.92, torsoH * 0.1);
+  } else if (tr.outfitStyle === 'suit') {
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.moveTo(-torsoW * 0.16, -torsoH * 0.98);
@@ -1712,7 +2366,7 @@ function drawHuman2D(
     ctx.lineTo(torsoW * 0.05, -torsoH * 0.45);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#EF4444';
+    ctx.fillStyle = tr.trim || '#EF4444';
     ctx.beginPath();
     ctx.moveTo(0, -torsoH * 0.95);
     ctx.lineTo(torsoW * 0.1, -torsoH * 0.45);
@@ -1720,9 +2374,7 @@ function drawHuman2D(
     ctx.lineTo(-torsoW * 0.08, -torsoH * 0.45);
     ctx.closePath();
     ctx.fill();
-  }
-
-  if (kind === 'doctor') {
+  } else if (tr.outfitStyle === 'doctorCoat') {
     ctx.fillStyle = tr.pants;
     ctx.fillRect(-torsoW * 0.18, -torsoH * 0.98, torsoW * 0.42, torsoH * 0.95);
     ctx.strokeStyle = '#334155';
@@ -1730,9 +2382,9 @@ function drawHuman2D(
     ctx.beginPath();
     ctx.arc(torsoW * 0.05, -torsoH * 0.72, torsoW * 0.26, 0, Math.PI);
     ctx.stroke();
-  }
-
-  if (kind === 'police') {
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = outlineW;
+  } else if (tr.outfitStyle === 'policeUniform') {
     ctx.fillStyle = '#0F172A';
     ctx.fillRect(-torsoW * 0.5, -torsoH * 0.18, torsoW, torsoH * 0.15);
     ctx.fillStyle = '#FACC15';
@@ -1740,44 +2392,55 @@ function drawHuman2D(
     ctx.beginPath();
     ctx.arc(torsoW * 0.24, -torsoH * 0.68, torsoW * 0.11, 0, Math.PI * 2);
     ctx.fill();
-  }
-
-  if (kind === 'superhero') {
-    ctx.fillStyle = '#FACC15';
+  } else if (tr.outfitStyle === 'superhero') {
+    ctx.fillStyle = tr.trim || '#FACC15';
     ctx.beginPath();
     ctx.arc(torsoW * 0.06, -torsoH * 0.62, torsoW * 0.22, 0, Math.PI * 2);
     ctx.fill();
-  }
-
-  if (kind === 'shopkeeper' || kind === 'chef') {
-    // Apron
-    ctx.fillStyle = kind === 'chef' ? '#E2E8F0' : '#FEF3C7';
+  } else if (tr.outfitStyle === 'apron') {
+    ctx.fillStyle = tr.trim || '#E2E8F0';
     ctx.beginPath();
     ctx.roundRect(-torsoW * 0.38, -torsoH * 0.65, torsoW * 0.76, torsoH * 0.85, 5);
     ctx.fill();
     ctx.stroke();
+  } else if (tr.outfitStyle === 'farmer') {
+    ctx.fillStyle = tr.pants;
+    ctx.fillRect(-torsoW * 0.32, -torsoH * 0.92, torsoW * 0.16, torsoH * 0.8);
+    ctx.fillRect(torsoW * 0.16, -torsoH * 0.92, torsoW * 0.16, torsoH * 0.8);
   }
 
-  // Neck + Head
+  // Neck + Shaped Head + Face + Hair
   ctx.save();
   ctx.translate(0, -torsoH);
   ctx.rotate(pose.headTilt);
 
+  // Neck with chin shadow
   ctx.fillStyle = tr.skin;
-  ctx.fillRect(-headR * 0.18, -headR * 0.35, headR * 0.36, headR * 0.42);
+  ctx.fillRect(-headR * 0.19, -headR * 0.36, headR * 0.38, headR * 0.44);
+  ctx.fillStyle = 'rgba(120, 53, 15, 0.16)';
+  ctx.fillRect(-headR * 0.19, -headR * 0.36, headR * 0.38, headR * 0.18);
 
   ctx.translate(0, -headR * 1.04);
   ctx.fillStyle = tr.skin;
   ctx.strokeStyle = '#1E293B';
   ctx.lineWidth = outlineW;
   ctx.beginPath();
-  ctx.arc(0, 0, headR, 0, Math.PI * 2);
+  if (tr.headShape === 'oval') {
+    ctx.ellipse(0, 0, headR * 0.93, headR * 1.06, 0, 0, Math.PI * 2);
+  } else if (tr.headShape === 'square') {
+    ctx.roundRect(-headR * 0.94, -headR * 0.96, headR * 1.88, headR * 1.94, headR * 0.56);
+  } else if (tr.headShape === 'soft') {
+    ctx.ellipse(0, -headR * 0.04, headR * 0.96, headR * 1.02, 0, 0, Math.PI * 2);
+  } else {
+    ctx.arc(0, 0, headR, 0, Math.PI * 2);
+  }
   ctx.fill();
   ctx.stroke();
 
+  // Back Ear
   ctx.fillStyle = tr.skin;
   ctx.beginPath();
-  ctx.arc(-headR * 0.92, headR * 0.06, headR * 0.18, 0, Math.PI * 2);
+  ctx.arc(-headR * 0.9, headR * 0.06, headR * 0.18, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
@@ -1788,11 +2451,11 @@ function drawHuman2D(
     options.blinkClosed,
     options.lipOpen,
     kind,
-    options.activity
+    options.activity,
+    tr
   );
-  drawHairAndHeadgear2D(ctx, headR, kind, tr.hair, tr.shirt, outlineW);
+  drawHairAndHeadgear2D(ctx, headR, kind, tr, outlineW);
 
-  // Sleep Zzz indicator
   if (options.activity === 'Sleep') {
     ctx.fillStyle = '#BAE6FD';
     ctx.font = `700 ${Math.round(headR * 0.55)}px "Outfit", sans-serif`;
@@ -2859,8 +3522,8 @@ export function drawActor2D(
         handBounds = { x: sx - hr, y: sy - hr, w: hr * 2, h: hr * 2 };
       }
     } else {
-      const tr = getCharacterTraits(kind, actor.accentColor);
-      const res = drawHuman2D(ctx, kind, unitH, actor.accentColor, options);
+      const tr = getCharacterTraits(kind, actor.accentColor, actor.appearance);
+      const res = drawHuman2D(ctx, kind, unitH, actor.accentColor, options, actor.appearance);
       visualHeight = unitH * tr.heightMul * 1.04;
       visualWidth = unitH * tr.heightMul * 0.58;
       if (res.handOffset) {

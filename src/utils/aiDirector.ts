@@ -5,6 +5,8 @@ import {
   BACKGROUND_META,
   BackgroundId,
   BuiltinHandItemId,
+  CameraShot2D,
+  CameraShotPreset,
   CHARACTER_2D_META,
   CHARACTER_ANIMATIONS_2D,
   CHARACTER_KINDS_LIST,
@@ -19,6 +21,7 @@ import {
   Prop2DKind,
   Scene2D,
   SceneActor2D,
+  SceneCamera2D,
 } from '../types/studio2d';
 
 const VALID_BGS = new Set<string>(Object.keys(BACKGROUND_META));
@@ -146,6 +149,7 @@ type StoryStepTag =
   | 'drive'
   | 'exercise'
   | 'fly'
+  | 'sit'
   | 'talk';
 
 interface ParsedStoryStep {
@@ -160,107 +164,111 @@ function detectStepTagsInClause(clause: string): StoryStepTag[] {
   const rules: Array<{ tag: StoryStepTag; re: RegExp }> = [
     {
       tag: 'walk',
-      re: /\b(walk|walking|walked|approach|approaching|approached|meet|meeting|come\s+closer|move\s+closer|come\s+near|come|coming|go)\b|হাঁটা|হাঁট|হেঁটে|কাছাকাছি|কাছে|এগিয়ে|আসছে/,
+      re: /\b(walks?|walking|walked|approach(?:es|ing|ed)?|meets?|meeting|come\s+closer|move\s+closer|come\s+near|comes?|coming|go(?:es)?)\b|হাঁটা|হাঁট|হেঁটে|কাছাকাছি|কাছে|এগিয়ে|আসছে/,
     },
     {
       tag: 'fight',
-      re: /\b(fight|fighting|fought|punch|punching|hit|hits|brawl|quarrel|argue|slap|kick|beat)\b|মারামারি|লড়াই|লড়াই|ঝগড়া|ঝগড়া|ঘুষি|মার/,
+      re: /\b(fights?|fighting|fought|punch(?:es|ing)?|hits?|brawl|quarrels?|argues?|slaps?|kicks?|beats?)\b|মারামারি|লড়াই|লড়াই|ঝগড়া|ঝগড়া|ঘুষি|মার/,
     },
     {
       tag: 'push',
-      re: /\b(push|pushing|pushed|shove|shoving)\b|ধাক্কা|ঠেলে/,
+      re: /\b(push(?:es|ing|ed)?|shov(?:e|es|ing))\b|ধাক্কা|ঠেলে/,
     },
     {
       tag: 'rescue',
-      re: /\b(rescue|rescued|save|saved|saving|help)\b|বাঁচা|উদ্ধার|সাহায্য/,
+      re: /\b(rescu(?:e|es|ed)|sav(?:e|es|ed|ing)|helps?)\b|বাঁচা|উদ্ধার|সাহায্য/,
     },
     {
       tag: 'swim',
-      re: /\b(swim|swimming|drown|drowning|splash)\b|সাঁতার|সাতার|ডুব|জলে|পানিতে/,
+      re: /\b(swims?|swimming|drowns?|drowning|splash(?:es)?)\b|সাঁতার|সাতার|ডুব|জলে|পানিতে/,
     },
     {
       tag: 'hug',
-      re: /\b(hug|hugging|hugged|hugs|embrace|cuddle|forgive|friendly)\b|জড়িয়ে|জড়িয়ে|কোলাকুলি|গলা মিলিয়ে|মিল/,
+      re: /\b(hugs?|hugging|hugged|embrac(?:e|es)|cuddles?|forgive|friendly)\b|জড়িয়ে|জড়িয়ে|কোলাকুলি|গলা মিলিয়ে|মিল/,
     },
     {
       tag: 'clap',
-      re: /\b(clap|clapping|clapped|applaud|cheer)\b|হাততালি|তালি|সাবাশ/,
+      re: /\b(claps?|clapping|clapped|applauds?|cheers?)\b|হাততালি|তালি|সাবাশ/,
     },
     {
       tag: 'dance',
-      re: /\b(dance|dancing|danced|party)\b|নাচ|নাচছে/,
+      re: /\b(danc(?:e|es|ing|ed)|party)\b|নাচ|নাচছে/,
     },
     {
       tag: 'cry',
-      re: /\b(cry|crying|cried|weep|sobbing)\b|কান্না|কাঁদ|কাদ/,
+      re: /\b(cr(?:y|ies|ying|ied)|weeps?|sobbing)\b|কান্না|কাঁদ|কাদ/,
     },
     {
       tag: 'laugh',
-      re: /\b(laugh|laughing|laughed|smile|smiling|giggle)\b|হাসি|হাস|মজা/,
+      re: /\b(laughs?|laughing|laughed|smil(?:e|es|ing)|giggles?)\b|হাসি|হাস|মজা/,
     },
     {
       tag: 'chase',
-      re: /\b(chase|chasing|chased|run|running|ran)\b|তাড়া|তাড়া|দৌড়|দৌড়/,
+      re: /\b(chas(?:e|es|ing|ed)|runs?|running|ran)\b|তাড়া|তাড়া|দৌড়|দৌড়/,
     },
     {
       tag: 'jump',
-      re: /\b(jump|jumping|jumped|hop|leap)\b|লাফ|লাফা/,
+      re: /\b(jumps?|jumping|jumped|hops?|leaps?)\b|লাফ|লাফা/,
     },
     {
       tag: 'fall',
-      re: /\b(fall|falling|fell|slip|slipped|trip)\b|পড়ে|পড়ে/,
+      re: /\b(falls?|falling|fell|slips?|slipped|trips?)\b|পড়ে|পড়ে/,
     },
     {
       tag: 'scared',
-      re: /\b(scared|afraid|fear|shiver|terrified)\b|ভয়|ভয়|কাঁপ/,
+      re: /\b(scared|afraid|fear|shivers?|terrified)\b|ভয়|ভয়|কাঁপ/,
     },
     {
       tag: 'eat',
-      re: /\b(eat|eating|ate|dinner|lunch|breakfast|food)\b|খাওয়া|খাওয়া|খাবার/,
+      re: /\b(eats?|eating|ate|dinner|lunch|breakfast|food)\b|খাওয়া|খাওয়া|খাবার/,
     },
     {
       tag: 'drink',
-      re: /\b(drink|drinking|drank|tea|coffee|juice)\b|চা|পান/,
+      re: /\b(drinks?|drinking|drank|tea|coffee|juice)\b|চা|পান/,
     },
     {
       tag: 'sleep',
-      re: /\b(sleep|sleeping|slept|nap|tired)\b|ঘুম/,
+      re: /\b(sleeps?|sleeping|slept|nap|tired)\b|ঘুম/,
     },
     {
       tag: 'read',
-      re: /\b(read|reading|study|studying|book)\b|পড়া|পড়া|বই/,
+      re: /\b(reads?|reading|stud(?:y|ies|ying)|book)\b|পড়া|পড়া|বই/,
     },
     {
       tag: 'write',
-      re: /\b(write|writing|wrote|draw)\b|লেখা|লিখ/,
+      re: /\b(writ(?:e|es|ing)|wrote|draws?)\b|লেখা|লিখ/,
     },
     {
       tag: 'phone',
-      re: /\b(phone|call|calling|called|mobile)\b|ফোন/,
+      re: /\b(phones?|calls?|calling|called|mobile)\b|ফোন/,
     },
     {
       tag: 'think',
-      re: /\b(think|thinking|thought|wonder|idea)\b|ভাব|চিন্তা/,
+      re: /\b(thinks?|thinking|thought|wonders?|idea)\b|ভাব|চিন্তা/,
     },
     {
       tag: 'pray',
-      re: /\b(pray|praying|namaste|greet)\b|নমস্কার|দোয়া|নামাজ/,
+      re: /\b(prays?|praying|namaste|greets?)\b|নমস্কার|দোয়া|নামাজ/,
     },
     {
       tag: 'drive',
-      re: /\b(drive|driving|drove|ride|car|bus)\b|গাড়ি|গাড়ি|চালানো/,
+      re: /\b(driv(?:e|es|ing)|drove|rides?|car|bus)\b|গাড়ি|গাড়ি|চালানো/,
     },
     {
       tag: 'exercise',
-      re: /\b(exercise|workout|gym|fitness)\b|ব্যায়াম|ব্যায়াম/,
+      re: /\b(exercis(?:e|es|ing)|workout|gym|fitness)\b|ব্যায়াম|ব্যায়াম/,
     },
     {
       tag: 'fly',
-      re: /\b(fly|flying|flew|soar)\b|উড়|উড়/,
+      re: /\b(fl(?:y|ies|ying)|flew|soars?)\b|উড়|উড়/,
+    },
+    {
+      tag: 'sit',
+      re: /\b(sits?|sitting|sat|bench|chair|sofa|seat)\b|বস|বসে|বসল|চেয়ার|চেয়ার|সোফা|বেঞ্চ/,
     },
     {
       tag: 'talk',
-      re: /\b(talk|talking|talked|speak|chat|discuss|say|tell)\b|কথা|বলা|গল্প/,
+      re: /\b(talks?|talking|talked|speaks?|chats?|discuss(?:es)?|says?|tells?|asks?|buys?|sells?|inspects?|investigat(?:e|es|ing)|checks?)\b|কথা|বলা|গল্প|জিজ্ঞাসা|কেনা|বেচা/,
     },
   ];
 
@@ -322,6 +330,7 @@ function parseSequentialStorySteps(prompt: string): ParsedStoryStep[] {
     drive: 2.6,
     exercise: 2.4,
     fly: 2.5,
+    sit: 2.2,
     talk: 2.5,
   };
 
@@ -346,7 +355,28 @@ function detectBackgroundFromPrompt(
     return 'beach';
   }
   if (
-    /\b(school|class|classroom|teacher|student|chalkboard|homework)\b|স্কুল|বিদ্যালয়|ক্লাস|শিক্ষক/.test(
+    /\b(market|bazaar|bazar|shop|store|stall|vendor|grocery|vegetable|buy|sell|shopping)\b|বাজার|দোকান|হাট|সবজি|কেনাকাটা|মুদি/.test(
+      s
+    )
+  ) {
+    return 'market';
+  }
+  if (
+    /\b(city|town|downtown|street|avenue|traffic|skyline|building|detective|police|metro|road)\b|শহর|রাস্তা|সড়ক|দালান|মার্কেট/.test(
+      s
+    )
+  ) {
+    return 'city';
+  }
+  if (
+    /\b(village|rural|hut|field|paddy|farm|countryside|morning walk)\b|গ্রাম|গ্রামের|মাঠ|কুঁড়েঘর|ধান/.test(
+      s
+    )
+  ) {
+    return 'village';
+  }
+  if (
+    /\b(school|class|classroom|teacher|student|chalkboard|homework)\b|স্কুল|বিদ্যালয়|বিদ্যালয়|ক্লাস|শিক্ষক/.test(
       s
     )
   ) {
@@ -388,7 +418,7 @@ function detectBackgroundFromPrompt(
   ) {
     return variationSeed % 3 === 2 ? 'village' : 'park';
   }
-  const defaults: BackgroundId[] = ['village', 'park', 'forest'];
+  const defaults: BackgroundId[] = ['village', 'park', 'city'];
   return defaults[variationSeed % defaults.length];
 }
 
@@ -475,21 +505,30 @@ function resolveCastKindsFromPrompt(prompt: string): Character2DKind[] {
   const s = prompt.toLowerCase();
   const picked: Character2DKind[] = [];
   const roleMap: Array<{ kind: Character2DKind; re: RegExp }> = [
+    { kind: 'teacherFemale', re: /\b(madam|miss|female teacher|lady teacher)\b|শিক্ষিকা|ম্যাডাম/ },
     { kind: 'teacher', re: /\bteacher\b|শিক্ষক/ },
     { kind: 'doctor', re: /\bdoctor\b|ডাক্তার/ },
     { kind: 'nurse', re: /\bnurse\b|নার্স/ },
-    { kind: 'police', re: /\bpolice|cop\b|পুলিশ/ },
+    { kind: 'police', re: /\bpolice|cop|inspector\b|পুলিশ|দারোগা/ },
+    { kind: 'shopkeeper', re: /\bshopkeeper|vendor|seller|merchant\b|দোকানদার|বিক্রেতা/ },
+    { kind: 'businessman', re: /\b(businessman|detective|agent|boss|manager)\b|ব্যবসায়ী|ব্যবসায়ী|গোয়েন্দা|গোয়েন্দা/ },
+    { kind: 'villagerWoman', re: /\b(village woman|villager woman|woman|lady|housewife|saree)\b|গ্রাম্য মহিলা|মহিলা|কাকিমা|বৌদি/ },
+    { kind: 'villagerMan', re: /\b(village man|villager man|villager|man)\b|গ্রামের লোক|চাষী/ },
     { kind: 'farmer', re: /\bfarmer\b|কৃষক/ },
     { kind: 'chef', re: /\bchef|cook\b|রাঁধুনি/ },
+    { kind: 'studentGirl', re: /\bstudent girl|school girl\b|ছাত্রী/ },
+    { kind: 'studentBoy', re: /\bstudent boy|school boy|student\b|ছাত্র/ },
+    { kind: 'grandfather', re: /\bgrandpa|grandfather|old man|elder\b|দাদু|বৃদ্ধ/ },
+    { kind: 'kid', re: /\bkid|child\b|বাচ্চা/ },
+    { kind: 'baby', re: /\bbaby|toddler\b|শিশু/ },
     { kind: 'superhero', re: /\bsuperhero|hero\b/ },
-    { kind: 'princess', re: /\bprincess\b|রাজকন্যা/ },
+    { kind: 'princess', re: /\bprincess|queen\b|রাজকন্যা/ },
     { kind: 'monster', re: /\bmonster\b|দৈত্য/ },
     { kind: 'dog', re: /\bdog|puppy\b|কুকুর/ },
     { kind: 'cat', re: /\bcat|kitten\b|বিড়াল|বিড়াল/ },
     { kind: 'bird', re: /\bbird|crow\b|পাখি|কাক/ },
     { kind: 'cow', re: /\bcow\b|গরু/ },
     { kind: 'lion', re: /\blion|tiger\b|সিংহ|বাঘ/ },
-    { kind: 'grandfather', re: /\bgrandpa|grandfather|old man\b|দাদু/ },
     { kind: 'girl', re: /\bgirls?\b|মিনা|মেয়ে|মেয়ে/ },
     { kind: 'boy', re: /\bboys?\b|রাজু|ছেলে/ },
   ];
@@ -501,19 +540,18 @@ function resolveCastKindsFromPrompt(prompt: string): Character2DKind[] {
   }
 
   const impliesTwo =
-    /\b(both|each other|they|fight|hug|rescue|push|chase|approach)\b|দুজন|দুটি|একে অপর|তারা|মারামারি|জড়িয়ে|জড়িয়ে|কাছাকাছি/.test(
+    /\b(both|each other|they|friends|fight|hug|rescue|push|chase|approach|meet)\b|দুজন|দুটি|একে অপর|তারা|মারামারি|জড়িয়ে|জড়িয়ে|কাছাকাছি|দুজনে/.test(
       s
     );
 
   if (picked.length === 0) {
-    return impliesTwo ? ['girl', 'girl'] : ['boy'];
+    return impliesTwo ? ['villagerMan', 'villagerWoman'] : ['boy'];
   }
   if (picked.length === 1 && impliesTwo) {
-    // If prompt only named one role + "both / each other", match that same role (e.g. "girls" -> two girls)
-    if (/\bgirls\b|\bboys\b|\bkids\b|\bboth\b|দুজন|দুটি/.test(s)) {
+    if (/\bgirls\b|\bboys\b|\bkids\b|\bboth\b|\bwomen\b|\bmen\b|দুজন|দুটি/.test(s)) {
       return [picked[0], picked[0]];
     }
-    return [picked[0], picked[0] === 'girl' ? 'boy' : 'girl'];
+    return [picked[0], picked[0] === 'girl' ? 'boy' : picked[0] === 'villagerWoman' ? 'shopkeeper' : 'girl'];
   }
   return picked.slice(0, 4);
 }
@@ -627,12 +665,73 @@ function getStepDialogue(
   actorIdx: number,
   isBangla: boolean,
   variationSeed: number,
-  allowWalkTalk = false
+  allowWalkTalk = false,
+  promptContext = ''
 ): string {
   const v = variationSeed % 3;
   // Silent Walk rule: when walking, stay silent unless prompt explicitly talks while walking
   if (tag === 'walk' && !allowWalkTalk) {
     return '';
+  }
+
+  // Contextual topic overrides for Sit / Talk based on user's actual prompt
+  const pLower = promptContext.toLowerCase();
+  if (tag === 'talk' || tag === 'sit') {
+    const isMarketTopic = /\b(market|bazaar|buy|sell|price|vegetable|fruit|shop)\b|বাজার|সবজি|দাম|কিন/.test(pLower);
+    const isDetectiveTopic = /\b(detective|clue|mystery|crime|search|suspect|missing)\b|গোয়েন্দা|গোয়েন্দা|রহস্য|খুঁজ/.test(pLower);
+    const isRainTopic = /\b(rain|storm|wet|umbrella)\b|বৃষ্টি|ছাতা|ঝড়/.test(pLower);
+    const isSchoolTopic = /\b(school|study|exam|homework|lesson|teacher)\b|স্কুল|পড়া|পরীক্ষা|শিক্ষক/.test(pLower);
+
+    if (isMarketTopic) {
+      if (isBangla) {
+        return actorIdx % 2 === 0
+          ? ['আজ বাজারের সবজিগুলো দারুণ তাজা! দাম কত?', 'ভালো দেখে এক কেজি দাও তো!'][v % 2]
+          : ['একদম তাজা মাল দিচ্ছি, দাদা!', 'ন্যায্য দামেই দিয়ে দেব, চিন্তা নেই!'][v % 2];
+      }
+      return actorIdx % 2 === 0
+        ? ['These fresh vegetables look great! How much?', 'Please pack a fresh basket for me.'][v % 2]
+        : ['Freshly picked this morning — best price!', 'Here you go, top quality right here!'][v % 2];
+    }
+    if (isDetectiveTopic) {
+      if (isBangla) {
+        return actorIdx % 2 === 0
+          ? ['এখানেই কোনো গুরুত্বপূর্ণ সূত্র লুকানো আছে!', 'সাবধান, সব কিছু ভালো করে দেখছি...'][v % 2]
+          : ['সত্যিই কি কিছু পাওয়া গেছে?', 'চল একসাথে রহস্যের কিনারা করি!'][v % 2];
+      }
+      return actorIdx % 2 === 0
+        ? ['Aha! Notice that tiny clue right over there!', 'Inspecting every detail carefully...'][v % 2]
+        : ['Wait — what did you just spot?', 'Let us crack this mystery wide open!'][v % 2];
+    }
+    if (isRainTopic) {
+      if (isBangla) {
+        return actorIdx % 2 === 0
+          ? ['উফ, বাইরে ঝুম বৃষ্টি নেমেছে! ছাতা খোলো!', 'বৃষ্টিতে ভেজা যাবে না, তাড়াতাড়ি চলো!'][v % 2]
+          : ['চলো আমরা দুজন একই ছাতার নিচে আসি!', 'বৃষ্টি থামা পর্যন্ত একটু অপেক্ষা করি!'][v % 2];
+      }
+      return actorIdx % 2 === 0
+        ? ['Whoa, it started pouring! Open the umbrella!', 'Quick, before we get soaked in the rain!'][v % 2]
+        : ['Let us share the umbrella until it stops!', 'Good thing we brought protection from this storm!'][v % 2];
+    }
+    if (isSchoolTopic) {
+      if (isBangla) {
+        return actorIdx % 2 === 0
+          ? ['আজকের পড়াটা মন দিয়ে বুঝতে হবে!', 'খাতা বের করে নোট নাও সবাই!'][v % 2]
+          : ['জি স্যার, সব বুঝতে পারছি!', 'এই অঙ্কটা খুব সহজ লাগছে!'][v % 2];
+      }
+      return actorIdx % 2 === 0
+        ? ['Let us focus carefully on today’s lesson!', 'Got your notebook ready for notes?'][v % 2]
+        : ['Yes! This topic makes complete sense now!', 'I solved the whole practice sheet!'][v % 2];
+    }
+    if (tag === 'sit') {
+      if (isBangla) {
+        return actorIdx % 2 === 0
+          ? ['এখানে বসে একটু জিরিয়ে নেওয়া যাক।', 'বেঞ্চে বসে সুন্দর গল্প করি চলো!'][v % 2]
+          : ['বেশ তো, বসলে আরাম লাগছে!', 'চল শান্ত হয়ে কথা বলি!'][v % 2];
+      }
+      return actorIdx % 2 === 0
+        ? ['Feels so nice to sit and rest here.', 'Come, have a seat right beside me!'][v % 2]
+        : ['Glad we took a quick break!', 'What a peaceful spot to sit!'][v % 2];
+    }
   }
 
   const leadsToConflict = nextTag === 'fight' || nextTag === 'push';
@@ -743,6 +842,10 @@ function getStepDialogue(
       fly: [
         ['দেখো আমি আকাশে উড়ছি!', 'উপরে কী সুন্দর দৃশ্য!'],
         ['সাবাশ হিরো!', 'উড়ে চলো!'],
+      ],
+      sit: [
+        ['এখানে বসে একটু বিশ্রাম নিই।', 'দারুণ জায়গা বসার জন্য!'],
+        ['আমিও পাশে বসছি!', 'বেশ আরাম লাগছে!'],
       ],
       talk: [
         ['হ্যালো! কেমন আছো আজ?', 'আজকে দারুণ একটা দিন!'],
@@ -861,6 +964,10 @@ function getStepDialogue(
       ['Up, up, and away!', 'Look at the view from up here!'],
       ['Flying like a hero!', 'Amazing!'],
     ],
+    sit: [
+      ['Let me take a cozy seat right here.', 'Nice place to sit and chat!'],
+      ['I will sit right beside you!', 'Feels good to rest!'],
+    ],
     talk: [
       ['Hey there! Great to see you!', 'What a lovely day!'],
       ['So glad we met up!', 'Look at what is happening!'],
@@ -882,7 +989,8 @@ function buildActorStepsFromTags(
   isBangla: boolean,
   variationSeed: number,
   existingActor?: SceneActor2D,
-  allowWalkTalk = false
+  allowWalkTalk = false,
+  promptContext = ''
 ): ActorStep2D[] {
   const isLeft = swapSides ? actorIdx % 2 === 1 : actorIdx % 2 === 0;
   const sideSign = isLeft ? -1 : 1;
@@ -1008,6 +1116,7 @@ function buildActorStepsFromTags(
         pray: 'Pray / Namaste',
         drive: 'Drive',
         exercise: 'Exercise',
+        sit: 'Sit',
         talk: 'Talk (Lip-Sync)',
       };
       const mapExpr: Record<string, Expression2D> = {
@@ -1032,7 +1141,8 @@ function buildActorStepsFromTags(
       actorIdx,
       isBangla,
       variationSeed + sIdx,
-      allowWalkTalk
+      allowWalkTalk,
+      promptContext
     );
 
     built.push({
@@ -1112,7 +1222,8 @@ export function generateLocalSmartStoryScene(
       isBangla,
       req.variationSeed,
       existingActor,
-      allowWalkTalk
+      allowWalkTalk,
+      prompt
     );
     const first = steps[0];
     return {
@@ -1121,6 +1232,7 @@ export function generateLocalSmartStoryScene(
       kind: member.propKind ?? member.kind,
       name: member.name,
       customImageUrl: existingActor?.customImageUrl,
+      appearance: existingActor?.appearance,
       accentColor:
         existingActor?.accentColor ||
         (member.actorType === 'prop' && member.propKind
@@ -1151,12 +1263,64 @@ export function generateLocalSmartStoryScene(
   const cleanTitle =
     prompt.length > 26 ? `${prompt.slice(0, 24).trim()}…` : prompt;
 
+  const pLow = prompt.toLowerCase();
+  const wantsCloseup = /\b(close-?up|zoom|focus)\b|কাছ থেকে|ক্লোজ/.test(pLow);
+  const autoFocus =
+    wantsCloseup ||
+    parsedSteps.some((st) => st.tag === 'talk' || st.tag === 'phone' || st.tag === 'sit');
+  const firstTalkIdx = timedSteps.findIndex((t) => t.tag !== 'walk' && t.tag !== 'chase');
+  const cameraShots: CameraShot2D[] =
+    timedSteps.length >= 2 && firstTalkIdx >= 0
+      ? [
+          {
+            startTime: 0,
+            endTime: timedSteps[firstTalkIdx].startTime > 0.5
+              ? timedSteps[firstTalkIdx].startTime
+              : Number((targetDur * 0.42).toFixed(1)),
+            preset: 'wide',
+            zoom: 1,
+            focusX: 0.5,
+            focusY: 0.5,
+          },
+          {
+            startTime: timedSteps[firstTalkIdx].startTime > 0.5
+              ? timedSteps[firstTalkIdx].startTime
+              : Number((targetDur * 0.42).toFixed(1)),
+            endTime: targetDur,
+            preset: 'closeup',
+            zoom: wantsCloseup ? 1.55 : 1.32,
+            focusX: 0.5,
+            focusY: 0.58,
+            focusActorIndex: 0,
+          },
+        ]
+      : [
+          {
+            startTime: 0,
+            endTime: targetDur,
+            preset: wantsCloseup ? 'closeup' : 'wide',
+            zoom: wantsCloseup ? 1.5 : 1,
+            focusX: 0.5,
+            focusY: 0.56,
+          },
+        ];
+
+  const camera: SceneCamera2D = {
+    preset: wantsCloseup ? 'closeup' : 'wide',
+    zoom: wantsCloseup ? 1.5 : 1,
+    focusX: 0.5,
+    focusY: 0.56,
+    autoFocusSpeaker: autoFocus,
+  };
+
   return {
     title: cleanTitle || (isBangla ? 'কার্টুন দৃশ্য' : 'AI Cartoon Scene'),
     backgroundId: bg,
     duration: targetDur,
     effects,
     effectIntensity: 0.85,
+    camera,
+    cameraShots,
     actors,
   };
 }
@@ -1175,6 +1339,9 @@ export async function requestAiDirectedScene(
     name: a.name,
     actorType: a.actorType,
     kind: a.kind,
+    appearanceNote: a.appearance
+      ? `${a.appearance.outfitStyle} (${a.appearance.primaryColor}), hair=${a.appearance.hairStyle}, eyewear=${a.appearance.eyewear}`
+      : undefined,
   }));
 
   try {
@@ -1517,6 +1684,7 @@ export function buildScene2DFromAiResult(
           ? a.name.trim().slice(0, 26)
           : fallbackLabel),
       customImageUrl: lockedActor?.customImageUrl,
+      appearance: lockedActor?.appearance,
       x: first.fromX,
       y: first.fromY,
       scale,
@@ -1567,11 +1735,85 @@ export function buildScene2DFromAiResult(
     (a) => a.kind === 'customSprite' && !usedStageIds.has(a.id)
   );
 
+  const validPresets = new Set<string>([
+    'wide',
+    'closeup',
+    'panLeftToRight',
+    'panRightToLeft',
+    'zoomIn',
+    'zoomOut',
+  ]);
+  const rawCam =
+    raw.camera && typeof raw.camera === 'object'
+      ? (raw.camera as Record<string, unknown>)
+      : null;
+  const camera: SceneCamera2D | undefined = rawCam
+    ? {
+        preset: validPresets.has(String(rawCam.preset))
+          ? (String(rawCam.preset) as CameraShotPreset)
+          : 'wide',
+        zoom:
+          typeof rawCam.zoom === 'number' && Number.isFinite(rawCam.zoom)
+            ? clamp(rawCam.zoom, 1, 2.4)
+            : 1,
+        focusX:
+          typeof rawCam.focusX === 'number' && Number.isFinite(rawCam.focusX)
+            ? clamp(rawCam.focusX, 0.08, 0.92)
+            : 0.5,
+        focusY:
+          typeof rawCam.focusY === 'number' && Number.isFinite(rawCam.focusY)
+            ? clamp(rawCam.focusY, 0.14, 0.86)
+            : 0.56,
+        autoFocusSpeaker:
+          typeof rawCam.autoFocusSpeaker === 'boolean'
+            ? rawCam.autoFocusSpeaker
+            : false,
+      }
+    : existing?.camera;
+
+  const cameraShots: CameraShot2D[] | undefined = Array.isArray(raw.cameraShots)
+    ? (raw.cameraShots as Array<Record<string, unknown>>)
+        .map((sh) => ({
+          startTime:
+            typeof sh.startTime === 'number' && Number.isFinite(sh.startTime)
+              ? clamp(sh.startTime, 0, duration)
+              : 0,
+          endTime:
+            typeof sh.endTime === 'number' && Number.isFinite(sh.endTime)
+              ? clamp(sh.endTime, 0.2, duration)
+              : duration,
+          preset: validPresets.has(String(sh.preset))
+            ? (String(sh.preset) as CameraShotPreset)
+            : ('wide' as CameraShotPreset),
+          zoom:
+            typeof sh.zoom === 'number' && Number.isFinite(sh.zoom)
+              ? clamp(sh.zoom, 1, 2.4)
+              : 1,
+          focusX:
+            typeof sh.focusX === 'number' && Number.isFinite(sh.focusX)
+              ? clamp(sh.focusX, 0.08, 0.92)
+              : 0.5,
+          focusY:
+            typeof sh.focusY === 'number' && Number.isFinite(sh.focusY)
+              ? clamp(sh.focusY, 0.14, 0.86)
+              : 0.56,
+          focusActorIndex:
+            typeof sh.focusActorIndex === 'number' &&
+            Number.isFinite(sh.focusActorIndex)
+              ? Math.max(0, Math.floor(sh.focusActorIndex))
+              : undefined,
+        }))
+        .filter((s) => s.endTime > s.startTime)
+    : existing?.cameraShots;
+
   return {
     id: existing ? existing.id : uid('sc'),
     title,
     backgroundId,
     customBackground: existing?.customBackground ?? null,
+    backgroundTransform: existing?.backgroundTransform,
+    camera,
+    cameraShots,
     duration,
     actors: [...finalActors, ...extraCustomSprites],
     audio: existing?.audio ?? null,
