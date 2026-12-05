@@ -4,6 +4,7 @@ import {
   AspectRatioMode,
   BACKGROUND_META,
   BackgroundId,
+  BackgroundTransform2D,
   CHARACTER_2D_META,
   Character2DKind,
   CustomBackground2D,
@@ -15,6 +16,7 @@ import {
   SceneActor2D,
   SelectionTarget,
 } from './types/studio2d';
+import { computeActorRuntimeState } from './canvas2d/stageRenderer';
 import {
   StageCanvas2D,
   StageCanvas2DHandle,
@@ -204,7 +206,34 @@ function buildTemplateScenes(config: NewProjectConfig2D): Scene2D[] {
           moveToX: 0.44,
           moveToY: 0.84,
           dialogue: 'Good morning! What a sunny day!',
+          speechTiming: 'standingStill',
           flipX: false,
+          steps: [
+            {
+              startTime: 0,
+              endTime: 2.6,
+              fromX: 0.24,
+              fromY: 0.84,
+              toX: 0.44,
+              toY: 0.84,
+              flipX: false,
+              activity: 'Walk',
+              expression: 'Happy',
+              dialogue: '',
+            },
+            {
+              startTime: 2.6,
+              endTime: dur,
+              fromX: 0.44,
+              fromY: 0.84,
+              toX: 0.44,
+              toY: 0.84,
+              flipX: false,
+              activity: 'Talk (Lip-Sync)',
+              expression: 'Happy',
+              dialogue: 'Good morning! What a sunny day!',
+            },
+          ],
         }),
         makeActor('character', 'girl', 0.68, 0.84, dur, {
           activity: 'Wave',
@@ -264,6 +293,14 @@ export function App() {
 
   const [activeTab, setActiveTab] = useState<DockTab>(null);
   const [walkPathStep, setWalkPathStep] = useState<WalkPathStep>(null);
+  const [dragBgMode, setDragBgMode] = useState<boolean>(false);
+
+  const handleSetActiveTab = useCallback((nextTab: DockTab) => {
+    if (nextTab !== 'background') {
+      setDragBgMode(false);
+    }
+    setActiveTab(nextTab);
+  }, []);
 
   // AI Director state
   const [aiTargetSceneId, setAiTargetSceneId] = useState<string | null>(null);
@@ -536,9 +573,16 @@ export function App() {
           }
         }
 
-        // Actor voiceover or step-level TTS cue inside clip & step windows
+        // Actor voiceover or step-level TTS cue inside clip & step windows (respects speechTiming)
         for (const actor of seg.scene.actors) {
           if (scLocalT >= actor.startTime && scLocalT <= actor.endTime) {
+            const rt = computeActorRuntimeState(
+              actor,
+              scLocalT,
+              seg.scene.duration
+            );
+            if (!rt.shouldShowDialogue) continue;
+
             if (actor.audio?.url) {
               const actKey = `actor-voice:${seg.id}:${actor.id}`;
               if (!cuedRef.current.has(actKey)) {
@@ -894,6 +938,19 @@ export function App() {
     [activeScene.id]
   );
 
+  const handleChangeBackgroundTransform = useCallback(
+    (nextTransform: BackgroundTransform2D) => {
+      setScenes((prev) =>
+        prev.map((sc) =>
+          sc.id === activeScene.id
+            ? { ...sc, backgroundTransform: nextTransform }
+            : sc
+        )
+      );
+    },
+    [activeScene.id]
+  );
+
   const handleUpdateActor = useCallback(
     (actorId: string, patch: Partial<SceneActor2D>) => {
       setIsPlaying(false);
@@ -924,7 +981,7 @@ export function App() {
                 next.moveToY = next.y;
               }
 
-              // Manual activity, speed, or walk-path edits clear multi-step AI steps so playback matches edit 100%
+              // Manual activity, speed, or walk-path edits clear multi-step AI steps unless steps were explicitly provided
               const structuralEdit =
                 patch.activity !== undefined ||
                 patch.hasMotionPath !== undefined ||
@@ -932,22 +989,31 @@ export function App() {
                 patch.moveToY !== undefined ||
                 patch.speed !== undefined;
 
-              if (structuralEdit) {
+              if (structuralEdit && patch.steps === undefined) {
                 next.steps = undefined;
-              } else if (next.steps && next.steps.length > 0) {
-                next.steps = next.steps.map((st) => ({
-                  ...st,
-                  ...(patch.flipX !== undefined ? { flipX: patch.flipX } : {}),
-                  ...(patch.expression !== undefined
-                    ? { expression: patch.expression }
-                    : {}),
-                  ...(patch.handItem !== undefined
-                    ? { handItem: patch.handItem }
-                    : {}),
-                  ...(patch.dialogue !== undefined
-                    ? { dialogue: patch.dialogue }
-                    : {}),
-                }));
+              } else if (
+                patch.steps === undefined &&
+                next.steps &&
+                next.steps.length > 0
+              ) {
+                next.steps = next.steps.map((st, idx, arr) => {
+                  const isWalkStep =
+                    st.activity === 'Walk' || st.activity === 'Run';
+                  const applyDialogue =
+                    patch.dialogue !== undefined &&
+                    (arr.length === 1 || !isWalkStep);
+                  return {
+                    ...st,
+                    ...(patch.flipX !== undefined ? { flipX: patch.flipX } : {}),
+                    ...(patch.expression !== undefined
+                      ? { expression: patch.expression }
+                      : {}),
+                    ...(patch.handItem !== undefined
+                      ? { handItem: patch.handItem }
+                      : {}),
+                    ...(applyDialogue ? { dialogue: patch.dialogue } : {}),
+                  };
+                });
               }
               return next;
             }),
@@ -1597,12 +1663,15 @@ export function App() {
           isPlaying={isPlaying}
           localTime={localTime}
           walkPathStep={walkPathStep}
+          dragBgMode={dragBgMode && activeTab === 'background'}
+          previewCamera={activeTab === 'camera'}
           getLipSyncAmplitude={getLipSyncAmplitude}
           ttsSpeakingActorId={ttsSpeakingActorId}
           onSelectTarget={handleSelectStageTarget}
           onMoveActor={handleMoveActor}
           onMoveMotionTarget={handleMoveMotionTarget}
           onScaleActor={handleScaleActor}
+          onChangeBackgroundTransform={handleChangeBackgroundTransform}
           onWalkPathTap={handleWalkPathTap}
           onQuickFlipActor={handleQuickFlipActor}
           onQuickOpenAction={handleQuickOpenAction}
@@ -1696,7 +1765,7 @@ export function App() {
         onStopPlayback={stopPlayback}
       />
 
-      {/* 4. Docked 6-Button Beginner Toolbar & Tray */}
+      {/* 4. Docked 7-Button Beginner Toolbar & Tray */}
       <BottomDock
         activeTab={activeTab}
         scene={activeScene}
@@ -1705,6 +1774,7 @@ export function App() {
         canDeleteSelected={canDeleteSelected}
         deleteSelectedLabel={deleteSelectedLabel}
         walkPathStep={walkPathStep}
+        dragBgMode={dragBgMode && activeTab === 'background'}
         aiTargetScene={aiTargetScene}
         aiPromptDraft={aiPromptDraft}
         aiSelectedCharIds={aiSelectedCharIds}
@@ -1717,7 +1787,8 @@ export function App() {
         onClearAiCast={handleClearAiCast}
         onSetAiTargetSceneId={setAiTargetSceneId}
         onSubmitAiDirector={handleSubmitAiDirector}
-        onSetActiveTab={setActiveTab}
+        onSetActiveTab={handleSetActiveTab}
+        onToggleDragBgMode={() => setDragBgMode((v) => !v)}
         onSelectActor={(id) => setSelection({ kind: 'actor', actorId: id })}
         onSpawnCharacter={handleSpawnCharacter}
         onSpawnProp={handleSpawnProp}

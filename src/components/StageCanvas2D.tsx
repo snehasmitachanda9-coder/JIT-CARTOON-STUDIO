@@ -9,11 +9,16 @@ import React, {
 import { ArrowLeftRight, Sparkles, Trash2 } from 'lucide-react';
 import {
   AspectRatioMode,
+  BackgroundTransform2D,
   ExportProgress,
   Scene2D,
   SelectionTarget,
 } from '../types/studio2d';
-import { renderSceneAtTime, RenderedActorHit } from '../canvas2d/stageRenderer';
+import {
+  ComputedCamera2D,
+  renderSceneAtTime,
+  RenderedActorHit,
+} from '../canvas2d/stageRenderer';
 import { preloadCustomBackgroundImage } from '../canvas2d/backgrounds2d';
 import { preloadCustomSpriteImage } from '../canvas2d/characters2d';
 
@@ -40,12 +45,15 @@ interface StageCanvas2DProps {
   isPlaying: boolean;
   localTime: number;
   walkPathStep: WalkPathStep;
+  dragBgMode?: boolean;
+  previewCamera?: boolean;
   getLipSyncAmplitude: () => number;
   ttsSpeakingActorId?: string | null;
   onSelectTarget: (target: SelectionTarget | null) => void;
   onMoveActor: (actorId: string, x: number, y: number) => void;
   onMoveMotionTarget: (actorId: string, bx: number, by: number) => void;
   onScaleActor: (actorId: string, scale: number) => void;
+  onChangeBackgroundTransform?: (next: BackgroundTransform2D) => void;
   onWalkPathTap?: (
     actorId: string,
     step: 'start' | 'end',
@@ -79,12 +87,15 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       isPlaying,
       localTime,
       walkPathStep,
+      dragBgMode = false,
+      previewCamera = false,
       getLipSyncAmplitude,
       ttsSpeakingActorId,
       onSelectTarget,
       onMoveActor,
       onMoveMotionTarget,
       onScaleActor,
+      onChangeBackgroundTransform,
       onWalkPathTap,
       onQuickFlipActor,
       onQuickOpenAction,
@@ -104,8 +115,9 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
     } | null>(null);
 
     const hitsRef = useRef<RenderedActorHit[]>([]);
+    const cameraRef = useRef<ComputedCamera2D>({ zoom: 1, cx: 0.5, cy: 0.5 });
     const dragStateRef = useRef<{
-      mode: 'move' | 'scale' | 'motionB' | 'none';
+      mode: 'move' | 'scale' | 'motionB' | 'bgPan' | 'none';
       actorId: string;
       startPointerX: number;
       startPointerY: number;
@@ -118,6 +130,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
     } | null>(null);
     const activeTouchesRef = useRef<Map<number, { x: number; y: number }>>(new Map());
     const pinchInitRef = useRef<{
+      mode: 'actor' | 'bg';
       actorId: string;
       dist: number;
       scale: number;
@@ -203,6 +216,10 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
                 lipSyncAmplitude: isPlaying ? getLipSyncAmplitude() : -1,
                 isTtsSpeakingActorId: isPlaying ? ttsSpeakingActorId : null,
                 effectTime: isPlaying ? localTime : performance.now() / 1000,
+                previewCamera,
+                onCameraComputed: (cam) => {
+                  cameraRef.current = cam;
+                },
                 onCustomImageReady: () => {
                   setImageTick((v) => v + 1);
                 },
@@ -282,6 +299,8 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       selectedActorId,
       selection,
       walkPathStep,
+      dragBgMode,
+      previewCamera,
       getLipSyncAmplitude,
       ttsSpeakingActorId,
     ]);
@@ -289,15 +308,22 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
     const toStageCoords = useCallback(
       (clientX: number, clientY: number) => {
         const canvas = canvasRef.current;
-        if (!canvas) return { sx: 0, sy: 0, nx: 0.5, ny: 0.5 };
+        if (!canvas) {
+          return { sx: 0, sy: 0, wx: 0, wy: 0, nx: 0.5, ny: 0.5 };
+        }
         const rect = canvas.getBoundingClientRect();
         const sx = ((clientX - rect.left) / Math.max(1, rect.width)) * stageSize.w;
         const sy = ((clientY - rect.top) / Math.max(1, rect.height)) * stageSize.h;
+        const cam = cameraRef.current;
+        const wx = (sx - stageSize.w / 2) / cam.zoom + cam.cx * stageSize.w;
+        const wy = (sy - stageSize.h / 2) / cam.zoom + cam.cy * stageSize.h;
         return {
           sx,
           sy,
-          nx: Math.max(0.05, Math.min(0.95, sx / Math.max(1, stageSize.w))),
-          ny: Math.max(0.18, Math.min(0.96, sy / Math.max(1, stageSize.h))),
+          wx,
+          wy,
+          nx: Math.max(0.05, Math.min(0.95, wx / Math.max(1, stageSize.w))),
+          ny: Math.max(0.18, Math.min(0.96, wy / Math.max(1, stageSize.h))),
         };
       },
       [stageSize.w, stageSize.h]
@@ -314,6 +340,43 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
         // ignore
       }
 
+      // Background Pan / Pinch-to-Zoom mode
+      if (dragBgMode && !walkPathStep) {
+        const bgT = scene.backgroundTransform || {
+          scale: 1,
+          offsetX: 0,
+          offsetY: 0,
+          fitMode: 'custom' as const,
+        };
+        if (activeTouchesRef.current.size === 2) {
+          const pts = Array.from(activeTouchesRef.current.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          if (dist > 8) {
+            pinchInitRef.current = {
+              mode: 'bg',
+              actorId: '',
+              dist,
+              scale: bgT.scale || 1,
+            };
+            dragStateRef.current = null;
+            return;
+          }
+        }
+        dragStateRef.current = {
+          mode: 'bgPan',
+          actorId: '',
+          startPointerX: sx,
+          startPointerY: sy,
+          origX: bgT.offsetX ?? 0,
+          origY: bgT.offsetY ?? 0,
+          origScale: bgT.scale ?? 1,
+          centerStageX: stageSize.w / 2,
+          centerStageY: stageSize.h / 2,
+          origDist: 1,
+        };
+        return;
+      }
+
       // 2-finger pinch-to-resize on selected actor
       if (activeTouchesRef.current.size === 2 && selectedActorId) {
         const pts = Array.from(activeTouchesRef.current.values());
@@ -321,6 +384,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
         const actor = scene.actors.find((a) => a.id === selectedActorId);
         if (actor && dist > 8) {
           pinchInitRef.current = {
+            mode: 'actor',
             actorId: actor.id,
             dist,
             scale: actor.scale || 1,
@@ -372,8 +436,9 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
           if (hitCorner) {
             const actor = scene.actors.find((a) => a.id === selectedActorId);
             if (actor) {
-              const cx = actor.x * stageSize.w;
-              const cy = (actor.y - 0.14) * stageSize.h;
+              const cam = cameraRef.current;
+              const cx = (actor.x * stageSize.w - cam.cx * stageSize.w) * cam.zoom + stageSize.w / 2;
+              const cy = ((actor.y - 0.14) * stageSize.h - cam.cy * stageSize.h) * cam.zoom + stageSize.h / 2;
               dragStateRef.current = {
                 mode: 'scale',
                 actorId: actor.id,
@@ -470,17 +535,34 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
 
     const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
       if (isPlaying || walkPathStep) return;
-      const { sx, sy } = toStageCoords(e.clientX, e.clientY);
+      const { sx, sy, wx, wy } = toStageCoords(e.clientX, e.clientY);
 
       if (activeTouchesRef.current.has(e.pointerId)) {
         activeTouchesRef.current.set(e.pointerId, { x: sx, y: sy });
       }
 
-      // Handle 2-finger pinch scale
+      // Handle 2-finger pinch scale (either background zoom or selected actor size)
       if (activeTouchesRef.current.size === 2 && pinchInitRef.current) {
         const pts = Array.from(activeTouchesRef.current.values());
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         const factor = dist / Math.max(8, pinchInitRef.current.dist);
+        if (pinchInitRef.current.mode === 'bg' && onChangeBackgroundTransform) {
+          const nextScale = Math.max(
+            0.5,
+            Math.min(2.5, Number((pinchInitRef.current.scale * factor).toFixed(2)))
+          );
+          const curBg = scene.backgroundTransform || {
+            scale: 1,
+            offsetX: 0,
+            offsetY: 0,
+          };
+          onChangeBackgroundTransform({
+            ...curBg,
+            scale: nextScale,
+            fitMode: 'custom',
+          });
+          return;
+        }
         const nextScale = Math.max(
           0.35,
           Math.min(2.5, Number((pinchInitRef.current.scale * factor).toFixed(2)))
@@ -492,9 +574,21 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       const drag = dragStateRef.current;
       if (!drag) return;
 
-      if (drag.mode === 'move') {
-        const dx = (sx - drag.startPointerX) / Math.max(1, stageSize.w);
-        const dy = (sy - drag.startPointerY) / Math.max(1, stageSize.h);
+      const zoomFactor = Math.max(1, cameraRef.current.zoom);
+      if (drag.mode === 'bgPan' && onChangeBackgroundTransform) {
+        const dx = (sx - drag.startPointerX) / (Math.max(1, stageSize.w) * zoomFactor);
+        const dy = (sy - drag.startPointerY) / (Math.max(1, stageSize.h) * zoomFactor);
+        const nextOx = Math.max(-0.6, Math.min(0.6, Number((drag.origX + dx).toFixed(3))));
+        const nextOy = Math.max(-0.6, Math.min(0.6, Number((drag.origY + dy).toFixed(3))));
+        onChangeBackgroundTransform({
+          scale: drag.origScale,
+          offsetX: nextOx,
+          offsetY: nextOy,
+          fitMode: 'custom',
+        });
+      } else if (drag.mode === 'move') {
+        const dx = (sx - drag.startPointerX) / (Math.max(1, stageSize.w) * zoomFactor);
+        const dy = (sy - drag.startPointerY) / (Math.max(1, stageSize.h) * zoomFactor);
         const nextX = Math.max(
           0.05,
           Math.min(0.95, Number((drag.origX + dx).toFixed(4)))
@@ -507,11 +601,11 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       } else if (drag.mode === 'motionB') {
         const nextBx = Math.max(
           0.06,
-          Math.min(0.94, Number((sx / Math.max(1, stageSize.w)).toFixed(4)))
+          Math.min(0.94, Number((wx / Math.max(1, stageSize.w)).toFixed(4)))
         );
         const nextBy = Math.max(
           0.18,
-          Math.min(0.95, Number((sy / Math.max(1, stageSize.h)).toFixed(4)))
+          Math.min(0.95, Number((wy / Math.max(1, stageSize.h)).toFixed(4)))
         );
         onMoveMotionTarget(drag.actorId, nextBx, nextBy);
       } else if (drag.mode === 'scale') {
@@ -706,7 +800,9 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
           className={`relative rounded-lg overflow-hidden shadow-[0_8px_36px_rgba(0,0,0,0.65)] ring-1 ${
             walkPathStep
               ? 'cursor-crosshair ring-sky-400'
-              : 'cursor-pointer ring-white/12'
+              : dragBgMode
+                ? 'cursor-move ring-emerald-400'
+                : 'cursor-pointer ring-white/12'
           }`}
         >
           <canvas

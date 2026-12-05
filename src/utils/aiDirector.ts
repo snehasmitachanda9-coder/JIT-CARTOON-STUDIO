@@ -626,9 +626,15 @@ function getStepDialogue(
   nextTag: StoryStepTag | undefined,
   actorIdx: number,
   isBangla: boolean,
-  variationSeed: number
+  variationSeed: number,
+  allowWalkTalk = false
 ): string {
   const v = variationSeed % 3;
+  // Silent Walk rule: when walking, stay silent unless prompt explicitly talks while walking
+  if (tag === 'walk' && !allowWalkTalk) {
+    return '';
+  }
+
   const leadsToConflict = nextTag === 'fight' || nextTag === 'push';
 
   if (isBangla) {
@@ -875,7 +881,8 @@ function buildActorStepsFromTags(
   handItem: ActorHandItem2D | null,
   isBangla: boolean,
   variationSeed: number,
-  existingActor?: SceneActor2D
+  existingActor?: SceneActor2D,
+  allowWalkTalk = false
 ): ActorStep2D[] {
   const isLeft = swapSides ? actorIdx % 2 === 1 : actorIdx % 2 === 0;
   const sideSign = isLeft ? -1 : 1;
@@ -1024,7 +1031,8 @@ function buildActorStepsFromTags(
       nextTag,
       actorIdx,
       isBangla,
-      variationSeed + sIdx
+      variationSeed + sIdx,
+      allowWalkTalk
     );
 
     built.push({
@@ -1053,6 +1061,10 @@ export function generateLocalSmartStoryScene(
 ): Record<string, unknown> {
   const prompt = req.prompt.trim();
   const isBangla = /[\u0980-\u09FF]/.test(prompt);
+  const allowWalkTalk =
+    /\b(talk while walking|speak while walking|chatting while walking)\b|হাঁটতে হাঁটতে কথা|হাটতে হাটতে কথা/i.test(
+      prompt
+    );
   const parsedSteps = parseSequentialStorySteps(prompt);
   const bg = detectBackgroundFromPrompt(prompt, parsedSteps, req.variationSeed);
   const effects = detectEffectsFromPrompt(prompt, parsedSteps);
@@ -1099,7 +1111,8 @@ export function generateLocalSmartStoryScene(
       detectedHandItem,
       isBangla,
       req.variationSeed,
-      existingActor
+      existingActor,
+      allowWalkTalk
     );
     const first = steps[0];
     return {
@@ -1120,6 +1133,9 @@ export function generateLocalSmartStoryScene(
       activity: first.activity,
       expression: first.expression || 'Happy',
       dialogue: first.dialogue || '',
+      speechTiming: allowWalkTalk
+        ? 'whileWalking'
+        : existingActor?.speechTiming ?? 'standingStill',
       hasMotionPath:
         Math.abs(first.toX - first.fromX) > 0.015 ||
         Math.abs(first.toY - first.fromY) > 0.015,
@@ -1519,6 +1535,11 @@ export function buildScene2DFromAiResult(
           : typeof a.dialogue === 'string'
             ? a.dialogue.trim().slice(0, 140)
             : '',
+      speechTiming:
+        a.speechTiming === 'whileWalking' || a.speechTiming === 'whileAction'
+          ? a.speechTiming
+          : lockedActor?.speechTiming ?? 'standingStill',
+      textStyle: lockedActor?.textStyle,
       accentColor: defaultColor,
       audio: lockedActor?.audio ?? null,
       startTime: 0,

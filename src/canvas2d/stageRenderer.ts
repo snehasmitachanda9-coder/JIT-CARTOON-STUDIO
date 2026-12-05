@@ -11,6 +11,12 @@ export interface RenderedActorHit {
   motionEndPoint?: { x: number; y: number; r: number };
 }
 
+export interface ComputedCamera2D {
+  zoom: number;
+  cx: number;
+  cy: number;
+}
+
 export interface RenderSceneOptions {
   isEditing: boolean;
   selectedActorId?: string | null;
@@ -21,6 +27,10 @@ export interface RenderSceneOptions {
   onCustomImageReady?: () => void;
   /** Optional clock override for live Edit Mode effect preview while timeline is paused */
   effectTime?: number;
+  /** Preview camera zoom/pan framing inside Edit Mode (e.g. while Camera drawer is open) */
+  previewCamera?: boolean;
+  /** Optional callback receiving the active camera viewport transform */
+  onCameraComputed?: (cam: ComputedCamera2D) => void;
 }
 
 function hashActorSeed(id: string): number {
@@ -33,6 +43,11 @@ function hashActorSeed(id: string): number {
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / Math.max(0.0001, edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
 }
 
 export function computeActorRuntimeState(
@@ -54,6 +69,9 @@ export function computeActorRuntimeState(
   let expression = actor.expression;
   let dialogue = actor.dialogue;
   let handItem = actor.handItem ?? null;
+  let activeStepStart = start;
+  let activeStepEnd = end;
+  let isMovingOnPath = false;
 
   if (actor.steps && actor.steps.length > 0) {
     const sorted = [...actor.steps].sort((a, b) => a.startTime - b.startTime);
@@ -66,6 +84,9 @@ export function computeActorRuntimeState(
 
     const sStart = activeStep.startTime;
     const sEnd = Math.max(sStart + 0.05, activeStep.endTime);
+    activeStepStart = sStart;
+    activeStepEnd = sEnd;
+
     const rawT =
       localTime <= sStart
         ? 0
@@ -81,6 +102,10 @@ export function computeActorRuntimeState(
 
     normX = sx + (tx - sx) * u;
     normY = sy + (ty - sy) * u;
+    isMovingOnPath =
+      Math.hypot(tx - sx, ty - sy) > 0.015 &&
+      localTime >= sStart &&
+      u < 1;
 
     if (typeof activeStep.flipX === 'boolean') {
       flipX = activeStep.flipX;
@@ -89,6 +114,15 @@ export function computeActorRuntimeState(
     }
 
     activity = inActiveWindow ? activeStep.activity : 'Idle';
+    const isLastStep = activeStep === sorted[sorted.length - 1];
+    if (
+      isLastStep &&
+      u >= 1 &&
+      localTime > sEnd &&
+      (activity === 'Walk' || activity === 'Run')
+    ) {
+      activity = 'Idle';
+    }
     if (activeStep.expression) expression = activeStep.expression;
     if (typeof activeStep.dialogue === 'string') dialogue = activeStep.dialogue;
     if (activeStep.handItem !== undefined) handItem = activeStep.handItem;
@@ -103,8 +137,11 @@ export function computeActorRuntimeState(
     const u = clamp(rawT, 0, 1);
     const tx = clamp(actor.moveToX, 0.04, 0.96);
     const ty = clamp(actor.moveToY, 0.16, 0.97);
+    const hasDist = Math.hypot(tx - normX, ty - normY) > 0.015;
     normX = normX + (tx - normX) * u;
     normY = normY + (ty - normY) * u;
+    isMovingOnPath = inActiveWindow && hasDist && u < 1;
+
     if (inActiveWindow && Math.abs(tx - actor.x) > 0.015) {
       flipX = tx < actor.x;
     }
@@ -117,28 +154,44 @@ export function computeActorRuntimeState(
     }
   }
 
+  const isWalkingOrRunning =
+    activity === 'Walk' || activity === 'Run' || (isMovingOnPath && activity !== 'Fly' && activity !== 'Drive');
+  const speechTiming = actor.speechTiming ?? 'standingStill';
+  const shouldShowDialogue =
+    speechTiming === 'whileWalking' ? true : !isWalkingOrRunning;
+
   const poseTime = localTime * speed;
 
   // Deterministic eye blinking (around every 3.4s for 140ms)
   const blinkCycle = (localTime + hashActorSeed(actor.id)) % 3.4;
   const blinkClosed = blinkCycle < 0.14;
 
-  // Lip-sync opening (audio analyzer > active TTS > Talk animation phoneme waves)
+  // Lip-sync opening strictly respects speechTiming rules (silent while walking by default)
   let lipOpen = 0;
-  if (lipSyncAmplitude >= 0 && inActiveWindow) {
-    lipOpen = clamp(lipSyncAmplitude * 1.25, 0, 1);
-  } else if (
-    inActiveWindow &&
-    (isTtsSpeaking ||
+  if (inActiveWindow && shouldShowDialogue) {
+    if (lipSyncAmplitude >= 0) {
+      lipOpen = clamp(lipSyncAmplitude * 1.25, 0, 1);
+    } else if (
+      isTtsSpeaking ||
       activity === 'Talk (Lip-Sync)' ||
-      (dialogue.trim().length > 0 && actor.audio))
-  ) {
-    lipOpen = Math.max(
-      0,
-      Math.sin(localTime * 13 * speed) * 0.45 +
-        Math.cos(localTime * 21 * speed) * 0.35 +
-        0.25
-    );
+      (dialogue.trim().length > 0 && Boolean(actor.audio))
+    ) {
+      lipOpen = Math.max(
+        0,
+        Math.sin(localTime * 13 * speed) * 0.45 +
+          Math.cos(localTime * 21 * speed) * 0.35 +
+          0.25
+      );
+    } else if (dialogue.trim().length > 0) {
+      // Gentle natural lip movement when showing text while standing / acting
+      lipOpen =
+        Math.max(
+          0,
+          Math.sin(localTime * 11 * speed) * 0.32 +
+            Math.cos(localTime * 18 * speed) * 0.24 +
+            0.16
+        );
+    }
   }
 
   return {
@@ -153,7 +206,142 @@ export function computeActorRuntimeState(
     blinkClosed,
     lipOpen,
     inActiveWindow,
+    shouldShowDialogue,
+    isWalkingOrRunning,
+    speechTiming,
+    activeStepStart,
+    activeStepEnd,
   };
+}
+
+export function computeSceneCamera(
+  scene: Scene2D,
+  localTime: number,
+  resolved: Array<{
+    actor: SceneActor2D;
+    state: ReturnType<typeof computeActorRuntimeState>;
+  }>,
+  options: RenderSceneOptions
+): ComputedCamera2D {
+  const cam = scene.camera;
+  const shouldApply = !options.isEditing || Boolean(options.previewCamera);
+  if (!cam || !shouldApply) {
+    return { zoom: 1, cx: 0.5, cy: 0.5 };
+  }
+
+  const dur = Math.max(0.5, scene.duration);
+  const u = clamp(localTime / dur, 0, 1);
+  const ease = u * u * (3 - 2 * u);
+
+  const baseZoom = clamp(cam.zoom ?? 1, 1, 2.4);
+  const baseCx = clamp(cam.focusX ?? 0.5, 0.08, 0.92);
+  const baseCy = clamp(cam.focusY ?? 0.5, 0.14, 0.86);
+
+  let zoom = baseZoom;
+  let cx = baseCx;
+  let cy = baseCy;
+
+  switch (cam.preset) {
+    case 'wide': {
+      zoom = 1;
+      cx = 0.5;
+      cy = 0.5;
+      break;
+    }
+    case 'closeup': {
+      zoom = Math.max(1.45, baseZoom > 1.05 ? baseZoom : 1.6);
+      cx = baseCx;
+      cy = baseCy;
+      break;
+    }
+    case 'panLeftToRight': {
+      zoom = Math.max(1.25, baseZoom > 1.05 ? baseZoom : 1.38);
+      cx = 0.26 + (0.74 - 0.26) * ease;
+      cy = baseCy;
+      break;
+    }
+    case 'panRightToLeft': {
+      zoom = Math.max(1.25, baseZoom > 1.05 ? baseZoom : 1.38);
+      cx = 0.74 + (0.26 - 0.74) * ease;
+      cy = baseCy;
+      break;
+    }
+    case 'zoomIn': {
+      const targetZ = Math.max(1.4, baseZoom > 1.05 ? baseZoom : 1.65);
+      zoom = 1 + (targetZ - 1) * ease;
+      cx = 0.5 + (baseCx - 0.5) * ease;
+      cy = 0.5 + (baseCy - 0.5) * ease;
+      break;
+    }
+    case 'zoomOut': {
+      const startZ = Math.max(1.4, baseZoom > 1.05 ? baseZoom : 1.65);
+      zoom = startZ - (startZ - 1) * ease;
+      cx = baseCx + (0.5 - baseCx) * ease;
+      cy = baseCy + (0.5 - baseCy) * ease;
+      break;
+    }
+  }
+
+  // Smooth Auto Close-Up on whichever character is actively speaking
+  if (cam.autoFocusSpeaker) {
+    const ttsTarget = options.isTtsSpeakingActorId
+      ? resolved.find(
+          (r) =>
+            r.actor.id === options.isTtsSpeakingActorId &&
+            r.state.inActiveWindow &&
+            r.state.shouldShowDialogue
+        )
+      : undefined;
+
+    const speakingCandidates = resolved.filter(
+      (r) =>
+        r.state.inActiveWindow &&
+        r.state.shouldShowDialogue &&
+        (r.state.dialogue.trim().length > 0 ||
+          r.state.activity === 'Talk (Lip-Sync)' ||
+          Boolean(r.actor.audio))
+    );
+
+    const activeSpeaker = ttsTarget || speakingCandidates[0];
+    if (activeSpeaker) {
+      const s0 = activeSpeaker.state.activeStepStart;
+      const s1 = activeSpeaker.state.activeStepEnd;
+      const inWeight =
+        s0 <= 0.05
+          ? smoothstep(0, 0.35, Math.max(0.18, localTime))
+          : smoothstep(s0 - 0.25, s0 + 0.35, localTime);
+      const outWeight =
+        s1 >= dur - 0.05
+          ? 1
+          : 1 - smoothstep(s1 - 0.3, s1 + 0.25, localTime);
+      const speakerWeight = clamp(
+        ttsTarget ? Math.max(inWeight * outWeight, 0.94) : inWeight * outWeight,
+        0,
+        1
+      );
+
+      if (speakerWeight > 0.01) {
+        const focusZoom = Math.max(zoom, 1.5);
+        const actorScale = activeSpeaker.actor.scale || 1;
+        const targetX = clamp(activeSpeaker.state.normX, 0.1, 0.9);
+        const targetY = clamp(
+          activeSpeaker.state.normY - 0.16 * actorScale,
+          0.18,
+          0.82
+        );
+        zoom = zoom + (focusZoom - zoom) * speakerWeight;
+        cx = cx + (targetX - cx) * speakerWeight;
+        cy = cy + (targetY - cy) * speakerWeight;
+      }
+    }
+  }
+
+  zoom = clamp(zoom, 1, 2.5);
+  const halfSpan = 0.5 / zoom;
+  cx = clamp(cx, halfSpan, 1 - halfSpan);
+  cy = clamp(cy, halfSpan, 1 - halfSpan);
+
+  return { zoom, cx, cy };
 }
 
 export function renderSceneAtTime(
@@ -166,7 +354,61 @@ export function renderSceneAtTime(
 ): RenderedActorHit[] {
   ctx.clearRect(0, 0, width, height);
 
-  // 1. Background (illustrated scene or uploaded image)
+  // Resolve actor runtime states first so Auto Close-Up Camera knows who is speaking
+  const resolved = scene.actors.map((actor) => {
+    const state = computeActorRuntimeState(
+      actor,
+      localTime,
+      scene.duration,
+      options.lipSyncAmplitude ?? -1,
+      options.isTtsSpeakingActorId === actor.id
+    );
+    return {
+      actor,
+      state,
+      cx: state.normX * width,
+      cy: state.normY * height,
+    };
+  });
+
+  // Sort back-to-front by Y coordinate so closer actors naturally overlap background actors
+  resolved.sort((a, b) => a.cy - b.cy);
+
+  const camera = computeSceneCamera(scene, localTime, resolved, options);
+  options.onCameraComputed?.(camera);
+
+  const hasCameraTransform =
+    camera.zoom > 1.001 ||
+    Math.abs(camera.cx - 0.5) > 0.001 ||
+    Math.abs(camera.cy - 0.5) > 0.001;
+
+  const toScreenPoint = (wx: number, wy: number) =>
+    hasCameraTransform
+      ? {
+          x: (wx - camera.cx * width) * camera.zoom + width / 2,
+          y: (wy - camera.cy * height) * camera.zoom + height / 2,
+        }
+      : { x: wx, y: wy };
+
+  const toScreenRect = (r: { x: number; y: number; w: number; h: number }) => {
+    if (!hasCameraTransform) return r;
+    const tl = toScreenPoint(r.x, r.y);
+    return {
+      x: tl.x,
+      y: tl.y,
+      w: r.w * camera.zoom,
+      h: r.h * camera.zoom,
+    };
+  };
+
+  ctx.save();
+  if (hasCameraTransform) {
+    ctx.translate(width / 2, height / 2);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.translate(-camera.cx * width, -camera.cy * height);
+  }
+
+  // 1. Background (illustrated scene or uploaded image with resizable/movable transform)
   draw2DBackground(
     ctx,
     width,
@@ -174,7 +416,8 @@ export function renderSceneAtTime(
     scene.backgroundId,
     scene.customBackground,
     options.effectTime ?? localTime,
-    options.onCustomImageReady
+    options.onCustomImageReady,
+    scene.backgroundTransform
   );
 
   // 2. A -> B Motion Path Guides (when editing selected actor with Walk Path / Walk / Run active)
@@ -268,26 +511,6 @@ export function renderSceneAtTime(
     }
   }
 
-  // 3. Depth-sorted Actors (characters & props)
-  const resolved = scene.actors.map((actor) => {
-    const state = computeActorRuntimeState(
-      actor,
-      localTime,
-      scene.duration,
-      options.lipSyncAmplitude ?? -1,
-      options.isTtsSpeakingActorId === actor.id
-    );
-    return {
-      actor,
-      state,
-      cx: state.normX * width,
-      cy: state.normY * height,
-    };
-  });
-
-  // Sort back-to-front by Y coordinate so closer actors naturally overlap background actors
-  resolved.sort((a, b) => a.cy - b.cy);
-
   const hits: RenderedActorHit[] = [];
   let selectedDrawBox: {
     bx0: number;
@@ -302,11 +525,13 @@ export function renderSceneAtTime(
 
   for (const item of resolved) {
     const { actor, state, cx, cy } = item;
+    // Silent-Walk enforcement: suppress bubble during Walk/Run unless speechTiming === 'whileWalking'
     const showBubble =
       state.dialogue.trim().length > 0 &&
+      state.shouldShowDialogue &&
       (state.inActiveWindow || options.isEditing);
 
-    const bounds = drawActor2D(ctx, actor, cx, cy, width, height, state.flipX, {
+    const worldBounds = drawActor2D(ctx, actor, cx, cy, width, height, state.flipX, {
       activity: state.activity,
       expression: state.expression,
       poseTime: state.poseTime,
@@ -315,51 +540,64 @@ export function renderSceneAtTime(
       showBubble,
       dialogueText: state.dialogue,
       handItem: state.handItem,
+      textStyle: actor.textStyle,
       onCustomImageReady: options.onCustomImageReady,
     });
 
     const pad = 7;
     const handleR = Math.max(7, Math.min(11, width * 0.015));
-    const bx0 = bounds.x - pad;
-    const by0 = bounds.y - pad;
-    const bx1 = bounds.x + bounds.w + pad;
-    const by1 = bounds.y + bounds.h + pad;
-    const corners = [
+    const bx0 = worldBounds.x - pad;
+    const by0 = worldBounds.y - pad;
+    const bx1 = worldBounds.x + worldBounds.w + pad;
+    const by1 = worldBounds.y + worldBounds.h + pad;
+    const worldCorners = [
       { x: bx0, y: by0 },
       { x: bx1, y: by0 },
       { x: bx0, y: by1 },
       { x: bx1, y: by1 },
     ];
 
+    const screenRect = toScreenRect(worldBounds);
+    const screenBounds: ActorBounds = {
+      ...screenRect,
+      bubbleBounds: worldBounds.bubbleBounds
+        ? toScreenRect(worldBounds.bubbleBounds)
+        : undefined,
+      handBounds: worldBounds.handBounds
+        ? toScreenRect(worldBounds.handBounds)
+        : undefined,
+    };
+
+    const screenMp =
+      activeMotionEndPoint?.actorId === actor.id
+        ? {
+            ...toScreenPoint(activeMotionEndPoint.x, activeMotionEndPoint.y),
+            r: activeMotionEndPoint.r * camera.zoom,
+          }
+        : undefined;
+
     hits.push({
       actorId: actor.id,
-      bounds,
-      corners,
-      handleR,
-      motionEndPoint:
-        activeMotionEndPoint?.actorId === actor.id
-          ? {
-              x: activeMotionEndPoint.x,
-              y: activeMotionEndPoint.y,
-              r: activeMotionEndPoint.r,
-            }
-          : undefined,
+      bounds: screenBounds,
+      corners: worldCorners.map((c) => toScreenPoint(c.x, c.y)),
+      handleR: handleR * camera.zoom,
+      motionEndPoint: screenMp,
     });
 
     if (options.isEditing && options.selectedActorId === actor.id) {
       const selKind = options.selection?.kind ?? 'actor';
-      if (selKind === 'speech' && bounds.bubbleBounds) {
+      if (selKind === 'speech' && worldBounds.bubbleBounds) {
         selectedSubBox = {
-          ...bounds.bubbleBounds,
+          ...worldBounds.bubbleBounds,
           color: '#34D399',
         };
-      } else if (selKind === 'handItem' && bounds.handBounds) {
+      } else if (selKind === 'handItem' && worldBounds.handBounds) {
         selectedSubBox = {
-          ...bounds.handBounds,
+          ...worldBounds.handBounds,
           color: '#38BDF8',
         };
       } else if (selKind !== 'walkPath') {
-        selectedDrawBox = { bx0, by0, bx1, by1, corners, handleR };
+        selectedDrawBox = { bx0, by0, bx1, by1, corners: worldCorners, handleR };
       }
     }
   }
@@ -415,5 +653,6 @@ export function renderSceneAtTime(
     ctx.restore();
   }
 
+  ctx.restore();
   return hits;
 }

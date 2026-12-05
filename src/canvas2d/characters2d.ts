@@ -7,6 +7,8 @@ import {
   PROP_2D_META,
   Prop2DKind,
   SceneActor2D,
+  SPEECH_FONT_META,
+  TextStyle2D,
 } from '../types/studio2d';
 
 export interface ActorBounds {
@@ -55,6 +57,7 @@ export interface DrawActor2DOptions {
   lipOpen: number;
   showBubble: boolean;
   dialogueText: string;
+  textStyle?: TextStyle2D;
   handItem?: ActorHandItem2D | null;
   onCustomImageReady?: () => void;
 }
@@ -2071,7 +2074,8 @@ function drawProp2D(
   accent: string,
   activity: Animation2DState,
   t: number,
-  bubbleText?: string
+  bubbleText?: string,
+  textStyle?: TextStyle2D
 ): { w: number; h: number } {
   let dy = 0;
   let rot = 0;
@@ -2557,24 +2561,41 @@ function drawProp2D(
     }
     case 'speechBubble':
     default: {
-      const bw = H * 0.92;
-      const bh = H * 0.48;
-      ctx.fillStyle = accent || '#FFFFFF';
-      ctx.beginPath();
-      ctx.roundRect(-bw / 2, -H * 0.8, bw, bh, 14);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(-bw * 0.12, -H * 0.32);
-      ctx.lineTo(-bw * 0.24, -H * 0.12);
-      ctx.lineTo(bw * 0.04, -H * 0.32);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#0F172A';
-      ctx.font = `700 ${Math.max(10, Math.round(H * 0.13))}px "Plus Jakarta Sans", sans-serif`;
+      const bw = H * 0.96;
+      const bh = H * 0.5;
+      const variant = textStyle?.bubbleVariant ?? 'speech';
+      const opacity = Math.max(0.1, Math.min(1, textStyle?.opacity ?? 1));
+      const sizeScale = Math.max(0.7, Math.min(2.0, textStyle?.fontSizeScale ?? 1));
+      const fillRgba = hexToRgba(textStyle?.color || '#0F172A', opacity);
+      const lineStr = bubbleText?.trim() || 'Hello!';
+
+      if (variant !== 'plainText') {
+        ctx.fillStyle = accent || '#FFFFFF';
+        ctx.beginPath();
+        ctx.roundRect(-bw / 2, -H * 0.8, bw, bh, 14);
+        ctx.fill();
+        ctx.stroke();
+        if (variant === 'speech') {
+          ctx.beginPath();
+          ctx.moveTo(-bw * 0.12, -H * 0.3);
+          ctx.lineTo(-bw * 0.24, -H * 0.1);
+          ctx.lineTo(bw * 0.04, -H * 0.3);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      ctx.font = getSpeechFontString(textStyle, H * 0.13 * sizeScale);
       ctx.textAlign = 'center';
-      ctx.fillText(bubbleText?.trim() || 'Hello!', 0, -H * 0.52);
+      ctx.textBaseline = 'middle';
+      if (variant === 'plainText') {
+        ctx.strokeStyle = `rgba(0,0,0,${(0.72 * opacity).toFixed(2)})`;
+        ctx.lineWidth = Math.max(2.5, H * 0.025);
+        ctx.strokeText(lineStr, 0, -H * 0.55);
+      }
+      ctx.fillStyle = fillRgba;
+      ctx.fillText(lineStr, 0, -H * 0.55);
       outW = bw;
       outH = H * 0.82;
       break;
@@ -2585,20 +2606,57 @@ function drawProp2D(
   return { w: outW, h: outH };
 }
 
+function hexToRgba(hex: string, alpha: number): string {
+  const a = Math.max(0.08, Math.min(1, alpha));
+  const clean = (hex || '#0F172A').replace('#', '').trim();
+  let r = 15;
+  let g = 23;
+  let b = 42;
+  if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+    r = parseInt(clean.slice(0, 2), 16);
+    g = parseInt(clean.slice(2, 4), 16);
+    b = parseInt(clean.slice(4, 6), 16);
+  } else if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+    r = parseInt(clean[0] + clean[0], 16);
+    g = parseInt(clean[1] + clean[1], 16);
+    b = parseInt(clean[2] + clean[2], 16);
+  }
+  return `rgba(${r}, ${g}, ${b}, ${a.toFixed(2)})`;
+}
+
+function getSpeechFontString(
+  textStyle: TextStyle2D | undefined,
+  fontSize: number
+): string {
+  const fontMeta =
+    SPEECH_FONT_META.find((f) => f.id === (textStyle?.fontStyle ?? 'cartoonBold')) ||
+    SPEECH_FONT_META[0];
+  return `${fontMeta.weight} ${Math.max(9, Math.round(fontSize))}px ${fontMeta.cssFamily}`;
+}
+
 export function drawSpeechBubbleAboveActor(
   ctx: CanvasRenderingContext2D,
   cx: number,
   topY: number,
   text: string,
-  stageW: number
+  stageW: number,
+  textStyle?: TextStyle2D
 ): { x: number; y: number; w: number; h: number } | undefined {
   const clean = text.trim();
   if (!clean) return undefined;
 
-  const fontSize = Math.max(11, Math.min(24, Math.round(stageW * 0.02)));
+  const sizeScale = Math.max(0.7, Math.min(2.0, textStyle?.fontSizeScale ?? 1));
+  const baseFont = Math.max(11, Math.min(24, Math.round(stageW * 0.02)));
+  const fontSize = Math.max(10, Math.round(baseFont * sizeScale));
+  const variant = textStyle?.bubbleVariant ?? 'speech';
+  const rawColor =
+    textStyle?.color || (variant === 'plainText' ? '#FFFFFF' : '#0F172A');
+  const opacity = Math.max(0.1, Math.min(1, textStyle?.opacity ?? 1));
+  const fillRgba = hexToRgba(rawColor, opacity);
+
   ctx.save();
-  ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
-  const maxBoxW = Math.min(stageW * 0.42, fontSize * 15);
+  ctx.font = getSpeechFontString(textStyle, fontSize);
+  const maxBoxW = Math.min(stageW * 0.56, fontSize * 15);
   const words = clean.split(/\s+/);
   const lines: string[] = [];
   let line = '';
@@ -2615,8 +2673,8 @@ export function drawSpeechBubbleAboveActor(
   const clippedLines = lines.slice(0, 3);
 
   const lineH = fontSize * 1.28;
-  const padX = fontSize * 0.85;
-  const padY = fontSize * 0.52;
+  const padX = variant === 'plainText' ? fontSize * 0.45 : fontSize * 0.85;
+  const padY = variant === 'plainText' ? fontSize * 0.3 : fontSize * 0.52;
   const widest = Math.max(
     fontSize * 3,
     ...clippedLines.map((l) => ctx.measureText(l).width)
@@ -2626,30 +2684,95 @@ export function drawSpeechBubbleAboveActor(
   const bx = Math.max(8, Math.min(stageW - boxW - 8, cx - boxW / 2));
   const by = Math.max(8, topY - boxH - fontSize * 0.8);
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.strokeStyle = '#1E293B';
-  ctx.lineWidth = Math.max(1.5, fontSize * 0.11);
-  ctx.beginPath();
-  ctx.roundRect(bx, by, boxW, boxH, 12);
-  ctx.fill();
-  ctx.stroke();
+  if (variant === 'speech') {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = Math.max(1.5, fontSize * 0.11);
+    ctx.beginPath();
+    ctx.roundRect(bx, by, boxW, boxH, 12);
+    ctx.fill();
+    ctx.stroke();
 
-  const tailX = Math.max(bx + 14, Math.min(bx + boxW - 14, cx));
-  ctx.beginPath();
-  ctx.moveTo(tailX - 7, by + boxH - 1);
-  ctx.lineTo(tailX, by + boxH + fontSize * 0.55);
-  ctx.lineTo(tailX + 8, by + boxH - 1);
-  ctx.closePath();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fill();
-  ctx.stroke();
+    const tailX = Math.max(bx + 14, Math.min(bx + boxW - 14, cx));
+    ctx.beginPath();
+    ctx.moveTo(tailX - 7, by + boxH - 1);
+    ctx.lineTo(tailX, by + boxH + fontSize * 0.55);
+    ctx.lineTo(tailX + 8, by + boxH - 1);
+    ctx.closePath();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.stroke();
+  } else if (variant === 'thought') {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = Math.max(1.5, fontSize * 0.1);
+    ctx.beginPath();
+    ctx.roundRect(bx, by, boxW, boxH, boxH * 0.48);
+    ctx.fill();
+    ctx.stroke();
 
-  ctx.fillStyle = '#0F172A';
+    // Scalloped cloud bumps
+    const bumps = Math.max(4, Math.round(boxW / (fontSize * 1.4)));
+    for (let i = 0; i < bumps; i++) {
+      const px = bx + ((i + 0.5) / bumps) * boxW;
+      ctx.beginPath();
+      ctx.arc(px, by + 2, fontSize * 0.42, Math.PI, 0);
+      ctx.fill();
+    }
+    const tailX = Math.max(bx + 16, Math.min(bx + boxW - 16, cx));
+    ctx.beginPath();
+    ctx.arc(tailX, by + boxH + fontSize * 0.25, Math.max(3, fontSize * 0.22), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(
+      tailX - fontSize * 0.18,
+      by + boxH + fontSize * 0.62,
+      Math.max(2, fontSize * 0.14),
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+    ctx.stroke();
+  } else if (variant === 'shout') {
+    const cxMid = bx + boxW / 2;
+    const cyMid = by + boxH / 2;
+    const rx = boxW * 0.58;
+    const ry = boxH * 0.62;
+    const spikes = 14;
+    ctx.fillStyle = '#FEF9C3';
+    ctx.strokeStyle = '#DC2626';
+    ctx.lineWidth = Math.max(2, fontSize * 0.12);
+    ctx.beginPath();
+    for (let i = 0; i < spikes * 2; i++) {
+      const ang = (i * Math.PI) / spikes;
+      const mult = i % 2 === 0 ? 1.15 : 0.88;
+      const px = cxMid + Math.cos(ang) * rx * mult;
+      const py = cyMid + Math.sin(ang) * ry * mult;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+
   clippedLines.forEach((l, i) => {
-    ctx.fillText(l, bx + boxW / 2, by + padY + (i + 0.5) * lineH);
+    const tx = bx + boxW / 2;
+    const ty = by + padY + (i + 0.5) * lineH;
+    if (variant === 'plainText') {
+      ctx.strokeStyle = `rgba(0, 0, 0, ${(0.72 * opacity).toFixed(2)})`;
+      ctx.lineWidth = Math.max(2.5, fontSize * 0.18);
+      ctx.lineJoin = 'round';
+      ctx.strokeText(l, tx, ty);
+    }
+    ctx.fillStyle = fillRgba;
+    ctx.fillText(l, tx, ty);
   });
+
   ctx.restore();
   return { x: bx, y: by, w: boxW, h: boxH };
 }
@@ -2757,7 +2880,8 @@ export function drawActor2D(
       actor.accentColor,
       options.activity,
       options.poseTime,
-      actor.bubbleText || actor.dialogue
+      actor.bubbleText || actor.dialogue,
+      options.textStyle ?? actor.textStyle
     );
     visualWidth = dim.w;
     visualHeight = dim.h;
@@ -2776,8 +2900,16 @@ export function drawActor2D(
       cx,
       cy - visualHeight,
       options.dialogueText,
-      stageW
+      stageW,
+      options.textStyle ?? actor.textStyle
     );
+  } else if (actor.kind === 'speechBubble') {
+    bubbleBounds = {
+      x: cx - visualWidth / 2,
+      y: cy - visualHeight,
+      w: visualWidth,
+      h: visualHeight,
+    };
   }
 
   return {

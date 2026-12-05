@@ -4,9 +4,12 @@ import {
   Footprints,
   Image as ImageIcon,
   Loader2,
+  Maximize2,
   Mic,
+  Move,
   Music,
   Plus,
+  RotateCcw,
   Route,
   Smile,
   Sparkles,
@@ -14,15 +17,21 @@ import {
   Trash2,
   Upload,
   UserPlus,
+  Video,
   Volume2,
   Wand2,
   X,
 } from 'lucide-react';
 import {
   ActorHandItem2D,
+  ActorStep2D,
   Animation2DState,
   BACKGROUND_META,
   BackgroundId,
+  BackgroundTransform2D,
+  BUBBLE_VARIANT_META,
+  BubbleVariant2D,
+  CameraShotPreset,
   CHARACTER_2D_META,
   CHARACTER_ANIMATIONS_2D,
   CHARACTER_KINDS_LIST,
@@ -39,7 +48,12 @@ import {
   Prop2DKind,
   Scene2D,
   SceneActor2D,
+  SceneCamera2D,
   SelectionTarget,
+  SPEECH_FONT_META,
+  SpeechFontStyleId,
+  SpeechTimingMode,
+  TextStyle2D,
 } from '../types/studio2d';
 import { getBackgroundThumbnailDataUrl } from '../canvas2d/backgrounds2d';
 import { getActor2DThumbnailDataUrl, preloadCustomSpriteImage } from '../canvas2d/characters2d';
@@ -51,6 +65,7 @@ export type DockTab =
   | 'background'
   | 'action'
   | 'walk'
+  | 'camera'
   | 'effects'
   | 'voice'
   | 'aiDirector'
@@ -64,6 +79,7 @@ interface BottomDockProps {
   canDeleteSelected: boolean;
   deleteSelectedLabel?: string;
   walkPathStep: WalkPathStep;
+  dragBgMode: boolean;
   aiTargetScene: Scene2D | null;
   aiPromptDraft: string;
   aiSelectedCharIds: string[];
@@ -77,6 +93,7 @@ interface BottomDockProps {
   onSetAiTargetSceneId: (sceneId: string | null) => void;
   onSubmitAiDirector: () => void;
   onSetActiveTab: (tab: DockTab) => void;
+  onToggleDragBgMode: () => void;
   onSelectActor: (id: string) => void;
   onSpawnCharacter: (kind: Exclude<Character2DKind, 'customSprite'>) => void;
   onSpawnProp: (kind: Exclude<Prop2DKind, 'customSprite'>) => void;
@@ -207,6 +224,29 @@ function readAndOptimizeUploadedImage(
   });
 }
 
+const TEXT_COLOR_SWATCHES = [
+  '#0F172A',
+  '#FFFFFF',
+  '#FACC15',
+  '#EF4444',
+  '#2563EB',
+  '#10B981',
+  '#EC4899',
+];
+
+const CAMERA_PRESET_OPTIONS: Array<{
+  id: CameraShotPreset;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'wide', label: 'Wide Shot (1.0x)', hint: 'Full stage view' },
+  { id: 'closeup', label: 'Close-Up Zoom (1.6x)', hint: 'Zoom on target' },
+  { id: 'panLeftToRight', label: 'Pan Left → Right', hint: 'Smooth sweep L→R' },
+  { id: 'panRightToLeft', label: 'Pan Right → Left', hint: 'Smooth sweep R→L' },
+  { id: 'zoomIn', label: 'Zoom In', hint: 'Slow punch in' },
+  { id: 'zoomOut', label: 'Zoom Out', hint: 'Slow pull back' },
+];
+
 export function BottomDock({
   activeTab,
   scene,
@@ -215,6 +255,7 @@ export function BottomDock({
   canDeleteSelected,
   deleteSelectedLabel,
   walkPathStep,
+  dragBgMode,
   aiTargetScene,
   aiPromptDraft,
   aiSelectedCharIds,
@@ -228,6 +269,7 @@ export function BottomDock({
   onSetAiTargetSceneId,
   onSubmitAiDirector,
   onSetActiveTab,
+  onToggleDragBgMode,
   onSelectActor,
   onSpawnCharacter,
   onSpawnProp,
@@ -243,6 +285,7 @@ export function BottomDock({
     'characters'
   );
   const [customSpriteName, setCustomSpriteName] = useState<string>('');
+  const [selectedStepIdx, setSelectedStepIdx] = useState<number>(0);
   const bgFileRef = useRef<HTMLInputElement>(null);
   const customCharFileRef = useRef<HTMLInputElement>(null);
   const customPropFileRef = useRef<HTMLInputElement>(null);
@@ -446,23 +489,219 @@ export function BottomDock({
       ? PROP_ANIMATIONS_2D
       : CHARACTER_ANIMATIONS_2D;
 
+  const bgTransform: BackgroundTransform2D = scene.backgroundTransform || {
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+    fitMode: 'cover',
+  };
+
+  const sceneCamera: SceneCamera2D = scene.camera || {
+    preset: 'wide',
+    zoom: 1,
+    focusX: 0.5,
+    focusY: 0.5,
+    autoFocusSpeaker: false,
+  };
+
+  const actorSteps = selectedActor?.steps || [];
+  const activeStepIdx =
+    actorSteps.length > 0
+      ? Math.max(0, Math.min(actorSteps.length - 1, selectedStepIdx))
+      : -1;
+  const activeChainStep =
+    activeStepIdx >= 0 ? actorSteps[activeStepIdx] : null;
+
+  const patchBgTransform = (patch: Partial<BackgroundTransform2D>) => {
+    onUpdateScene({
+      backgroundTransform: {
+        ...bgTransform,
+        ...patch,
+      },
+    });
+  };
+
+  const patchCamera = (patch: Partial<SceneCamera2D>) => {
+    onUpdateScene({
+      camera: {
+        ...sceneCamera,
+        ...patch,
+      },
+    });
+  };
+
+  const patchTextStyle = (patch: Partial<TextStyle2D>) => {
+    if (!selectedActor) return;
+    const cur: TextStyle2D = selectedActor.textStyle || {
+      fontStyle: 'cartoonBold',
+      color: '#0F172A',
+      opacity: 1,
+      bubbleVariant: 'speech',
+      fontSizeScale: 1,
+    };
+    onUpdateActor(selectedActor.id, {
+      textStyle: { ...cur, ...patch },
+    });
+  };
+
+  const recomputeStepTimings = (stepsList: ActorStep2D[]): ActorStep2D[] => {
+    let cursor = selectedActor?.startTime ?? 0;
+    const out = stepsList.map((st, idx) => {
+      const dur = Math.max(0.5, st.endTime - st.startTime);
+      const startTime = Number(cursor.toFixed(2));
+      const endTime = Number((startTime + dur).toFixed(2));
+      cursor = endTime;
+      if (idx === stepsList.length - 1 && endTime > scene.duration) {
+        return { ...st, startTime, endTime };
+      }
+      return { ...st, startTime, endTime };
+    });
+    const finalEnd = out[out.length - 1]?.endTime ?? scene.duration;
+    if (finalEnd > scene.duration) {
+      onUpdateScene({ duration: Math.min(30, Number(finalEnd.toFixed(1))) });
+    }
+    return out;
+  };
+
+  const handleAddNextActivity = () => {
+    if (!selectedActor) return;
+    const existing = selectedActor.steps ? [...selectedActor.steps] : [];
+    if (existing.length === 0) {
+      const sStart = selectedActor.startTime ?? 0;
+      const totalSpan = Math.max(
+        2,
+        (selectedActor.endTime ?? scene.duration) - sStart
+      );
+      const splitDur = Number((totalSpan / 2).toFixed(1));
+      const firstEnd = Number((sStart + splitDur).toFixed(1));
+      const secondEnd = Number(
+        Math.max(firstEnd + 1.5, selectedActor.endTime ?? scene.duration).toFixed(1)
+      );
+      const destX =
+        selectedActor.hasMotionPath && typeof selectedActor.moveToX === 'number'
+          ? selectedActor.moveToX
+          : selectedActor.x;
+      const destY =
+        selectedActor.hasMotionPath && typeof selectedActor.moveToY === 'number'
+          ? selectedActor.moveToY
+          : selectedActor.y;
+
+      const step1: ActorStep2D = {
+        startTime: sStart,
+        endTime: firstEnd,
+        fromX: selectedActor.x,
+        fromY: selectedActor.y,
+        toX: destX,
+        toY: destY,
+        flipX: selectedActor.flipX,
+        activity: selectedActor.activity,
+        expression: selectedActor.expression,
+        handItem: selectedActor.handItem ?? null,
+        dialogue:
+          selectedActor.activity === 'Walk' || selectedActor.activity === 'Run'
+            ? ''
+            : selectedActor.dialogue,
+      };
+      const step2: ActorStep2D = {
+        startTime: firstEnd,
+        endTime: secondEnd,
+        fromX: destX,
+        fromY: destY,
+        toX: destX,
+        toY: destY,
+        flipX: selectedActor.flipX,
+        activity: 'Talk (Lip-Sync)',
+        expression: 'Happy',
+        handItem: selectedActor.handItem ?? null,
+        dialogue: selectedActor.dialogue || 'Hello!',
+      };
+      onUpdateActor(selectedActor.id, {
+        steps: [step1, step2],
+        endTime: Math.max(selectedActor.endTime, secondEnd),
+      });
+      setSelectedStepIdx(1);
+    } else {
+      const last = existing[existing.length - 1];
+      const newStart = last.endTime;
+      const newEnd = Number((newStart + 2.5).toFixed(1));
+      const nextStep: ActorStep2D = {
+        startTime: newStart,
+        endTime: newEnd,
+        fromX: last.toX,
+        fromY: last.toY,
+        toX: last.toX,
+        toY: last.toY,
+        flipX: last.flipX,
+        activity:
+          last.activity === 'Walk' || last.activity === 'Run'
+            ? 'Talk (Lip-Sync)'
+            : 'Wave',
+        expression: last.expression || 'Happy',
+        handItem: last.handItem ?? null,
+        dialogue:
+          last.activity === 'Walk' || last.activity === 'Run'
+            ? 'Here I am!'
+            : '',
+      };
+      const nextSteps = [...existing, nextStep];
+      if (newEnd > scene.duration) {
+        onUpdateScene({ duration: Math.min(30, Number(newEnd.toFixed(1))) });
+      }
+      onUpdateActor(selectedActor.id, {
+        steps: nextSteps,
+        endTime: Math.max(selectedActor.endTime, newEnd),
+      });
+      setSelectedStepIdx(nextSteps.length - 1);
+    }
+  };
+
+  const handlePatchActiveStep = (patch: Partial<ActorStep2D>) => {
+    if (!selectedActor || activeStepIdx < 0 || !actorSteps[activeStepIdx]) return;
+    const nextSteps = actorSteps.map((st, idx) =>
+      idx === activeStepIdx ? { ...st, ...patch } : st
+    );
+    const recomputed =
+      patch.endTime !== undefined || patch.startTime !== undefined
+        ? recomputeStepTimings(nextSteps)
+        : nextSteps;
+    const lastEnd = recomputed[recomputed.length - 1]?.endTime ?? selectedActor.endTime;
+    onUpdateActor(selectedActor.id, {
+      steps: recomputed,
+      endTime: Math.max(selectedActor.endTime, lastEnd),
+    });
+  };
+
+  const handleDeleteActiveStep = () => {
+    if (!selectedActor || activeStepIdx < 0) return;
+    if (actorSteps.length <= 1) {
+      onUpdateActor(selectedActor.id, { steps: undefined });
+      setSelectedStepIdx(0);
+      return;
+    }
+    const filtered = actorSteps.filter((_, i) => i !== activeStepIdx);
+    const recomputed = recomputeStepTimings(filtered);
+    onUpdateActor(selectedActor.id, { steps: recomputed });
+    setSelectedStepIdx(Math.max(0, activeStepIdx - 1));
+  };
+
   return (
     <footer className="shrink-0 bg-[#111622] border-t border-white/12 z-30 flex flex-col">
       {/* Docked Drawer */}
       {activeTab !== null && (
         <div
           className={`${
-            activeTab === 'aiDirector' ? 'max-h-[42dvh]' : 'max-h-[32dvh]'
+            activeTab === 'aiDirector' ? 'max-h-[42dvh]' : 'max-h-[34dvh]'
           } min-h-[144px] border-b border-white/10 bg-[#0D121C] flex flex-col overflow-hidden`}
         >
           <div className="h-9 px-3 border-b border-white/8 bg-[#121928] flex items-center justify-between gap-2 shrink-0">
             <span className="text-xs font-bold text-amber-300 truncate">
               {activeTab === 'library' && 'Characters, Props & Custom Image Upload'}
-              {activeTab === 'background' && 'Scene Background & Photo Upload'}
-              {activeTab === 'action' && 'Character Action & Hand Prop'}
+              {activeTab === 'background' && 'Scene Background, Size & Position'}
+              {activeTab === 'action' && 'Character Action Chain & Hand Prop'}
               {activeTab === 'walk' && 'Walk Path (A ➔ B) & Speed'}
+              {activeTab === 'camera' && 'Camera Zoom, Close-Up & Pan'}
               {activeTab === 'effects' && 'Scene Weather & Animated Effects'}
-              {activeTab === 'voice' && 'Voiceover, Lip-Sync & Music'}
+              {activeTab === 'voice' && 'Voiceover, Speech Rules & Text Font'}
               {activeTab === 'aiDirector' &&
                 (aiTargetScene
                   ? `AI Director ✨ — Edit & Rebuild "${aiTargetScene.title}"`
@@ -666,7 +905,7 @@ export function BottomDock({
               </div>
             )}
 
-            {/* 2. BACKGROUND (SCENE) */}
+            {/* 2. BACKGROUND (SCENE + RESIZE / MOVE CONTROLS) */}
             {activeTab === 'background' && (
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -684,10 +923,10 @@ export function BottomDock({
                   <button
                     type="button"
                     onClick={() => bgFileRef.current?.click()}
-                    className="min-h-[40px] px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold flex items-center gap-2 cursor-pointer"
+                    className="min-h-[40px] px-3.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   >
                     <Upload className="w-4 h-4" />
-                    <span>+ Upload Custom Background</span>
+                    <span>+ Upload Photo</span>
                   </button>
                   {scene.customBackground && (
                     <button
@@ -699,6 +938,76 @@ export function BottomDock({
                       <span>Remove Photo</span>
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={onToggleDragBgMode}
+                    className={`min-h-[40px] px-3 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      dragBgMode
+                        ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
+                        : 'bg-[#151D2E] hover:bg-[#1E2A42] text-slate-100 border-white/15'
+                    }`}
+                  >
+                    <Move className="w-4 h-4" />
+                    <span>
+                      {dragBgMode ? 'Drag Background: ON' : 'Drag Background'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patchBgTransform({
+                        fitMode: 'fit',
+                        scale: 1,
+                        offsetX: 0,
+                        offsetY: 0,
+                      })
+                    }
+                    className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                      bgTransform.fitMode === 'fit'
+                        ? 'bg-amber-500 text-slate-950 border-amber-400'
+                        : 'bg-[#151D2E] text-slate-200 border-white/10 hover:border-white/25'
+                    }`}
+                  >
+                    Fit Screen
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patchBgTransform({
+                        fitMode: 'cover',
+                        scale: 1,
+                        offsetX: 0,
+                        offsetY: 0,
+                      })
+                    }
+                    className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                      bgTransform.fitMode === 'cover' &&
+                      Math.abs(bgTransform.scale - 1) < 0.02
+                        ? 'bg-amber-500 text-slate-950 border-amber-400'
+                        : 'bg-[#151D2E] text-slate-200 border-white/10 hover:border-white/25'
+                    }`}
+                  >
+                    Fill Stage
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patchBgTransform({
+                        fitMode: 'cover',
+                        scale: 1,
+                        offsetX: 0,
+                        offsetY: 0,
+                      })
+                    }
+                    className="min-h-[40px] px-2.5 rounded-xl bg-[#151D2E] hover:bg-[#1E2A42] border border-white/10 text-xs font-semibold text-slate-300 flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset</span>
+                  </button>
 
                   <div className="flex items-center gap-2 ml-auto bg-[#151D2E] px-3 py-1.5 rounded-xl border border-white/10">
                     <span className="text-xs text-slate-300 whitespace-nowrap">
@@ -714,7 +1023,83 @@ export function BottomDock({
                       onChange={(e) =>
                         onUpdateScene({ duration: Number(e.target.value) })
                       }
-                      className="w-24 accent-amber-500 cursor-pointer"
+                      aria-label="Scene length seconds"
+                      className="w-20 accent-amber-500 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                {/* Background Resize / Zoom & Horizontal / Vertical Position Sliders */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-[#121928] p-2 rounded-xl border border-white/10">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-300 font-semibold whitespace-nowrap">
+                      Bg Zoom:{' '}
+                      <strong className="text-amber-300">
+                        {Math.round(bgTransform.scale * 100)}%
+                      </strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={2.5}
+                      step={0.05}
+                      value={bgTransform.scale}
+                      onChange={(e) =>
+                        patchBgTransform({
+                          scale: Number(e.target.value),
+                          fitMode: 'custom',
+                        })
+                      }
+                      aria-label="Background zoom"
+                      className="w-28 accent-amber-500 cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-300 font-semibold whitespace-nowrap">
+                      Horizontal (X):{' '}
+                      <strong className="text-sky-300">
+                        {Math.round(bgTransform.offsetX * 100)}%
+                      </strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={-0.6}
+                      max={0.6}
+                      step={0.02}
+                      value={bgTransform.offsetX}
+                      onChange={(e) =>
+                        patchBgTransform({
+                          offsetX: Number(e.target.value),
+                          fitMode: 'custom',
+                        })
+                      }
+                      aria-label="Background horizontal position"
+                      className="w-28 accent-sky-400 cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-300 font-semibold whitespace-nowrap">
+                      Vertical (Y):{' '}
+                      <strong className="text-sky-300">
+                        {Math.round(bgTransform.offsetY * 100)}%
+                      </strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={-0.6}
+                      max={0.6}
+                      step={0.02}
+                      value={bgTransform.offsetY}
+                      onChange={(e) =>
+                        patchBgTransform({
+                          offsetY: Number(e.target.value),
+                          fitMode: 'custom',
+                        })
+                      }
+                      aria-label="Background vertical position"
+                      className="w-28 accent-sky-400 cursor-pointer"
                     />
                   </div>
                 </div>
@@ -759,27 +1144,161 @@ export function BottomDock({
               </div>
             )}
 
-            {/* 3. CHARACTER ACTION & HAND PROP */}
+            {/* 3. CHARACTER ACTION CHAIN & HAND PROP */}
             {activeTab === 'action' && (
               <div className="space-y-2.5">
                 {renderActorSelectorRow()}
                 {selectedActor && (
                   <>
+                    {/* Multi-Activity Chaining Sequence (+ Add Next Activity) */}
+                    <div className="p-2 rounded-xl bg-[#121928] border border-white/10 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                          Activity Sequence ({actorSteps.length > 0 ? `${actorSteps.length} Steps` : 'Single Action'})
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleAddNextActivity}
+                            className="h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>+ Add Next Activity</span>
+                          </button>
+                          {actorSteps.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={handleDeleteActiveStep}
+                              className="h-7 px-2 rounded-lg bg-rose-500/20 hover:bg-rose-500 text-rose-200 hover:text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>
+                                {actorSteps.length > 1
+                                  ? `Delete Step ${activeStepIdx + 1}`
+                                  : 'Single Mode'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {actorSteps.length > 0 && (
+                        <>
+                          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                            {actorSteps.map((st, idx) => {
+                              const active = idx === activeStepIdx;
+                              return (
+                                <button
+                                  key={`step-${idx}`}
+                                  type="button"
+                                  onClick={() => setSelectedStepIdx(idx)}
+                                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 ${
+                                    active
+                                      ? 'bg-sky-500 text-slate-950 border-sky-300'
+                                      : 'bg-[#172034] text-slate-200 border-white/10 hover:border-white/25'
+                                  }`}
+                                >
+                                  <span>{idx + 1}.</span>
+                                  <span>{ACTIVITY_EMOJI[st.activity]}</span>
+                                  <span>
+                                    {ACTIVITY_SHORT_LABEL[st.activity] ??
+                                      st.activity}
+                                  </span>
+                                  <span className="opacity-75 font-normal">
+                                    ({st.startTime.toFixed(1)}–{st.endTime.toFixed(1)}s)
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {activeChainStep && (
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              <div className="flex items-center gap-2 bg-[#0B1019] px-2.5 py-1 rounded-lg border border-white/10">
+                                <span className="text-[11px] text-slate-300 whitespace-nowrap">
+                                  Step {activeStepIdx + 1} Duration:{' '}
+                                  <strong className="text-sky-300">
+                                    {(
+                                      activeChainStep.endTime -
+                                      activeChainStep.startTime
+                                    ).toFixed(1)}
+                                    s
+                                  </strong>
+                                </span>
+                                <input
+                                  type="range"
+                                  min={0.5}
+                                  max={10}
+                                  step={0.5}
+                                  value={Number(
+                                    Math.max(
+                                      0.5,
+                                      activeChainStep.endTime -
+                                        activeChainStep.startTime
+                                    ).toFixed(1)
+                                  )}
+                                  onChange={(e) => {
+                                    const newDur = Number(e.target.value);
+                                    handlePatchActiveStep({
+                                      endTime: Number(
+                                        (activeChainStep.startTime + newDur).toFixed(2)
+                                      ),
+                                    });
+                                  }}
+                                  aria-label="Step duration seconds"
+                                  className="w-20 accent-sky-400 cursor-pointer"
+                                />
+                              </div>
+
+                              <input
+                                type="text"
+                                value={activeChainStep.dialogue || ''}
+                                onChange={(e) =>
+                                  handlePatchActiveStep({
+                                    dialogue: e.target.value,
+                                  })
+                                }
+                                placeholder={`Step ${activeStepIdx + 1} speech line (optional)...`}
+                                maxLength={140}
+                                className="flex-1 min-w-[170px] h-8 px-2.5 rounded-lg bg-[#080B12] border border-white/12 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+                              />
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+
                     {/* Activities */}
                     <div>
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                        Activities ({visibleActivities.length})
+                        {activeChainStep
+                          ? `Step ${activeStepIdx + 1} Activity (${visibleActivities.length})`
+                          : `Activities (${visibleActivities.length})`}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {visibleActivities.map((act) => {
-                          const isActive = selectedActor.activity === act;
+                          const currentAct = activeChainStep
+                            ? activeChainStep.activity
+                            : selectedActor.activity;
+                          const isActive = currentAct === act;
                           return (
                             <button
                               key={act}
                               type="button"
-                              onClick={() =>
-                                onUpdateActor(selectedActor.id, { activity: act })
-                              }
+                              onClick={() => {
+                                if (activeChainStep) {
+                                  handlePatchActiveStep({
+                                    activity: act,
+                                    ...(act === 'Walk' || act === 'Run'
+                                      ? { dialogue: '' }
+                                      : {}),
+                                  });
+                                } else {
+                                  onUpdateActor(selectedActor.id, {
+                                    activity: act,
+                                  });
+                                }
+                              }}
                               className={`min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition-colors ${
                                 isActive
                                   ? 'bg-amber-500 text-slate-950 border-amber-400'
@@ -799,21 +1318,33 @@ export function BottomDock({
                       selectedActor.kind !== 'customSprite' && (
                         <div>
                           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                            Facial Expressions ({EXPRESSIONS_2D.length})
+                            {activeChainStep
+                              ? `Step ${activeStepIdx + 1} Facial Expression`
+                              : `Facial Expressions (${EXPRESSIONS_2D.length})`}
                           </div>
                           <div className="flex flex-wrap gap-1.5">
                             {EXPRESSIONS_2D.map((expr) => {
                               const meta = EXPRESSION_META[expr];
-                              const isActive = selectedActor.expression === expr;
+                              const currentExpr = activeChainStep
+                                ? activeChainStep.expression ||
+                                  selectedActor.expression
+                                : selectedActor.expression;
+                              const isActive = currentExpr === expr;
                               return (
                                 <button
                                   key={expr}
                                   type="button"
-                                  onClick={() =>
-                                    onUpdateActor(selectedActor.id, {
-                                      expression: expr,
-                                    })
-                                  }
+                                  onClick={() => {
+                                    if (activeChainStep) {
+                                      handlePatchActiveStep({
+                                        expression: expr,
+                                      });
+                                    } else {
+                                      onUpdateActor(selectedActor.id, {
+                                        expression: expr,
+                                      });
+                                    }
+                                  }}
                                   className={`min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition-colors ${
                                     isActive
                                       ? 'bg-sky-500 text-slate-950 border-sky-400'
@@ -1137,6 +1668,179 @@ export function BottomDock({
               </div>
             )}
 
+            {/* 4.5. CAMERA CLOSE-UP ZOOM & PAN */}
+            {activeTab === 'camera' && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patchCamera({
+                        autoFocusSpeaker: !sceneCamera.autoFocusSpeaker,
+                      })
+                    }
+                    className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold border flex items-center gap-2 cursor-pointer transition-colors ${
+                      sceneCamera.autoFocusSpeaker
+                        ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.35)]'
+                        : 'bg-[#151D2E] hover:bg-[#1E2A42] text-slate-100 border-white/15'
+                    }`}
+                  >
+                    <Maximize2 className="w-4 h-4" />
+                    <span>
+                      Auto Close-Up on Speaker (1.5x):{' '}
+                      {sceneCamera.autoFocusSpeaker ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+
+                  {selectedActor && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchCamera({
+                          preset: 'closeup',
+                          zoom: Math.max(1.55, sceneCamera.zoom || 1.6),
+                          focusX: selectedActor.x,
+                          focusY: Math.max(0.22, selectedActor.y - 0.16),
+                        })
+                      }
+                      className="min-h-[40px] px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-xs font-bold cursor-pointer"
+                    >
+                      Focus {selectedActor.name}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateScene({
+                        camera: {
+                          preset: 'wide',
+                          zoom: 1,
+                          focusX: 0.5,
+                          focusY: 0.5,
+                          autoFocusSpeaker: false,
+                        },
+                      })
+                    }
+                    className="min-h-[40px] px-3 rounded-xl bg-[#151D2E] hover:bg-[#1E2A42] border border-white/10 text-xs font-semibold text-slate-300 flex items-center gap-1 cursor-pointer ml-auto"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset Camera</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+                  {CAMERA_PRESET_OPTIONS.map((opt) => {
+                    const active = sceneCamera.preset === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          patchCamera({
+                            preset: opt.id,
+                            zoom:
+                              opt.id === 'wide'
+                                ? 1
+                                : opt.id === 'closeup' ||
+                                    opt.id === 'zoomIn' ||
+                                    opt.id === 'zoomOut'
+                                  ? Math.max(1.55, sceneCamera.zoom > 1.05 ? sceneCamera.zoom : 1.6)
+                                  : Math.max(1.3, sceneCamera.zoom > 1.05 ? sceneCamera.zoom : 1.38),
+                          })
+                        }
+                        className={`min-h-[44px] px-2.5 py-1.5 rounded-xl border text-left cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-amber-500 text-slate-950 border-amber-300'
+                            : 'bg-[#151D2E] hover:bg-[#1E2A42] text-slate-100 border-white/10'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold truncate">
+                          {opt.label}
+                        </div>
+                        <div
+                          className={`text-[10px] truncate ${
+                            active ? 'text-slate-900/80' : 'text-slate-400'
+                          }`}
+                        >
+                          {opt.hint}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-[#121928] p-2 rounded-xl border border-white/10">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-300 font-semibold whitespace-nowrap">
+                      Camera Zoom:{' '}
+                      <strong className="text-amber-300">
+                        {(sceneCamera.zoom || 1).toFixed(1)}x
+                      </strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={1.0}
+                      max={2.4}
+                      step={0.05}
+                      value={sceneCamera.zoom || 1}
+                      onChange={(e) => {
+                        const z = Number(e.target.value);
+                        patchCamera({
+                          zoom: z,
+                          preset: z <= 1.02 ? 'wide' : sceneCamera.preset === 'wide' ? 'closeup' : sceneCamera.preset,
+                        });
+                      }}
+                      aria-label="Camera zoom"
+                      className="w-28 accent-amber-500 cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-300 font-semibold whitespace-nowrap">
+                      Focus X:{' '}
+                      <strong className="text-sky-300">
+                        {Math.round((sceneCamera.focusX ?? 0.5) * 100)}%
+                      </strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={0.9}
+                      step={0.02}
+                      value={sceneCamera.focusX ?? 0.5}
+                      onChange={(e) =>
+                        patchCamera({ focusX: Number(e.target.value) })
+                      }
+                      aria-label="Camera focus X"
+                      className="w-28 accent-sky-400 cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-300 font-semibold whitespace-nowrap">
+                      Focus Y:{' '}
+                      <strong className="text-sky-300">
+                        {Math.round((sceneCamera.focusY ?? 0.5) * 100)}%
+                      </strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={0.15}
+                      max={0.85}
+                      step={0.02}
+                      value={sceneCamera.focusY ?? 0.5}
+                      onChange={(e) =>
+                        patchCamera({ focusY: Number(e.target.value) })
+                      }
+                      aria-label="Camera focus Y"
+                      className="w-28 accent-sky-400 cursor-pointer"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* 5. ANIMATED WEATHER & PARTICLE EFFECTS */}
             {activeTab === 'effects' && (
               <div className="space-y-2.5">
@@ -1227,7 +1931,7 @@ export function BottomDock({
               </div>
             )}
 
-            {/* 6. VOICE & MUSIC */}
+            {/* 6. VOICE, SPEECH RULES, & TEXT FONT / COLOR / OPACITY */}
             {activeTab === 'voice' && (
               <div className="space-y-2.5">
                 {renderActorSelectorRow()}
@@ -1237,18 +1941,24 @@ export function BottomDock({
                       <input
                         type="text"
                         value={selectedActor.dialogue}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const isWalking =
+                            selectedActor.activity === 'Walk' ||
+                            selectedActor.activity === 'Run';
                           onUpdateActor(selectedActor.id, {
-                            dialogue: e.target.value,
+                            dialogue: val,
+                            // Never overwrite Walk/Run into Talk automatically!
                             activity:
-                              e.target.value.trim().length > 0 &&
+                              val.trim().length > 0 &&
                               selectedActor.actorType === 'character' &&
-                              selectedActor.activity === 'Idle'
+                              selectedActor.activity === 'Idle' &&
+                              !isWalking
                                 ? 'Talk (Lip-Sync)'
                                 : selectedActor.activity,
-                          })
-                        }
-                        placeholder={`Type what ${selectedActor.name} says (Auto Lip-Sync)...`}
+                          });
+                        }}
+                        placeholder={`Type what ${selectedActor.name} says (Silent while walking unless enabled)...`}
                         maxLength={140}
                         className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-[#080B12] border border-white/15 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
                       />
@@ -1352,6 +2062,200 @@ export function BottomDock({
                     )}
                   </div>
                 </div>
+
+                {/* Speech Timing Toggle + Text Font, Color & Deep/Light Opacity Controls */}
+                {selectedActor && (
+                  <div className="space-y-2 p-2.5 rounded-xl bg-[#121928] border border-white/10">
+                    {selectedActor.actorType === 'character' && (
+                      <div className="space-y-1">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          When Should {selectedActor.name} Talk?
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              {
+                                id: 'standingStill',
+                                label: 'Talk Only While Standing Still',
+                              },
+                              {
+                                id: 'whileAction',
+                                label: 'Talk While Performing Action',
+                              },
+                              {
+                                id: 'whileWalking',
+                                label: 'Talk While Walking',
+                              },
+                            ] as const
+                          ).map((mode) => {
+                            const curMode: SpeechTimingMode =
+                              selectedActor.speechTiming ?? 'standingStill';
+                            const active = curMode === mode.id;
+                            return (
+                              <button
+                                key={mode.id}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateActor(selectedActor.id, {
+                                    speechTiming: mode.id,
+                                  })
+                                }
+                                className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-semibold border cursor-pointer transition-colors ${
+                                  active
+                                    ? 'bg-emerald-500 text-slate-950 border-emerald-300 font-bold'
+                                    : 'bg-[#172034] text-slate-200 border-white/10 hover:border-white/25'
+                                }`}
+                              >
+                                {mode.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Font Family Selector */}
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Text Font Style
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {SPEECH_FONT_META.map((f) => {
+                          const curFont: SpeechFontStyleId =
+                            selectedActor.textStyle?.fontStyle ?? 'cartoonBold';
+                          const active = curFont === f.id;
+                          return (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => patchTextStyle({ fontStyle: f.id })}
+                              style={{ fontFamily: f.cssFamily }}
+                              className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                                active
+                                  ? 'bg-amber-500 text-slate-950 border-amber-300 font-bold'
+                                  : 'bg-[#172034] text-slate-100 border-white/10 hover:border-white/25'
+                              }`}
+                            >
+                              {f.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Text Color + Deep/Light Opacity + Font Size + Bubble Style */}
+                    <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-slate-300 font-semibold">
+                          Color:
+                        </span>
+                        {TEXT_COLOR_SWATCHES.map((hex) => {
+                          const active =
+                            (selectedActor.textStyle?.color ?? '#0F172A').toUpperCase() ===
+                            hex.toUpperCase();
+                          return (
+                            <button
+                              key={hex}
+                              type="button"
+                              onClick={() => patchTextStyle({ color: hex })}
+                              style={{ backgroundColor: hex }}
+                              aria-label={`Text color ${hex}`}
+                              className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
+                                active
+                                  ? 'border-amber-400 scale-110'
+                                  : 'border-white/30 opacity-85'
+                              }`}
+                            />
+                          );
+                        })}
+                        <input
+                          type="color"
+                          value={selectedActor.textStyle?.color ?? '#0F172A'}
+                          onChange={(e) =>
+                            patchTextStyle({ color: e.target.value })
+                          }
+                          aria-label="Pick custom text color"
+                          className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-2 bg-[#0B1019] px-2.5 py-1 rounded-lg border border-white/10">
+                        <span className="text-[11px] text-slate-300 whitespace-nowrap">
+                          Text Depth / Opacity:{' '}
+                          <strong className="text-amber-300">
+                            {Math.round(
+                              (selectedActor.textStyle?.opacity ?? 1) * 100
+                            )}
+                            %
+                          </strong>
+                        </span>
+                        <input
+                          type="range"
+                          min={0.1}
+                          max={1.0}
+                          step={0.05}
+                          value={selectedActor.textStyle?.opacity ?? 1}
+                          onChange={(e) =>
+                            patchTextStyle({ opacity: Number(e.target.value) })
+                          }
+                          aria-label="Text color opacity from light to deep"
+                          className="w-24 accent-amber-500 cursor-pointer"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-2 bg-[#0B1019] px-2.5 py-1 rounded-lg border border-white/10">
+                        <span className="text-[11px] text-slate-300 whitespace-nowrap">
+                          Size:{' '}
+                          <strong className="text-sky-300">
+                            {Math.round(
+                              (selectedActor.textStyle?.fontSizeScale ?? 1) * 100
+                            )}
+                            %
+                          </strong>
+                        </span>
+                        <input
+                          type="range"
+                          min={0.7}
+                          max={2.0}
+                          step={0.05}
+                          value={selectedActor.textStyle?.fontSizeScale ?? 1}
+                          onChange={(e) =>
+                            patchTextStyle({
+                              fontSizeScale: Number(e.target.value),
+                            })
+                          }
+                          aria-label="Text font size scale"
+                          className="w-20 accent-sky-400 cursor-pointer"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {BUBBLE_VARIANT_META.map((bv) => {
+                          const curBv: BubbleVariant2D =
+                            selectedActor.textStyle?.bubbleVariant ?? 'speech';
+                          const active = curBv === bv.id;
+                          return (
+                            <button
+                              key={bv.id}
+                              type="button"
+                              onClick={() =>
+                                patchTextStyle({ bubbleVariant: bv.id })
+                              }
+                              className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                                active
+                                  ? 'bg-emerald-500 text-slate-950 border-emerald-300 font-bold'
+                                  : 'bg-[#172034] text-slate-200 border-white/10 hover:border-white/25'
+                              }`}
+                            >
+                              {bv.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {micError && (
                   <p className="text-[11px] text-rose-400">{micError}</p>
                 )}
@@ -1552,10 +2456,10 @@ export function BottomDock({
         </div>
       )}
 
-      {/* 6 Crystal-Clear Bottom Toolbar Buttons */}
+      {/* 7 Crystal-Clear Bottom Toolbar Buttons */}
       <nav
         aria-label="Cartoon Studio Main Toolbar"
-        className="h-15 sm:h-16 px-1.5 sm:px-4 grid grid-cols-6 items-center gap-1 sm:gap-2.5 bg-[#111622] max-w-5xl w-full mx-auto"
+        className="h-15 sm:h-16 px-1 sm:px-4 grid grid-cols-7 items-center gap-0.5 sm:gap-2 bg-[#111622] max-w-5xl w-full mx-auto"
       >
         {(
           [
@@ -1582,6 +2486,15 @@ export function BottomDock({
               label: 'Walk Path',
               icon: <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />,
               badgeCount: 0,
+            },
+            {
+              id: 'camera',
+              label: 'Camera',
+              icon: <Video className="w-4 h-4 sm:w-5 sm:h-5" />,
+              badgeCount:
+                sceneCamera.autoFocusSpeaker || sceneCamera.preset !== 'wide'
+                  ? 1
+                  : 0,
             },
             {
               id: 'effects',

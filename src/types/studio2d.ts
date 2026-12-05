@@ -164,6 +164,113 @@ export interface CustomBackground2D {
   name: string;
 }
 
+export interface BackgroundTransform2D {
+  /** Zoom scale 0.5 (50%) to 2.5 (250%), default 1.0 */
+  scale: number;
+  /** Horizontal offset as fraction of stage width (-0.6..0.6, default 0) */
+  offsetX: number;
+  /** Vertical offset as fraction of stage height (-0.6..0.6, default 0) */
+  offsetY: number;
+  /** 'cover' fills stage edge-to-edge, 'fit' shows whole image uncropped, 'custom' preserves manual sliders */
+  fitMode?: 'cover' | 'fit' | 'custom';
+}
+
+export type CameraShotPreset =
+  | 'wide'
+  | 'closeup'
+  | 'panLeftToRight'
+  | 'panRightToLeft'
+  | 'zoomIn'
+  | 'zoomOut';
+
+export interface SceneCamera2D {
+  preset: CameraShotPreset;
+  /** Manual zoom multiplier 1.0..2.2 (default 1.0; closeUp 1.6) */
+  zoom: number;
+  /** Normalized horizontal focus target 0..1 (default 0.5) */
+  focusX: number;
+  /** Normalized vertical focus target 0..1 (default 0.65) */
+  focusY: number;
+  /** Smoothly zoom in 1.5x onto whichever character is speaking */
+  autoFocusSpeaker: boolean;
+}
+
+export type SpeechTimingMode = 'standingStill' | 'whileAction' | 'whileWalking';
+
+export type SpeechFontStyleId =
+  | 'cartoonBold'
+  | 'comicSans'
+  | 'cleanSans'
+  | 'handwritten'
+  | 'classicSerif'
+  | 'banglaStylish';
+
+export type BubbleVariant2D = 'speech' | 'thought' | 'shout' | 'plainText';
+
+export interface TextStyle2D {
+  fontStyle: SpeechFontStyleId;
+  color: string;
+  /** Opacity 0.1 (10% Light) to 1.0 (100% Deep) */
+  opacity: number;
+  /** Relative text size scale 0.7..2.0 */
+  fontSizeScale: number;
+  bubbleVariant: BubbleVariant2D;
+}
+
+export const SPEECH_FONT_META: Array<{
+  id: SpeechFontStyleId;
+  label: string;
+  cssFamily: string;
+  weight: string;
+}> = [
+  {
+    id: 'cartoonBold',
+    label: 'Cartoon Bold',
+    cssFamily: '"Fredoka", "Outfit", "Noto Sans Bengali", sans-serif',
+    weight: '700',
+  },
+  {
+    id: 'comicSans',
+    label: 'Comic Sans',
+    cssFamily: '"Comic Neue", "Comic Sans MS", cursive, "Noto Sans Bengali", sans-serif',
+    weight: '700',
+  },
+  {
+    id: 'cleanSans',
+    label: 'Clean Sans',
+    cssFamily: '"Plus Jakarta Sans", "Noto Sans Bengali", sans-serif',
+    weight: '600',
+  },
+  {
+    id: 'handwritten',
+    label: 'Handwritten',
+    cssFamily: '"Caveat", "Noto Sans Bengali", cursive',
+    weight: '700',
+  },
+  {
+    id: 'classicSerif',
+    label: 'Classic Serif',
+    cssFamily: '"Playfair Display", Georgia, "Noto Sans Bengali", serif',
+    weight: '700',
+  },
+  {
+    id: 'banglaStylish',
+    label: 'Bangla Stylish',
+    cssFamily: '"Hind Siliguri", "Noto Sans Bengali", sans-serif',
+    weight: '700',
+  },
+];
+
+export const BUBBLE_VARIANT_META: Array<{
+  id: BubbleVariant2D;
+  label: string;
+}> = [
+  { id: 'speech', label: 'Speech' },
+  { id: 'thought', label: 'Thought' },
+  { id: 'shout', label: 'Shout' },
+  { id: 'plainText', label: 'No Bubble / Plain Text' },
+];
+
 export interface SceneActor2D {
   id: string;
   actorType: Actor2DType;
@@ -191,6 +298,10 @@ export interface SceneActor2D {
   handItem?: ActorHandItem2D | null;
   /** Dialogue text for TTS + speech bubble + lip-sync */
   dialogue: string;
+  /** User-controlled timing rule for when dialogue/voice plays */
+  speechTiming?: SpeechTimingMode;
+  /** Font style, color, opacity, size, and bubble shape */
+  textStyle?: TextStyle2D;
   /** Custom bubble label for speechBubble prop */
   bubbleText?: string;
   /** Optional outfit/accent color override */
@@ -233,6 +344,10 @@ export interface Scene2D {
   title: string;
   backgroundId: BackgroundId;
   customBackground?: CustomBackground2D | null;
+  /** Resizable & movable transform applied to scene background */
+  backgroundTransform?: BackgroundTransform2D;
+  /** Per-scene camera zoom, panning, and auto-speaker close-up */
+  camera?: SceneCamera2D;
   duration: number;
   actors: SceneActor2D[];
   /** Scene-level narration/voiceover track */

@@ -203,6 +203,33 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
                   }
                 : null,
             dialogue: typeof a.dialogue === 'string' ? a.dialogue : '',
+            speechTiming:
+              a.speechTiming === 'whileAction' ||
+              a.speechTiming === 'whileWalking' ||
+              a.speechTiming === 'standingStill'
+                ? a.speechTiming
+                : undefined,
+            textStyle:
+              a.textStyle && typeof a.textStyle === 'object'
+                ? {
+                    fontStyle: a.textStyle.fontStyle || 'cartoonBold',
+                    color:
+                      typeof a.textStyle.color === 'string'
+                        ? a.textStyle.color
+                        : '#0F172A',
+                    opacity:
+                      typeof a.textStyle.opacity === 'number' &&
+                      Number.isFinite(a.textStyle.opacity)
+                        ? Math.max(0.1, Math.min(1, a.textStyle.opacity))
+                        : 1,
+                    fontSizeScale:
+                      typeof a.textStyle.fontSizeScale === 'number' &&
+                      Number.isFinite(a.textStyle.fontSizeScale)
+                        ? Math.max(0.7, Math.min(2, a.textStyle.fontSizeScale))
+                        : 1,
+                    bubbleVariant: a.textStyle.bubbleVariant || 'speech',
+                  }
+                : undefined,
             bubbleText: typeof a.bubbleText === 'string' ? a.bubbleText : undefined,
             accentColor: typeof a.accentColor === 'string' ? a.accentColor : '#3B82F6',
             audio: a.audio ?? null,
@@ -231,6 +258,46 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
       title: typeof s.title === 'string' && s.title ? s.title : `Scene ${idx + 1}`,
       backgroundId: bgId,
       customBackground: s.customBackground ?? null,
+      backgroundTransform:
+        s.backgroundTransform && typeof s.backgroundTransform === 'object'
+          ? {
+              scale:
+                typeof s.backgroundTransform.scale === 'number' &&
+                Number.isFinite(s.backgroundTransform.scale)
+                  ? Math.max(0.5, Math.min(2.5, s.backgroundTransform.scale))
+                  : 1,
+              offsetX:
+                typeof s.backgroundTransform.offsetX === 'number' &&
+                Number.isFinite(s.backgroundTransform.offsetX)
+                  ? Math.max(-0.7, Math.min(0.7, s.backgroundTransform.offsetX))
+                  : 0,
+              offsetY:
+                typeof s.backgroundTransform.offsetY === 'number' &&
+                Number.isFinite(s.backgroundTransform.offsetY)
+                  ? Math.max(-0.7, Math.min(0.7, s.backgroundTransform.offsetY))
+                  : 0,
+              fitMode: s.backgroundTransform.fitMode || 'cover',
+            }
+          : undefined,
+      camera:
+        s.camera && typeof s.camera === 'object'
+          ? {
+              preset: s.camera.preset || 'wide',
+              zoom:
+                typeof s.camera.zoom === 'number' && Number.isFinite(s.camera.zoom)
+                  ? Math.max(1, Math.min(2.2, s.camera.zoom))
+                  : 1,
+              focusX:
+                typeof s.camera.focusX === 'number' && Number.isFinite(s.camera.focusX)
+                  ? Math.max(0.1, Math.min(0.9, s.camera.focusX))
+                  : 0.5,
+              focusY:
+                typeof s.camera.focusY === 'number' && Number.isFinite(s.camera.focusY)
+                  ? Math.max(0.15, Math.min(0.85, s.camera.focusY))
+                  : 0.65,
+              autoFocusSpeaker: Boolean(s.camera.autoFocusSpeaker),
+            }
+          : undefined,
       duration: dur,
       actors,
       audio: s.audio ?? null,

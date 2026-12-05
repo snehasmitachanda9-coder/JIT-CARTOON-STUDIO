@@ -1,4 +1,8 @@
-import { BackgroundId, CustomBackground2D } from '../types/studio2d';
+import {
+  BackgroundId,
+  BackgroundTransform2D,
+  CustomBackground2D,
+} from '../types/studio2d';
 
 const customBgCache = new Map<string, HTMLImageElement>();
 const bgThumbCache = new Map<string, string>();
@@ -144,9 +148,50 @@ export function draw2DBackground(
   backgroundId: BackgroundId,
   customBackground?: CustomBackground2D | null,
   localTime = 0,
+  onCustomImageReady?: () => void,
+  bgTransform?: BackgroundTransform2D
+): void {
+  // Backdrop fill behind scaled/moved background layers
+  ctx.fillStyle = '#090D16';
+  ctx.fillRect(0, 0, w, h);
+
+  const scale = bgTransform?.scale ?? 1;
+  const ox = (bgTransform?.offsetX ?? 0) * w;
+  const oy = (bgTransform?.offsetY ?? 0) * h;
+  const fitMode = bgTransform?.fitMode ?? 'cover';
+
+  ctx.save();
+  if (scale !== 1 || ox !== 0 || oy !== 0) {
+    ctx.translate(w / 2 + ox, h / 2 + oy);
+    ctx.scale(scale, scale);
+    ctx.translate(-w / 2, -h / 2);
+  }
+
+  draw2DBackgroundContent(
+    ctx,
+    w,
+    h,
+    backgroundId,
+    customBackground,
+    localTime,
+    fitMode,
+    onCustomImageReady
+  );
+
+  ctx.restore();
+}
+
+function draw2DBackgroundContent(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  backgroundId: BackgroundId,
+  customBackground?: CustomBackground2D | null,
+  localTime = 0,
+  fitMode: 'cover' | 'fit' | 'custom' = 'cover',
   onCustomImageReady?: () => void
 ): void {
-  // Custom uploaded background (cover-fitted cleanly inside stage)
+  // Custom uploaded background (fit or cover)
   if (customBackground?.url) {
     const img = preloadCustomBackgroundImage(customBackground.url, onCustomImageReady);
     if (img) {
@@ -156,7 +201,17 @@ export function draw2DBackground(
       let drawH = h;
       let dx = 0;
       let dy = 0;
-      if (imgAspect > canvasAspect) {
+      if (fitMode === 'fit') {
+        if (imgAspect > canvasAspect) {
+          drawW = w;
+          drawH = w / imgAspect;
+          dy = (h - drawH) / 2;
+        } else {
+          drawH = h;
+          drawW = h * imgAspect;
+          dx = (w - drawW) / 2;
+        }
+      } else if (imgAspect > canvasAspect) {
         drawH = h;
         drawW = h * imgAspect;
         dx = (w - drawW) / 2;
