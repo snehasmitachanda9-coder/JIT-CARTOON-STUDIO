@@ -33,6 +33,11 @@ export interface StageCanvas2DHandle {
     projectName: string;
     audioStream: MediaStream | null;
     onStoryAudioCue: (sceneIndex: number, scene: Scene2D) => void;
+    onStoryTimeTick?: (
+      sceneIndex: number,
+      scene: Scene2D,
+      sceneLocalTime: number
+    ) => string | null;
     onProgress: (p: ExportProgress) => void;
   }) => { cancel: () => void };
 }
@@ -651,6 +656,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
           projectName,
           audioStream,
           onStoryAudioCue,
+          onStoryTimeTick,
           onProgress,
         }) => {
           const { w, h } = getExportDimensions(ratio);
@@ -741,10 +747,15 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
               onStoryAudioCue(sceneIdx, scenes[sceneIdx]);
             }
 
+            const speakingActorId = onStoryTimeTick
+              ? onStoryTimeTick(sceneIdx, scenes[sceneIdx], sceneLocalTime)
+              : null;
+
             renderSceneAtTime(ctx, w, h, scenes[sceneIdx], sceneLocalTime, {
               isEditing: false,
               selectedActorId: null,
               lipSyncAmplitude: getLipSyncAmplitude(),
+              isTtsSpeakingActorId: speakingActorId,
             });
 
             const pct = Math.min(0.99, clamped / Math.max(0.1, totalDuration));

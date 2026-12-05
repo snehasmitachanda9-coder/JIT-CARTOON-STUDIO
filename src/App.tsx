@@ -8,6 +8,7 @@ import {
   CHARACTER_2D_META,
   Character2DKind,
   CustomBackground2D,
+  DialogueTurn2D,
   ExportProgress,
   PROP_2D_META,
   Prop2DKind,
@@ -39,6 +40,14 @@ import {
   summarizeSceneForRebuild,
 } from './utils/aiDirector';
 import { AiCreatedCharacterResult } from './utils/aiCharacterMaker';
+import {
+  buildTurnAudioSignature,
+  detectScriptLanguage,
+  findActiveDialogueTurn,
+  guessPersonaFromActor,
+  recalculateDialogueTurnTimings,
+  requestNeuralTtsWav,
+} from './utils/dialogueScript';
 import {
   deleteSavedProject2DFromStorage,
   downloadProject2DAsJson,
@@ -119,8 +128,8 @@ function buildTemplateScenes(config: NewProjectConfig2D): Scene2D[] {
         duration: dur,
         actors: [
           makeActor('character', 'teacher', 0.28, 0.85, dur, {
-            activity: 'Talk (Lip-Sync)',
-            dialogue: 'Welcome class! Today we are creating 2D cartoons!',
+            activity: 'Wave',
+            dialogue: '',
             flipX: false,
           }),
           makeActor('character', 'boy', 0.56, 0.86, dur, {
@@ -152,7 +161,7 @@ function buildTemplateScenes(config: NewProjectConfig2D): Scene2D[] {
           makeActor('prop', 'laptop', 0.5, 0.71, dur, { scale: 0.55 }),
           makeActor('character', 'businessman', 0.28, 0.86, dur, {
             activity: 'Point',
-            dialogue: 'Our animated story launches today!',
+            dialogue: '',
             flipX: false,
           }),
           makeActor('character', 'doctor', 0.74, 0.86, dur, {
@@ -178,7 +187,7 @@ function buildTemplateScenes(config: NewProjectConfig2D): Scene2D[] {
           makeActor('character', 'superhero', 0.34, 0.84, dur, {
             activity: 'Dance',
             expression: 'Happy',
-            dialogue: 'Ready for the big show!',
+            dialogue: '',
             flipX: false,
           }),
           makeActor('character', 'princess', 0.66, 0.84, dur, {
@@ -191,7 +200,7 @@ function buildTemplateScenes(config: NewProjectConfig2D): Scene2D[] {
     ];
   }
 
-  // Default: Green Village Story
+  // Default: Green Village Story (clean stage with zero hardcoded speech bubbles)
   const dur = 6;
   return [
     {
@@ -206,7 +215,7 @@ function buildTemplateScenes(config: NewProjectConfig2D): Scene2D[] {
           hasMotionPath: true,
           moveToX: 0.44,
           moveToY: 0.84,
-          dialogue: 'Good morning! What a sunny day!',
+          dialogue: '',
           speechTiming: 'standingStill',
           flipX: false,
           steps: [
@@ -230,9 +239,9 @@ function buildTemplateScenes(config: NewProjectConfig2D): Scene2D[] {
               toX: 0.44,
               toY: 0.84,
               flipX: false,
-              activity: 'Talk (Lip-Sync)',
+              activity: 'Wave',
               expression: 'Happy',
-              dialogue: 'Good morning! What a sunny day!',
+              dialogue: '',
             },
           ],
         }),
@@ -326,6 +335,7 @@ export function App() {
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [storyElapsed, setStoryElapsed] = useState<number>(0);
   const [ttsSpeakingActorId, setTtsSpeakingActorId] = useState<string | null>(null);
+  const [previewingTurnId, setPreviewingTurnId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [noticeText, setNoticeText] = useState<string | null>(null);
 
@@ -574,57 +584,101 @@ export function App() {
           }
         }
 
-        // Actor voiceover or step-level TTS cue inside clip & step windows (respects speechTiming)
-        for (const actor of seg.scene.actors) {
-          if (scLocalT >= actor.startTime && scLocalT <= actor.endTime) {
-            const rt = computeActorRuntimeState(
-              actor,
-              scLocalT,
-              seg.scene.duration
-            );
-            if (!rt.shouldShowDialogue) continue;
-
-            if (actor.audio?.url) {
-              const actKey = `actor-voice:${seg.id}:${actor.id}`;
-              if (!cuedRef.current.has(actKey)) {
-                cuedRef.current.add(actKey);
-                audioManagerRef.current?.playSceneAudio(
-                  actor.audio.url,
-                  Math.max(0, scLocalT - actor.startTime)
-                );
-              }
-            } else if (actor.steps && actor.steps.length > 0) {
-              const sIdx = actor.steps.findIndex(
-                (st) => scLocalT >= st.startTime && scLocalT <= st.endTime
+        const turns = seg.scene.dialogueTurns || [];
+        if (turns.length > 0) {
+          const activeTurn = findActiveDialogueTurn(turns, scLocalT);
+          if (activeTurn && activeTurn.text.trim()) {
+            const turnKey = `turn:${seg.id}:${activeTurn.id}`;
+            if (!cuedRef.current.has(turnKey)) {
+              cuedRef.current.add(turnKey);
+              void audioManagerRef.current?.speakDialogueTurn(activeTurn, {
+                startOffsetSec: Math.max(0, scLocalT - activeTurn.startTime),
+                onStart: () => setTtsSpeakingActorId(activeTurn.actorId),
+                onEnd: () =>
+                  setTtsSpeakingActorId((curr) =>
+                    curr === activeTurn.actorId ? null : curr
+                  ),
+                onAudioCached: (audioUrl) => {
+                  const sig = buildTurnAudioSignature(activeTurn);
+                  setScenes((prev) =>
+                    prev.map((sc) =>
+                      sc.id === seg.id
+                        ? {
+                            ...sc,
+                            dialogueTurns: (sc.dialogueTurns || []).map((t) =>
+                              t.id === activeTurn.id
+                                ? { ...t, audioUrl, audioSignature: sig }
+                                : t
+                            ),
+                          }
+                        : sc
+                    )
+                  );
+                },
+              });
+            }
+          }
+        } else {
+          // Actor voiceover or step-level TTS cue inside clip & step windows (respects speechTiming)
+          for (const actor of seg.scene.actors) {
+            if (scLocalT >= actor.startTime && scLocalT <= actor.endTime) {
+              const rt = computeActorRuntimeState(
+                actor,
+                scLocalT,
+                seg.scene.duration
               );
-              const activeStep = sIdx >= 0 ? actor.steps[sIdx] : null;
-              const line = (activeStep?.dialogue || '').trim();
-              if (activeStep && line) {
-                const stepKey = `actor-step:${seg.id}:${actor.id}:${sIdx}`;
-                if (!cuedRef.current.has(stepKey)) {
-                  cuedRef.current.add(stepKey);
+              if (!rt.shouldShowDialogue) continue;
+
+              if (actor.audio?.url) {
+                const actKey = `actor-voice:${seg.id}:${actor.id}`;
+                if (!cuedRef.current.has(actKey)) {
+                  cuedRef.current.add(actKey);
+                  audioManagerRef.current?.playSceneAudio(
+                    actor.audio.url,
+                    Math.max(0, scLocalT - actor.startTime)
+                  );
+                }
+              } else if (actor.steps && actor.steps.length > 0) {
+                const sIdx = actor.steps.findIndex(
+                  (st) => scLocalT >= st.startTime && scLocalT <= st.endTime
+                );
+                const activeStep = sIdx >= 0 ? actor.steps[sIdx] : null;
+                const line = (activeStep?.dialogue || '').trim();
+                if (activeStep && line) {
+                  const stepKey = `actor-step:${seg.id}:${actor.id}:${sIdx}`;
+                  if (!cuedRef.current.has(stepKey)) {
+                    cuedRef.current.add(stepKey);
+                    audioManagerRef.current?.speakDialogueTTS(
+                      line,
+                      () => setTtsSpeakingActorId(actor.id),
+                      () =>
+                        setTtsSpeakingActorId((curr) =>
+                          curr === actor.id ? null : curr
+                        ),
+                      {
+                        language: detectScriptLanguage(line, 'en'),
+                        persona: guessPersonaFromActor(actor),
+                      }
+                    );
+                  }
+                }
+              } else if (actor.dialogue.trim()) {
+                const actKey = `actor-voice:${seg.id}:${actor.id}`;
+                if (!cuedRef.current.has(actKey)) {
+                  cuedRef.current.add(actKey);
                   audioManagerRef.current?.speakDialogueTTS(
-                    line,
+                    actor.dialogue,
                     () => setTtsSpeakingActorId(actor.id),
                     () =>
                       setTtsSpeakingActorId((curr) =>
                         curr === actor.id ? null : curr
-                      )
+                      ),
+                    {
+                      language: detectScriptLanguage(actor.dialogue, 'en'),
+                      persona: guessPersonaFromActor(actor),
+                    }
                   );
                 }
-              }
-            } else if (actor.dialogue.trim()) {
-              const actKey = `actor-voice:${seg.id}:${actor.id}`;
-              if (!cuedRef.current.has(actKey)) {
-                cuedRef.current.add(actKey);
-                audioManagerRef.current?.speakDialogueTTS(
-                  actor.dialogue,
-                  () => setTtsSpeakingActorId(actor.id),
-                  () =>
-                    setTtsSpeakingActorId((curr) =>
-                      curr === actor.id ? null : curr
-                    )
-                );
               }
             }
           }
@@ -1155,11 +1209,21 @@ export function App() {
 
       if (target.kind === 'actor') {
         commitScenes((prev) =>
-          prev.map((sc) =>
-            sc.id === activeScene.id
-              ? { ...sc, actors: sc.actors.filter((a) => a.id !== target.actorId) }
-              : sc
-          )
+          prev.map((sc) => {
+            if (sc.id !== activeScene.id) return sc;
+            const remainingActors = sc.actors.filter((a) => a.id !== target.actorId);
+            const remainingTurns = (sc.dialogueTurns || []).filter(
+              (t) => t.actorId !== target.actorId
+            );
+            const { turns: timedTurns, nextSceneDuration } =
+              recalculateDialogueTurnTimings(remainingTurns, sc.duration);
+            return {
+              ...sc,
+              actors: remainingActors,
+              dialogueTurns: timedTurns,
+              duration: nextSceneDuration,
+            };
+          })
         );
         setSelection(null);
         pushNotice('Deleted character/prop');
@@ -1181,9 +1245,25 @@ export function App() {
         setSelection({ kind: 'actor', actorId: target.actorId });
         pushNotice('Deleted walk path');
       } else if (target.kind === 'speech') {
-        handleUpdateActor(target.actorId, { dialogue: '', audio: null });
-        setSelection({ kind: 'actor', actorId: target.actorId });
-        pushNotice('Deleted speech & voice');
+        if (target.turnId) {
+          commitScenes((prev) =>
+            prev.map((sc) => {
+              if (sc.id !== activeScene.id) return sc;
+              const remaining = (sc.dialogueTurns || []).filter(
+                (t) => t.id !== target.turnId
+              );
+              const { turns: timed, nextSceneDuration } =
+                recalculateDialogueTurnTimings(remaining, sc.duration);
+              return { ...sc, dialogueTurns: timed, duration: nextSceneDuration };
+            })
+          );
+          setSelection({ kind: 'actor', actorId: target.actorId });
+          pushNotice('Deleted dialogue turn');
+        } else {
+          handleUpdateActor(target.actorId, { dialogue: '', audio: null });
+          setSelection({ kind: 'actor', actorId: target.actorId });
+          pushNotice('Deleted speech & voice');
+        }
       } else if (target.kind === 'effect') {
         commitScenes((prev) =>
           prev.map((sc) =>
@@ -1371,15 +1451,129 @@ export function App() {
     [handleResumeProject, pushNotice]
   );
 
-  const handleExportVideo = useCallback(() => {
+  const handleExportVideo = useCallback(async () => {
     if (!stageRef.current || exportState.active) return;
     setIsPlaying(false);
     audioManagerRef.current?.stop();
 
+    const slug =
+      (projectName || 'jit-cartoon')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'jit-cartoon';
+    const fileName = `${slug}-1080p.webm`;
+
+    let exportCancelled = false;
+    exportCancelRef.current = () => {
+      exportCancelled = true;
+    };
+
+    // Pre-synthesize any uncached multi-language dialogue turns so HD Export captures every voice cleanly
+    const turnsToPrepare: Array<{ sceneId: string; turn: DialogueTurn2D }> = [];
+    for (const sc of scenes) {
+      for (const turn of sc.dialogueTurns || []) {
+        if (!turn.text.trim()) continue;
+        const sig = buildTurnAudioSignature(turn);
+        if (!turn.audioUrl || turn.audioSignature !== sig) {
+          turnsToPrepare.push({ sceneId: sc.id, turn });
+        }
+      }
+    }
+
+    let preparedScenes = scenes;
+    if (turnsToPrepare.length > 0) {
+      const updatesByScene = new Map<
+        string,
+        Map<string, { audioUrl: string; sig: string; dur: number }>
+      >();
+      let done = 0;
+      for (const item of turnsToPrepare) {
+        if (exportCancelled) {
+          setExportState((prev) => ({ ...prev, active: false, progress: 0 }));
+          return;
+        }
+        setExportState({
+          active: true,
+          progress: 0.04 + (done / turnsToPrepare.length) * 0.16,
+          statusText: `Synthesizing HD voiceover (Line ${done + 1} of ${turnsToPrepare.length})...`,
+          downloadUrl: null,
+          fileName,
+        });
+        try {
+          const { audioDataUrl } = await requestNeuralTtsWav({
+            text: item.turn.text,
+            language: item.turn.language,
+            persona: item.turn.persona,
+            speed: item.turn.speed,
+            pitch: item.turn.pitch,
+          });
+          const decoded = await audioManagerRef.current?.decodeAudioUrl(audioDataUrl);
+          const dur = decoded?.duration || 2.5;
+          const sig = buildTurnAudioSignature(item.turn);
+          if (!updatesByScene.has(item.sceneId)) {
+            updatesByScene.set(item.sceneId, new Map());
+          }
+          updatesByScene
+            .get(item.sceneId)!
+            .set(item.turn.id, { audioUrl: audioDataUrl, sig, dur });
+        } catch {
+          // Continue cleanly even if one voice synthesis call fails
+        }
+        done++;
+      }
+
+      if (exportCancelled) {
+        setExportState((prev) => ({ ...prev, active: false, progress: 0 }));
+        return;
+      }
+
+      if (updatesByScene.size > 0) {
+        preparedScenes = scenes.map((sc) => {
+          const map = updatesByScene.get(sc.id);
+          if (!map || !sc.dialogueTurns) return sc;
+          const durMap: Record<string, number> = {};
+          const updatedTurns = sc.dialogueTurns.map((t) => {
+            const hit = map.get(t.id);
+            if (!hit) return t;
+            durMap[t.id] = hit.dur;
+            return { ...t, audioUrl: hit.audioUrl, audioSignature: hit.sig };
+          });
+          const { turns: retimed, nextSceneDuration } = recalculateDialogueTurnTimings(
+            updatedTurns,
+            sc.duration,
+            durMap
+          );
+          return { ...sc, dialogueTurns: retimed, duration: nextSceneDuration };
+        });
+        setScenes(preparedScenes);
+      }
+    }
+
+    // Ensure all cached WAV buffers are pre-decoded into AudioContext memory before recording starts
+    for (const sc of preparedScenes) {
+      for (const turn of sc.dialogueTurns || []) {
+        if (turn.audioUrl) {
+          await audioManagerRef.current?.decodeAudioUrl(turn.audioUrl);
+        }
+      }
+    }
+
+    if (exportCancelled || !stageRef.current) {
+      setExportState((prev) => ({ ...prev, active: false, progress: 0 }));
+      return;
+    }
+
+    const exportTotalDur = preparedScenes.reduce(
+      (acc, s) => acc + Math.max(2, s.duration),
+      0
+    );
+    const cuedExportTurns = new Set<string>();
     const audioStream = audioManagerRef.current?.getExportAudioStream() ?? null;
+
     const ctrl = stageRef.current.startVideoCapture({
-      scenes,
-      totalDuration,
+      scenes: preparedScenes,
+      totalDuration: exportTotalDur,
       aspectRatio,
       projectName,
       audioStream,
@@ -1393,6 +1587,22 @@ export function App() {
           audioManagerRef.current?.playSceneAudio(sc.audio.url, 0);
         }
       },
+      onStoryTimeTick: (_idx, sc, scLocalT) => {
+        const turns = sc.dialogueTurns || [];
+        if (turns.length === 0) return null;
+        const activeTurn = findActiveDialogueTurn(turns, scLocalT);
+        if (!activeTurn || !activeTurn.text.trim()) return null;
+        const key = `${sc.id}:${activeTurn.id}`;
+        if (!cuedExportTurns.has(key)) {
+          cuedExportTurns.add(key);
+          if (activeTurn.audioUrl) {
+            void audioManagerRef.current?.playVoiceBuffer(activeTurn.audioUrl, {
+              startOffsetSec: Math.max(0, scLocalT - activeTurn.startTime),
+            });
+          }
+        }
+        return activeTurn.actorId;
+      },
       onProgress: (p) => {
         setExportState(p);
         if (!p.active) {
@@ -1401,16 +1611,67 @@ export function App() {
       },
     });
     exportCancelRef.current = ctrl.cancel;
-  }, [exportState.active, scenes, totalDuration, aspectRatio, projectName]);
+  }, [exportState.active, scenes, aspectRatio, projectName]);
 
-  const handlePreviewTTS = useCallback((text: string) => {
-    if (!selectedActor) return;
-    audioManagerRef.current?.speakDialogueTTS(
-      text,
-      () => setTtsSpeakingActorId(selectedActor.id),
-      () => setTtsSpeakingActorId(null)
-    );
-  }, [selectedActor]);
+  const handlePreviewTTS = useCallback(
+    (text: string) => {
+      if (!selectedActor) return;
+      audioManagerRef.current?.speakDialogueTTS(
+        text,
+        () => setTtsSpeakingActorId(selectedActor.id),
+        () => setTtsSpeakingActorId(null),
+        {
+          language: detectScriptLanguage(text, 'en'),
+          persona: guessPersonaFromActor(selectedActor),
+        }
+      );
+    },
+    [selectedActor]
+  );
+
+  const handlePreviewDialogueTurn = useCallback(
+    (turn: DialogueTurn2D) => {
+      if (!turn.text.trim()) return;
+      setPreviewingTurnId(turn.id);
+      const sceneIdAtCall = activeScene.id;
+      void audioManagerRef.current
+        ?.speakDialogueTurn(turn, {
+          onStart: () => setTtsSpeakingActorId(turn.actorId),
+          onEnd: () => {
+            setTtsSpeakingActorId((curr) =>
+              curr === turn.actorId ? null : curr
+            );
+            setPreviewingTurnId((curr) => (curr === turn.id ? null : curr));
+          },
+          onAudioCached: (audioUrl, durSec) => {
+            const sig = buildTurnAudioSignature(turn);
+            setScenes((prev) =>
+              prev.map((sc) => {
+                if (sc.id !== sceneIdAtCall || !sc.dialogueTurns) return sc;
+                const patched = sc.dialogueTurns.map((t) =>
+                  t.id === turn.id
+                    ? { ...t, audioUrl, audioSignature: sig }
+                    : t
+                );
+                const { turns: retimed, nextSceneDuration } =
+                  recalculateDialogueTurnTimings(patched, sc.duration, {
+                    [turn.id]: durSec,
+                  });
+                return {
+                  ...sc,
+                  dialogueTurns: retimed,
+                  duration: nextSceneDuration,
+                };
+              })
+            );
+          },
+        })
+        .finally(() => {
+          setPreviewingTurnId((curr) => (curr === turn.id ? null : curr));
+        });
+    },
+    [activeScene.id]
+  );
 
   const getLipSyncAmplitude = useCallback(
     () => audioManagerRef.current?.getLipSyncAmplitude() ?? -1,
@@ -1827,6 +2088,8 @@ export function App() {
         onStartWalkPath={() => setWalkPathStep('start')}
         onCancelWalkPath={() => setWalkPathStep(null)}
         onPreviewTTS={handlePreviewTTS}
+        previewingTurnId={previewingTurnId}
+        onPreviewDialogueTurn={handlePreviewDialogueTurn}
       />
 
       {/* Background Chooser Modal triggered when '+' clicked on Timeline */}

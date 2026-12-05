@@ -106,6 +106,20 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+const rawTtsKey = (process.env.GEMINI_API_KEY || '').trim();
+const ttsAi =
+  rawTtsKey && rawTtsKey !== 'MY_GEMINI_API_KEY'
+    ? new GoogleGenAI({
+        apiKey: rawTtsKey,
+        apiVersion: 'v1beta',
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      })
+    : null;
+
 async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -763,6 +777,142 @@ Return structured 2D character rig parameters so the character renders cleanly a
       res.json({ character: parsed });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to create character';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  // 5. Multi-Language Character Voiceover TTS (Bengali, English, Hindi via gemini-3.8-flash-lite-tts)
+  app.post('/api/ai/tts', async (req, res) => {
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!text || text.length > 500) {
+      res.status(400).json({ error: 'Please provide dialogue text between 1 and 500 characters.' });
+      return;
+    }
+
+    if (!ttsAi) {
+      res.status(503).json({
+        code: 'MISSING_API_KEY',
+        error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const language =
+      req.body?.language === 'bn' || req.body?.language === 'hi' || req.body?.language === 'en'
+        ? (req.body.language as 'bn' | 'hi' | 'en')
+        : /[\u0980-\u09FF]/.test(text)
+          ? 'bn'
+          : /[\u0900-\u097F]/.test(text)
+            ? 'hi'
+            : 'en';
+
+    const persona =
+      req.body?.persona === 'male' ||
+      req.body?.persona === 'female' ||
+      req.body?.persona === 'child' ||
+      req.body?.persona === 'elder'
+        ? (req.body.persona as 'male' | 'female' | 'child' | 'elder')
+        : 'male';
+
+    const speed =
+      typeof req.body?.speed === 'number' && Number.isFinite(req.body.speed)
+        ? Math.max(0.7, Math.min(1.4, req.body.speed))
+        : 1.0;
+
+    const pitch =
+      typeof req.body?.pitch === 'number' && Number.isFinite(req.body.pitch)
+        ? Math.max(0.65, Math.min(1.45, req.body.pitch))
+        : 1.0;
+
+    const voiceMap: Record<'male' | 'female' | 'child' | 'elder', string> = {
+      male: 'Puck',
+      female: 'Kore',
+      child: 'Zephyr',
+      elder: 'Fenrir',
+    };
+    const voiceName = voiceMap[persona];
+
+    const langDesc =
+      language === 'bn'
+        ? 'natural Bengali (বাংলা) pronunciation'
+        : language === 'hi'
+          ? 'natural Hindi (हिन्दी) pronunciation'
+          : 'clear natural English pronunciation';
+
+    const personaDesc =
+      persona === 'female'
+        ? 'warm expressive adult female cartoon character'
+        : persona === 'child'
+          ? 'bright energetic young child cartoon character, youthful higher pitch'
+          : persona === 'elder'
+            ? 'gentle wise elderly grandfather or grandmother cartoon storyteller, deeper warm tone'
+            : 'clear expressive adult male cartoon character';
+
+    const paceDesc =
+      speed < 0.88
+        ? 'spoken slowly and clearly'
+        : speed > 1.14
+          ? 'spoken briskly and energetically'
+          : 'spoken at a natural conversational cartoon pace';
+
+    const pitchDesc =
+      pitch > 1.15
+        ? 'with a higher playful pitch'
+        : pitch < 0.85
+          ? 'with a deeper resonant tone'
+          : '';
+
+    const stylePrompt = `${personaDesc} with ${langDesc}, ${paceDesc}${pitchDesc ? `, ${pitchDesc}` : ''}. Speak only the exact written dialogue word-for-word.`;
+
+    try {
+      const response = await withTimeout(
+        ttsAi.models.generateContent({
+          model: 'gemini-3.8-flash-lite-tts',
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text,
+                  speechMetadata: {
+                    style: stylePrompt,
+                  },
+                },
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName },
+              },
+            },
+          },
+        }),
+        14000,
+        'gemini-3.8-flash-lite-tts'
+      );
+
+      const inlinePart = response.candidates?.[0]?.content?.parts?.find(
+        (p) => p.inlineData?.data
+      );
+      const base64Audio = inlinePart?.inlineData?.data;
+      if (!base64Audio) {
+        res.status(502).json({ error: 'TTS model returned no audio data.' });
+        return;
+      }
+
+      const mimeType = inlinePart?.inlineData?.mimeType || 'audio/wav';
+      res.json({
+        audioDataUrl: `data:${mimeType};base64,${base64Audio}`,
+        mimeType,
+        voiceName,
+        language,
+        persona,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to synthesize voiceover';
       res.status(502).json({ error: msg });
     }
   });

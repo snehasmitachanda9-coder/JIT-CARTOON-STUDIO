@@ -1,7 +1,13 @@
 import { draw2DBackground } from './backgrounds2d';
 import { ActorBounds, drawActor2D } from './characters2d';
 import { drawSceneEffects2D } from './effects2d';
-import { Scene2D, SceneActor2D, SelectionTarget } from '../types/studio2d';
+import {
+  DialogueTurn2D,
+  Scene2D,
+  SceneActor2D,
+  SelectionTarget,
+} from '../types/studio2d';
+import { findActiveDialogueTurn } from '../utils/dialogueScript';
 
 export interface RenderedActorHit {
   actorId: string;
@@ -55,7 +61,9 @@ export function computeActorRuntimeState(
   localTime: number,
   sceneDuration: number,
   lipSyncAmplitude = -1,
-  isTtsSpeaking = false
+  isTtsSpeaking = false,
+  activeDialogueTurn?: DialogueTurn2D | null,
+  sceneHasTurnScript = false
 ) {
   const start = actor.startTime ?? 0;
   const end = actor.endTime ?? sceneDuration;
@@ -154,11 +162,28 @@ export function computeActorRuntimeState(
     }
   }
 
+  const isTurnSpeaker = Boolean(activeDialogueTurn && activeDialogueTurn.actorId === actor.id);
+  let turnShowBubble = true;
+  if (sceneHasTurnScript) {
+    if (isTurnSpeaker && activeDialogueTurn) {
+      dialogue = activeDialogueTurn.text;
+      turnShowBubble = Boolean(activeDialogueTurn.showBubble);
+      activeStepStart = activeDialogueTurn.startTime;
+      activeStepEnd = activeDialogueTurn.endTime;
+    } else {
+      dialogue = '';
+      turnShowBubble = false;
+    }
+  }
+
   const isWalkingOrRunning =
     activity === 'Walk' || activity === 'Run' || (isMovingOnPath && activity !== 'Fly' && activity !== 'Drive');
   const speechTiming = actor.speechTiming ?? 'standingStill';
-  const shouldShowDialogue =
-    speechTiming === 'whileWalking' ? true : !isWalkingOrRunning;
+  const shouldShowDialogue = isTurnSpeaker
+    ? true
+    : speechTiming === 'whileWalking'
+      ? true
+      : !isWalkingOrRunning;
 
   const poseTime = localTime * speed;
 
@@ -166,12 +191,13 @@ export function computeActorRuntimeState(
   const blinkCycle = (localTime + hashActorSeed(actor.id)) % 3.4;
   const blinkClosed = blinkCycle < 0.14;
 
-  // Lip-sync opening strictly respects speechTiming rules (silent while walking by default)
+  // Lip-sync opening strictly respects speechTiming & active dialogue turn rules
   let lipOpen = 0;
-  if (inActiveWindow && shouldShowDialogue) {
-    if (lipSyncAmplitude >= 0) {
-      lipOpen = clamp(lipSyncAmplitude * 1.25, 0, 1);
+  if ((inActiveWindow || isTurnSpeaker) && shouldShowDialogue) {
+    if (lipSyncAmplitude >= 0 && (isTurnSpeaker || isTtsSpeaking || dialogue.trim().length > 0 || activity === 'Talk (Lip-Sync)' || Boolean(actor.audio))) {
+      lipOpen = clamp(lipSyncAmplitude * 1.32, 0, 1);
     } else if (
+      isTurnSpeaker ||
       isTtsSpeaking ||
       activity === 'Talk (Lip-Sync)' ||
       (dialogue.trim().length > 0 && Boolean(actor.audio))
@@ -207,6 +233,8 @@ export function computeActorRuntimeState(
     lipOpen,
     inActiveWindow,
     shouldShowDialogue,
+    turnShowBubble,
+    isTurnSpeaker,
     isWalkingOrRunning,
     speechTiming,
     activeStepStart,
@@ -221,11 +249,15 @@ export function computeSceneCamera(
     actor: SceneActor2D;
     state: ReturnType<typeof computeActorRuntimeState>;
   }>,
-  options: RenderSceneOptions
+  options: RenderSceneOptions,
+  activeDialogueTurn?: DialogueTurn2D | null
 ): ComputedCamera2D {
   const cam = scene.camera;
   const shouldApply = !options.isEditing || Boolean(options.previewCamera);
-  if (!cam || !shouldApply) {
+  const hasTurnZoom = Boolean(
+    activeDialogueTurn?.closeUpZoom && activeDialogueTurn.text.trim().length > 0
+  );
+  if ((!cam && !hasTurnZoom) || !shouldApply) {
     return { zoom: 1, cx: 0.5, cy: 0.5 };
   }
 
@@ -233,9 +265,9 @@ export function computeSceneCamera(
   const u = clamp(localTime / dur, 0, 1);
   const ease = u * u * (3 - 2 * u);
 
-  const baseZoom = clamp(cam.zoom ?? 1, 1, 2.4);
-  const baseCx = clamp(cam.focusX ?? 0.5, 0.08, 0.92);
-  const baseCy = clamp(cam.focusY ?? 0.5, 0.14, 0.86);
+  const baseZoom = clamp(cam?.zoom ?? 1, 1, 2.4);
+  const baseCx = clamp(cam?.focusX ?? 0.5, 0.08, 0.92);
+  const baseCy = clamp(cam?.focusY ?? 0.5, 0.14, 0.86);
 
   let zoom = baseZoom;
   let cx = baseCx;
@@ -307,7 +339,7 @@ export function computeSceneCamera(
       cx = targetFrame.cx;
       cy = targetFrame.cy;
     }
-  } else {
+  } else if (cam) {
     switch (cam.preset) {
       case 'wide': {
         zoom = 1;
@@ -351,26 +383,30 @@ export function computeSceneCamera(
   }
 
   // Smooth Auto Close-Up on whichever character is actively speaking
-  if (cam.autoFocusSpeaker) {
+  if (cam?.autoFocusSpeaker || hasTurnZoom) {
+    const turnSpeaker = activeDialogueTurn
+      ? resolved.find((r) => r.actor.id === activeDialogueTurn.actorId)
+      : undefined;
+
     const ttsTarget = options.isTtsSpeakingActorId
       ? resolved.find(
           (r) =>
             r.actor.id === options.isTtsSpeakingActorId &&
-            r.state.inActiveWindow &&
+            (r.state.inActiveWindow || r.state.isTurnSpeaker) &&
             r.state.shouldShowDialogue
         )
       : undefined;
 
     const speakingCandidates = resolved.filter(
       (r) =>
-        r.state.inActiveWindow &&
+        (r.state.inActiveWindow || r.state.isTurnSpeaker) &&
         r.state.shouldShowDialogue &&
         (r.state.dialogue.trim().length > 0 ||
           r.state.activity === 'Talk (Lip-Sync)' ||
           Boolean(r.actor.audio))
     );
 
-    const activeSpeaker = ttsTarget || speakingCandidates[0];
+    const activeSpeaker = turnSpeaker || ttsTarget || speakingCandidates[0];
     if (activeSpeaker) {
       const s0 = activeSpeaker.state.activeStepStart;
       const s1 = activeSpeaker.state.activeStepEnd;
@@ -422,6 +458,11 @@ export function renderSceneAtTime(
 ): RenderedActorHit[] {
   ctx.clearRect(0, 0, width, height);
 
+  const sceneHasTurnScript = Boolean(scene.dialogueTurns && scene.dialogueTurns.length > 0);
+  const activeDialogueTurn = sceneHasTurnScript
+    ? findActiveDialogueTurn(scene.dialogueTurns, localTime)
+    : null;
+
   // Resolve actor runtime states first so Auto Close-Up Camera knows who is speaking
   const resolved = scene.actors.map((actor) => {
     const state = computeActorRuntimeState(
@@ -429,7 +470,9 @@ export function renderSceneAtTime(
       localTime,
       scene.duration,
       options.lipSyncAmplitude ?? -1,
-      options.isTtsSpeakingActorId === actor.id
+      options.isTtsSpeakingActorId === actor.id,
+      activeDialogueTurn,
+      sceneHasTurnScript
     );
     return {
       actor,
@@ -442,7 +485,13 @@ export function renderSceneAtTime(
   // Sort back-to-front by Y coordinate so closer actors naturally overlap background actors
   resolved.sort((a, b) => a.cy - b.cy);
 
-  const camera = computeSceneCamera(scene, localTime, resolved, options);
+  const camera = computeSceneCamera(
+    scene,
+    localTime,
+    resolved,
+    options,
+    activeDialogueTurn
+  );
   options.onCameraComputed?.(camera);
 
   const hasCameraTransform =
@@ -593,11 +642,12 @@ export function renderSceneAtTime(
 
   for (const item of resolved) {
     const { actor, state, cx, cy } = item;
-    // Silent-Walk enforcement: suppress bubble during Walk/Run unless speechTiming === 'whileWalking'
+    // Silent-Walk enforcement + Conversation turn showBubble toggle
     const showBubble =
       state.dialogue.trim().length > 0 &&
+      state.turnShowBubble &&
       state.shouldShowDialogue &&
-      (state.inActiveWindow || options.isEditing);
+      (state.isTurnSpeaker || state.inActiveWindow || options.isEditing);
 
     const worldBounds = drawActor2D(ctx, actor, cx, cy, width, height, state.flipX, {
       activity: state.activity,

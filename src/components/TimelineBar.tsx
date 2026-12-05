@@ -857,45 +857,106 @@ export function TimelineBar({
                   </div>
                 ))}
 
+                {/* Turn-by-Turn Story Dialogue Clips */}
+                {activeScene.dialogueTurns &&
+                  activeScene.dialogueTurns.length > 0 && (
+                    <div
+                      className="relative h-9"
+                      style={{ width: `${totalContentWidthPx}px` }}
+                    >
+                      {activeScene.dialogueTurns.map((turn, tIdx) => {
+                        const speaker = activeScene.actors.find(
+                          (a) => a.id === turn.actorId
+                        );
+                        const langTag =
+                          turn.language === 'bn'
+                            ? 'বাংলা'
+                            : turn.language === 'hi'
+                              ? 'हिन्दी'
+                              : 'EN';
+                        const label = `💬 T${tIdx + 1} ${speaker?.name || 'Speaker'} (${langTag}): ${
+                          turn.text.trim() || '...'
+                        }`;
+                        return (
+                          <DraggableClipBar
+                            key={`turn-${turn.id}`}
+                            start={turn.startTime}
+                            end={turn.endTime}
+                            duration={activeScene.duration}
+                            sceneOffsetPx={activeSceneOffsetPx}
+                            pxPerSec={PIXELS_PER_SEC}
+                            label={label}
+                            barClass="bg-emerald-500/24 border-emerald-400/70 text-emerald-100 hover:bg-emerald-500/34"
+                            selected={
+                              selection?.kind === 'speech' &&
+                              (selection.turnId === turn.id ||
+                                (!selection.turnId &&
+                                  selection.actorId === turn.actorId))
+                            }
+                            onClick={() =>
+                              onSelectTarget({
+                                kind: 'speech',
+                                actorId: turn.actorId,
+                                turnId: turn.id,
+                              })
+                            }
+                            onChangeRange={() => {
+                              // Turn timings are auto-sequenced in Conversation Builder
+                            }}
+                            onDelete={() =>
+                              onDeleteTarget({
+                                kind: 'speech',
+                                actorId: turn.actorId,
+                                turnId: turn.id,
+                              })
+                            }
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+
                 {/* Actor Voice / Speech Bubble Clip Rows */}
-                {voiceActors.map((actor) => (
-                  <div
-                    key={`voice-${actor.id}`}
-                    className="relative h-9"
-                    style={{ width: `${totalContentWidthPx}px` }}
-                  >
-                    <DraggableClipBar
-                      start={actor.startTime}
-                      end={actor.endTime}
-                      duration={activeScene.duration}
-                      sceneOffsetPx={activeSceneOffsetPx}
-                      pxPerSec={PIXELS_PER_SEC}
-                      label={`💬 ${actor.name}: ${
-                        actor.steps
-                          ?.map((s) => (s.dialogue || '').trim())
-                          .filter(Boolean)
-                          .join(' / ') ||
-                        actor.dialogue.trim() ||
-                        actor.audio?.name ||
-                        'Voice'
-                      }`}
-                      barClass="bg-emerald-500/20 border-emerald-400/60 text-emerald-100 hover:bg-emerald-500/30"
-                      selected={
-                        selection?.kind === 'speech' &&
-                        selection.actorId === actor.id
-                      }
-                      onClick={() =>
-                        onSelectTarget({ kind: 'speech', actorId: actor.id })
-                      }
-                      onChangeRange={(ns, ne) =>
-                        onUpdateActorTiming(actor.id, ns, ne)
-                      }
-                      onDelete={() =>
-                        onDeleteTarget({ kind: 'speech', actorId: actor.id })
-                      }
-                    />
-                  </div>
-                ))}
+                {(!activeScene.dialogueTurns ||
+                  activeScene.dialogueTurns.length === 0) &&
+                  voiceActors.map((actor) => (
+                    <div
+                      key={`voice-${actor.id}`}
+                      className="relative h-9"
+                      style={{ width: `${totalContentWidthPx}px` }}
+                    >
+                      <DraggableClipBar
+                        start={actor.startTime}
+                        end={actor.endTime}
+                        duration={activeScene.duration}
+                        sceneOffsetPx={activeSceneOffsetPx}
+                        pxPerSec={PIXELS_PER_SEC}
+                        label={`💬 ${actor.name}: ${
+                          actor.steps
+                            ?.map((s) => (s.dialogue || '').trim())
+                            .filter(Boolean)
+                            .join(' / ') ||
+                          actor.dialogue.trim() ||
+                          actor.audio?.name ||
+                          'Voice'
+                        }`}
+                        barClass="bg-emerald-500/20 border-emerald-400/60 text-emerald-100 hover:bg-emerald-500/30"
+                        selected={
+                          selection?.kind === 'speech' &&
+                          selection.actorId === actor.id
+                        }
+                        onClick={() =>
+                          onSelectTarget({ kind: 'speech', actorId: actor.id })
+                        }
+                        onChangeRange={(ns, ne) =>
+                          onUpdateActorTiming(actor.id, ns, ne)
+                        }
+                        onDelete={() =>
+                          onDeleteTarget({ kind: 'speech', actorId: actor.id })
+                        }
+                      />
+                    </div>
+                  ))}
 
                 {/* Weather / Effect Clip Rows (Selectable & Deletable) */}
                 {activeSceneEffects.map((effId) => {

@@ -67,12 +67,25 @@ export function sanitizeScenes2DForStorage(
       };
     });
 
+    const cleanDialogueTurns = Array.isArray(sc.dialogueTurns)
+      ? sc.dialogueTurns.map((t) => ({
+          ...t,
+          audioUrl:
+            t.audioUrl &&
+            !isEphemeralBlobUrl(t.audioUrl) &&
+            !(stripHeavyMedia && isOversizedDataUrl(t.audioUrl, 120_000))
+              ? t.audioUrl
+              : null,
+        }))
+      : undefined;
+
     return {
       ...sc,
       customBackground: cleanCustomBg,
       audio: cleanAudio(sc.audio),
       bgm: cleanAudio(sc.bgm),
       actors: cleanActors,
+      dialogueTurns: cleanDialogueTurns,
     };
   });
 }
@@ -97,7 +110,7 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
         : 'village';
     const dur =
       typeof s.duration === 'number' && Number.isFinite(s.duration)
-        ? Math.max(2, Math.min(30, s.duration))
+        ? Math.max(2, Math.min(180, s.duration))
         : 6;
 
     const actors: SceneActor2D[] = Array.isArray(s.actors)
@@ -313,6 +326,47 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
         : undefined,
       duration: dur,
       actors,
+      dialogueTurns: Array.isArray(s.dialogueTurns)
+        ? s.dialogueTurns
+            .filter((t) => t && typeof t === 'object' && typeof t.actorId === 'string')
+            .map((t, tIdx) => ({
+              id: typeof t.id === 'string' && t.id ? t.id : `turn-${Date.now()}-${tIdx}`,
+              actorId: t.actorId,
+              language:
+                t.language === 'bn' || t.language === 'hi' || t.language === 'en'
+                  ? t.language
+                  : 'bn',
+              persona:
+                t.persona === 'male' ||
+                t.persona === 'female' ||
+                t.persona === 'child' ||
+                t.persona === 'elder'
+                  ? t.persona
+                  : 'male',
+              speed:
+                typeof t.speed === 'number' && Number.isFinite(t.speed)
+                  ? Math.max(0.7, Math.min(1.4, t.speed))
+                  : 1,
+              pitch:
+                typeof t.pitch === 'number' && Number.isFinite(t.pitch)
+                  ? Math.max(0.65, Math.min(1.45, t.pitch))
+                  : 1,
+              text: typeof t.text === 'string' ? t.text : '',
+              showBubble: typeof t.showBubble === 'boolean' ? t.showBubble : true,
+              closeUpZoom: Boolean(t.closeUpZoom),
+              startTime:
+                typeof t.startTime === 'number' && Number.isFinite(t.startTime)
+                  ? Math.max(0, t.startTime)
+                  : 0,
+              endTime:
+                typeof t.endTime === 'number' && Number.isFinite(t.endTime)
+                  ? Math.max(0.4, t.endTime)
+                  : 2.4,
+              audioUrl: typeof t.audioUrl === 'string' ? t.audioUrl : null,
+              audioSignature:
+                typeof t.audioSignature === 'string' ? t.audioSignature : '',
+            }))
+        : undefined,
       audio: s.audio ?? null,
       bgm: s.bgm ?? null,
       bgmVolume: typeof s.bgmVolume === 'number' ? s.bgmVolume : 0.35,

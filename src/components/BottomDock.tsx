@@ -37,6 +37,7 @@ import {
   CHARACTER_KINDS_LIST,
   Character2DKind,
   CustomBackground2D,
+  DialogueTurn2D,
   EFFECTS_2D_META,
   Effect2DId,
   EXPRESSIONS_2D,
@@ -62,6 +63,7 @@ import {
   AiCreatedCharacterResult,
   requestAiCreatedCharacter,
 } from '../utils/aiCharacterMaker';
+import { ConversationBuilder } from './ConversationBuilder';
 import { WalkPathStep } from './StageCanvas2D';
 
 export type DockTab =
@@ -113,6 +115,8 @@ interface BottomDockProps {
   onStartWalkPath: () => void;
   onCancelWalkPath: () => void;
   onPreviewTTS: (text: string) => void;
+  previewingTurnId: string | null;
+  onPreviewDialogueTurn: (turn: DialogueTurn2D) => void;
 }
 
 const ALL_BACKGROUNDS = Object.keys(BACKGROUND_META) as BackgroundId[];
@@ -285,6 +289,8 @@ export function BottomDock({
   onStartWalkPath,
   onCancelWalkPath,
   onPreviewTTS,
+  previewingTurnId,
+  onPreviewDialogueTurn,
   onSpawnAiCharacter,
 }: BottomDockProps) {
   const [libraryFilter, setLibraryFilter] = useState<'characters' | 'props' | 'aiMaker'>(
@@ -2059,9 +2065,18 @@ export function BottomDock({
               </div>
             )}
 
-            {/* 6. VOICE, SPEECH RULES, & TEXT FONT / COLOR / OPACITY */}
+            {/* 6. TURN-BY-TURN CONVERSATION BUILDER + VOICE, MUSIC & TEXT STYLING */}
             {activeTab === 'voice' && (
               <div className="space-y-2.5">
+                <ConversationBuilder
+                  scene={scene}
+                  selectedActor={selectedActor}
+                  previewingTurnId={previewingTurnId}
+                  onUpdateScene={onUpdateScene}
+                  onSelectActor={onSelectActor}
+                  onPreviewDialogueTurn={onPreviewDialogueTurn}
+                />
+
                 {renderActorSelectorRow()}
                 <div className="flex flex-col sm:flex-row gap-2">
                   {selectedActor && (

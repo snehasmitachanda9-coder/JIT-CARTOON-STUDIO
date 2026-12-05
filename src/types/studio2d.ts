@@ -404,11 +404,40 @@ export interface ActorStep2D {
   dialogue?: string;
 }
 
+export type DialogueLanguage = 'bn' | 'en' | 'hi';
+
+export type VoicePersona = 'male' | 'female' | 'child' | 'elder';
+
+export interface DialogueTurn2D {
+  id: string;
+  actorId: string;
+  language: DialogueLanguage;
+  persona: VoicePersona;
+  /** Speech rate multiplier 0.7..1.4 (default 1.0) */
+  speed: number;
+  /** Voice pitch multiplier 0.65..1.45 (auto-tuned from persona) */
+  pitch: number;
+  /** Exact dialogue text spoken and shown above speaker */
+  text: string;
+  /** Show cartoon speech bubble above the speaker's head */
+  showBubble: boolean;
+  /** Smoothly zoom camera onto speaker during this turn */
+  closeUpZoom?: boolean;
+  /** Auto-scheduled sequential start time in seconds */
+  startTime: number;
+  /** Auto-scheduled sequential end time in seconds */
+  endTime: number;
+  /** Cached synthesized neural WAV data URL (captured in playback + HD export) */
+  audioUrl?: string | null;
+  /** Signature of text/language/persona/speed/pitch for cache invalidation */
+  audioSignature?: string;
+}
+
 export type SelectionTarget =
   | { kind: 'actor'; actorId: string }
   | { kind: 'handItem'; actorId: string }
   | { kind: 'walkPath'; actorId: string }
-  | { kind: 'speech'; actorId: string }
+  | { kind: 'speech'; actorId: string; turnId?: string }
   | { kind: 'effect'; effectId: Effect2DId }
   | { kind: 'bgm' }
   | { kind: 'sceneAudio' }
@@ -427,6 +456,8 @@ export interface Scene2D {
   cameraShots?: CameraShot2D[];
   duration: number;
   actors: SceneActor2D[];
+  /** Organized turn-by-turn story conversation lines (Turn 1 -> Turn 2 -> Turn 3...) */
+  dialogueTurns?: DialogueTurn2D[];
   /** Scene-level narration/voiceover track */
   audio?: SceneAudioTrack | null;
   /** Optional background music track */
