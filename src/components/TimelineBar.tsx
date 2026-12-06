@@ -6,6 +6,7 @@ import {
   Maximize2,
   Mic,
   Minimize2,
+  Minus,
   Music,
   Pause,
   Pencil,
@@ -84,6 +85,16 @@ interface TimelineBarProps {
     startTime: number,
     endTime: number
   ) => void;
+  onUpdateSceneDuration?: (
+    sceneId: string,
+    duration: number,
+    commit?: boolean
+  ) => void;
+  onUpdateDialogueTurnTiming?: (
+    turnId: string,
+    startTime: number,
+    endTime: number
+  ) => void;
   onTogglePlayStory: () => void;
   onStopPlayback: () => void;
 }
@@ -129,11 +140,18 @@ function DraggableClipBar({
   onChangeRange,
   onDelete,
 }: DraggableClipBarProps) {
-  const safeDur = Math.max(1, duration);
-  const clampedStart = Math.max(0, Math.min(safeDur - 0.4, start));
-  const clampedEnd = Math.max(clampedStart + 0.4, Math.min(safeDur, end));
+  const safeDur = Math.max(1, Math.min(60, duration));
+  const minSpan = Math.min(0.5, safeDur);
+  const clampedStart = Math.max(0, Math.min(safeDur - minSpan, start));
+  const clampedEnd = Math.max(clampedStart + minSpan, Math.min(safeDur, end));
   const leftPx = sceneOffsetPx + clampedStart * pxPerSec;
   const widthPx = Math.max(40, (clampedEnd - clampedStart) * pxPerSec);
+
+  const [dragInfo, setDragInfo] = useState<{
+    mode: 'move' | 'left' | 'right';
+    start: number;
+    end: number;
+  } | null>(null);
 
   const startDrag = (
     e: React.PointerEvent<HTMLElement>,
@@ -143,8 +161,9 @@ function DraggableClipBar({
     const originX = e.clientX;
     const origStart = clampedStart;
     const origEnd = clampedEnd;
-    const minSpan = 0.4;
     let moved = false;
+
+    setDragInfo({ mode, start: origStart, end: origEnd });
 
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -160,19 +179,24 @@ function DraggableClipBar({
 
       if (mode === 'left') {
         const ns = round(Math.max(0, Math.min(origEnd - minSpan, origStart + dt)));
+        setDragInfo({ mode, start: ns, end: origEnd });
         onChangeRange(ns, origEnd);
       } else if (mode === 'right') {
         const ne = round(Math.min(safeDur, Math.max(origStart + minSpan, origEnd + dt)));
+        setDragInfo({ mode, start: origStart, end: ne });
         onChangeRange(origStart, ne);
       } else {
         const span = origEnd - origStart;
         const ns = Math.max(0, Math.min(safeDur - span, origStart + dt));
         const rStart = round(ns);
-        onChangeRange(rStart, round(Math.min(safeDur, rStart + span)));
+        const rEnd = round(Math.min(safeDur, rStart + span));
+        setDragInfo({ mode, start: rStart, end: rEnd });
+        onChangeRange(rStart, rEnd);
       }
     };
 
     const onUp = () => {
+      setDragInfo(null);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
@@ -184,63 +208,93 @@ function DraggableClipBar({
     window.addEventListener('pointercancel', onUp);
   };
 
+  const tipStart = dragInfo ? dragInfo.start : clampedStart;
+  const tipEnd = dragInfo ? dragInfo.end : clampedEnd;
+  const tipDur = Math.max(0.5, tipEnd - tipStart);
+
   return (
     <div
       style={{ left: `${leftPx}px`, width: `${widthPx}px` }}
       onPointerDown={(e) => startDrag(e, 'move')}
-      className={`group absolute top-1 bottom-1 rounded-lg border flex items-center justify-between px-1.5 text-xs font-medium select-none cursor-grab active:cursor-grabbing overflow-hidden touch-none ${barClass} ${
+      className={`group absolute top-1 bottom-1 rounded-lg border flex items-center justify-between text-xs font-medium select-none cursor-grab active:cursor-grabbing touch-none ${barClass} ${
         selected ? 'ring-2 ring-amber-400 shadow-sm' : ''
-      }`}
-      title={`${label} (${clampedStart.toFixed(1)}s–${clampedEnd.toFixed(1)}s)`}
+      } ${dragInfo ? 'z-30 ring-2 ring-amber-300' : ''}`}
+      title={`${label} (${clampedStart.toFixed(1)}s–${clampedEnd.toFixed(1)}s · ${tipDur.toFixed(1)}s)`}
     >
-      <div
-        onPointerDown={(e) => startDrag(e, 'left')}
-        aria-label="Trim start time"
-        className="relative z-10 w-3.5 h-full -ml-1.5 shrink-0 cursor-ew-resize bg-white/12 hover:bg-amber-400/70 flex items-center justify-center transition-colors"
-      >
-        <span className="w-0.5 h-4 bg-white/80 rounded-full" />
-      </div>
-
-      {stepDividerFracs &&
-        stepDividerFracs.map((frac, idx) => (
-          <span
-            key={idx}
-            aria-hidden="true"
-            style={{ left: `${Math.round(frac * 100)}%` }}
-            className="pointer-events-none absolute top-0.5 bottom-0.5 w-px bg-white/30"
-          />
-        ))}
-
-      <span className="relative z-10 truncate px-1.5 flex-1 font-semibold">
-        {label}
-      </span>
-
-      {onDelete && (
-        <button
-          type="button"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete();
-          }}
-          title={`Delete ${label}`}
-          aria-label={`Delete ${label}`}
-          className={`relative z-10 w-6 h-6 rounded-md flex items-center justify-center shrink-0 cursor-pointer mr-1 transition-colors ${
-            selected
-              ? 'bg-rose-500/35 hover:bg-rose-500 text-rose-100 hover:text-white'
-              : 'hover:bg-rose-500/45 text-rose-300 hover:text-white'
+      {dragInfo && (
+        <div
+          className={`pointer-events-none absolute -top-6 z-40 px-2 py-0.5 rounded-md bg-[#090D16] border border-amber-400 text-[10px] font-mono-tabular font-bold text-amber-200 whitespace-nowrap shadow-lg ${
+            dragInfo.mode === 'right'
+              ? 'right-0'
+              : dragInfo.mode === 'left'
+                ? 'left-0'
+                : 'left-1/2 -translate-x-1/2'
           }`}
         >
-          <X className="w-3.5 h-3.5" />
-        </button>
+          {tipStart.toFixed(1)}s–{tipEnd.toFixed(1)}s ({tipDur.toFixed(1)}s)
+        </div>
       )}
 
       <div
-        onPointerDown={(e) => startDrag(e, 'right')}
-        aria-label="Trim end time"
-        className="relative z-10 w-3.5 h-full -mr-1.5 shrink-0 cursor-ew-resize bg-white/12 hover:bg-amber-400/70 flex items-center justify-center transition-colors"
+        onPointerDown={(e) => startDrag(e, 'left')}
+        title="Drag left handle to adjust start time"
+        aria-label="Trim start time"
+        className={`relative z-10 w-3.5 sm:w-4 h-full rounded-l-md shrink-0 cursor-ew-resize flex items-center justify-center transition-colors ${
+          dragInfo?.mode === 'left'
+            ? 'bg-amber-400 text-slate-950'
+            : 'bg-white/15 hover:bg-amber-400/80'
+        }`}
       >
-        <span className="w-0.5 h-4 bg-white/80 rounded-full" />
+        <span className="w-0.5 h-4 bg-current rounded-full opacity-90" />
+      </div>
+
+      <div className="relative flex-1 min-w-0 h-full flex items-center justify-between px-1 overflow-hidden">
+        {stepDividerFracs &&
+          stepDividerFracs.map((frac, idx) => (
+            <span
+              key={idx}
+              aria-hidden="true"
+              style={{ left: `${Math.round(frac * 100)}%` }}
+              className="pointer-events-none absolute top-0.5 bottom-0.5 w-px bg-white/30"
+            />
+          ))}
+
+        <span className="relative z-10 truncate px-1 flex-1 font-semibold">
+          {label}
+        </span>
+
+        {onDelete && (
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete();
+            }}
+            title={`Delete ${label}`}
+            aria-label={`Delete ${label}`}
+            className={`relative z-10 w-5 h-5 rounded-md flex items-center justify-center shrink-0 cursor-pointer mr-0.5 transition-colors ${
+              selected
+                ? 'bg-rose-500/35 hover:bg-rose-500 text-rose-100 hover:text-white'
+                : 'hover:bg-rose-500/45 text-rose-300 hover:text-white'
+            }`}
+          >
+            <X className="w-3 h-3" />
+          </button>
+        )}
+      </div>
+
+      <div
+        onPointerDown={(e) => startDrag(e, 'right')}
+        title="Drag right handle to adjust duration (0.5s–60s)"
+        aria-label="Trim end time"
+        className={`relative z-10 w-3.5 sm:w-4 h-full rounded-r-md shrink-0 cursor-ew-resize flex items-center justify-center transition-colors ${
+          dragInfo?.mode === 'right'
+            ? 'bg-amber-400 text-slate-950'
+            : 'bg-white/15 hover:bg-amber-400/80'
+        }`}
+      >
+        <span className="w-0.5 h-4 bg-current rounded-full opacity-90" />
       </div>
     </div>
   );
@@ -274,6 +328,8 @@ export function TimelineBar({
   onRebuildSceneSame,
   onEditAndRebuildScene,
   onUpdateActorTiming,
+  onUpdateSceneDuration,
+  onUpdateDialogueTurnTiming,
   onTogglePlayStory,
   onStopPlayback,
 }: TimelineBarProps) {
@@ -281,6 +337,13 @@ export function TimelineBar({
   const isProgrammaticScrollRef = useRef(false);
   const isUserDraggingRef = useRef(false);
   const [halfViewportPx, setHalfViewportPx] = useState(180);
+  const [panelHeightPx, setPanelHeightPx] = useState(202);
+  const [resizingSceneInfo, setResizingSceneInfo] = useState<{
+    sceneId: string;
+    duration: number;
+  } | null>(null);
+  const [editingDurationSceneId, setEditingDurationSceneId] = useState<string | null>(null);
+  const [durationDraft, setDurationDraft] = useState<string>('');
 
   const activeScene = scenes.find((s) => s.id === activeSceneId) || scenes[0];
 
@@ -419,11 +482,95 @@ export function TimelineBar({
     [activeScene?.effects]
   );
 
+  const handleVerticalSplitterDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const startY = e.clientY;
+    const startH = panelHeightPx;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    const onMove = (ev: PointerEvent) => {
+      const dy = startY - ev.clientY;
+      setPanelHeightPx(Math.max(150, Math.min(420, Math.round(startH + dy))));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const handleStartSceneResize = (
+    e: React.PointerEvent<HTMLDivElement>,
+    sceneId: string,
+    origDuration: number
+  ) => {
+    e.stopPropagation();
+    if (!onUpdateSceneDuration) return;
+    const startX = e.clientX;
+    let latestDur = origDuration;
+    setResizingSceneInfo({ sceneId, duration: origDuration });
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const raw = origDuration + dx / PIXELS_PER_SEC;
+      const snapped = Math.max(1, Math.min(60, Math.round(raw * 2) / 2));
+      latestDur = snapped;
+      setResizingSceneInfo({ sceneId, duration: snapped });
+      onUpdateSceneDuration(sceneId, snapped, false);
+    };
+
+    const onUp = () => {
+      setResizingSceneInfo(null);
+      onUpdateSceneDuration(sceneId, latestDur, true);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const commitSceneDurationInput = (sceneId: string, fallbackDur: number) => {
+    const parsed = parseFloat(durationDraft);
+    setEditingDurationSceneId(null);
+    if (!onUpdateSceneDuration || !Number.isFinite(parsed)) return;
+    const clamped = Math.max(1, Math.min(60, Math.round(parsed * 10) / 10));
+    if (Math.abs(clamped - fallbackDur) >= 0.05) {
+      onUpdateSceneDuration(sceneId, clamped, true);
+    }
+  };
+
   return (
     <section
       aria-label="Playback and center-playhead timeline"
-      className="h-[28dvh] min-h-[154px] max-h-[240px] shrink-0 flex flex-col bg-[#0E131D] border-t border-white/10 z-20"
+      style={{ height: `${panelHeightPx}px` }}
+      className="min-h-[150px] max-h-[65dvh] shrink-0 flex flex-col bg-[#0E131D] border-t border-white/10 z-20"
     >
+      {/* Top Vertical Splitter Handle */}
+      <div
+        onPointerDown={handleVerticalSplitterDrag}
+        role="separator"
+        aria-orientation="horizontal"
+        title="Drag up or down to resize timeline height"
+        className="h-2 shrink-0 bg-[#141B29] hover:bg-amber-500/35 border-b border-white/10 cursor-ns-resize flex items-center justify-center touch-none transition-colors"
+      >
+        <span className="w-10 h-1 rounded-full bg-slate-500/75" />
+      </div>
+
       {/* Slim Playback Control Strip */}
       <div className="h-9 shrink-0 px-2.5 sm:px-4 flex items-center justify-between gap-2 border-b border-white/8 bg-[#111622]">
         <div className="flex items-center gap-1.5 shrink-0">
@@ -588,7 +735,7 @@ export function TimelineBar({
                       }
                     }}
                     style={{ left: `${leftPx}px`, width: `${widthPx - 2}px` }}
-                    className={`absolute top-1 bottom-1 rounded-lg px-2 border flex items-center justify-between gap-1 cursor-pointer transition-colors ${
+                    className={`absolute top-1 bottom-1 rounded-lg pl-2 pr-0 border flex items-center justify-between gap-1 cursor-pointer transition-colors ${
                       isActive
                         ? isAiScene
                           ? 'bg-[#1D1B38] border-violet-400 text-amber-200'
@@ -598,16 +745,104 @@ export function TimelineBar({
                           : 'bg-[#141A28] border-white/12 text-slate-300 hover:border-white/25'
                     }`}
                   >
-                    <div className="min-w-0 flex items-center gap-1">
+                    {resizingSceneInfo?.sceneId === scene.id && (
+                      <div className="pointer-events-none absolute -top-6 right-0 z-40 px-2 py-0.5 rounded-md bg-[#090D16] border border-amber-400 text-[10px] font-mono-tabular font-bold text-amber-200 whitespace-nowrap shadow-lg">
+                        Scene {index + 1}: {resizingSceneInfo.duration.toFixed(1)}s
+                      </div>
+                    )}
+
+                    <div className="min-w-0 flex items-center gap-1 flex-1 overflow-hidden">
                       {isAiScene && (
                         <Sparkles className="w-3 h-3 text-violet-300 shrink-0" />
                       )}
                       <span className="text-xs font-bold truncate">
                         {scene.title || `Scene ${index + 1}`}
                       </span>
-                      <span className="text-[10px] font-mono-tabular text-amber-400 shrink-0">
-                        {scene.duration}s
-                      </span>
+
+                      {onUpdateSceneDuration ? (
+                        <div
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex items-center gap-0.5 rounded-md bg-[#0B101A]/90 border border-white/15 px-1 py-0.5 shrink-0"
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onUpdateSceneDuration(
+                                scene.id,
+                                Math.max(1, Math.round(scene.duration - 1)),
+                                true
+                              );
+                            }}
+                            disabled={scene.duration <= 1}
+                            title="Decrease scene duration (-1s)"
+                            aria-label="Decrease scene duration"
+                            className="w-4 h-4 rounded hover:bg-white/15 disabled:opacity-30 flex items-center justify-center text-slate-200 cursor-pointer"
+                          >
+                            <Minus className="w-2.5 h-2.5" />
+                          </button>
+
+                          {editingDurationSceneId === scene.id ? (
+                            <input
+                              type="number"
+                              min={1}
+                              max={60}
+                              step={0.5}
+                              autoFocus
+                              value={durationDraft}
+                              onChange={(e) => setDurationDraft(e.target.value)}
+                              onBlur={() => commitSceneDurationInput(scene.id, scene.duration)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  commitSceneDurationInput(scene.id, scene.duration);
+                                } else if (e.key === 'Escape') {
+                                  setEditingDurationSceneId(null);
+                                }
+                              }}
+                              aria-label="Scene duration in seconds"
+                              className="w-9 h-4 bg-[#070A11] border border-amber-400 rounded text-center text-[10px] font-mono-tabular text-amber-300 focus:outline-none"
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingDurationSceneId(scene.id);
+                                setDurationDraft(String(scene.duration));
+                              }}
+                              title="Click to type scene seconds (1–60s)"
+                              className="px-1 text-[10px] font-mono-tabular font-bold text-amber-300 hover:text-amber-200 cursor-text"
+                            >
+                              {scene.duration}s
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onUpdateSceneDuration(
+                                scene.id,
+                                Math.min(60, Math.round(scene.duration + 1)),
+                                true
+                              );
+                            }}
+                            disabled={scene.duration >= 60}
+                            title="Increase scene duration (+1s)"
+                            aria-label="Increase scene duration"
+                            className="w-4 h-4 rounded hover:bg-white/15 disabled:opacity-30 flex items-center justify-center text-slate-200 cursor-pointer"
+                          >
+                            <Plus className="w-2.5 h-2.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[10px] font-mono-tabular text-amber-400 shrink-0">
+                          {scene.duration}s
+                        </span>
+                      )}
+
                       {!isAiScene && (
                         <span className="hidden md:inline text-[10px] text-slate-400 truncate max-w-[90px]">
                           · {bgLabel}
@@ -635,7 +870,7 @@ export function TimelineBar({
                           <RefreshCw
                             className={`w-3 h-3 ${isRebuildingThis ? 'animate-spin' : ''}`}
                           />
-                          {widthPx >= 250 && (
+                          {widthPx >= 260 && (
                             <span className="hidden sm:inline">Rebuild</span>
                           )}
                         </button>
@@ -655,13 +890,13 @@ export function TimelineBar({
                           className="h-6 px-1.5 rounded bg-amber-500/20 hover:bg-amber-500/40 disabled:opacity-45 text-amber-200 text-[10px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
                         >
                           <Pencil className="w-3 h-3" />
-                          {widthPx >= 285 && (
+                          {widthPx >= 300 && (
                             <span className="hidden sm:inline">Edit</span>
                           )}
                         </button>
                       )}
 
-                      {isActive && widthPx >= 150 && (
+                      {isActive && widthPx >= 175 && (
                         <>
                           <button
                             type="button"
@@ -712,6 +947,24 @@ export function TimelineBar({
                             </button>
                           )}
                         </>
+                      )}
+
+                      {onUpdateSceneDuration && (
+                        <div
+                          onPointerDown={(e) =>
+                            handleStartSceneResize(e, scene.id, scene.duration)
+                          }
+                          onClick={(e) => e.stopPropagation()}
+                          title="Drag right edge to extend or shorten scene duration (1s–60s)"
+                          aria-label="Resize scene duration"
+                          className={`w-3.5 h-9 -my-1 rounded-r-md shrink-0 cursor-ew-resize flex items-center justify-center touch-none transition-colors ${
+                            resizingSceneInfo?.sceneId === scene.id
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-amber-400/25 hover:bg-amber-400/80 text-amber-200 hover:text-slate-950'
+                          }`}
+                        >
+                          <span className="w-0.5 h-4 bg-current rounded-full" />
+                        </div>
                       )}
                     </div>
                   </div>
@@ -900,8 +1153,10 @@ export function TimelineBar({
                                 turnId: turn.id,
                               })
                             }
-                            onChangeRange={() => {
-                              // Turn timings are auto-sequenced in Conversation Builder
+                            onChangeRange={(ns, ne) => {
+                              if (onUpdateDialogueTurnTiming) {
+                                onUpdateDialogueTurnTiming(turn.id, ns, ne);
+                              }
                             }}
                             onDelete={() =>
                               onDeleteTarget({

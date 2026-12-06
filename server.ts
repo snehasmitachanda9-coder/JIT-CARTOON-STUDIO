@@ -479,7 +479,7 @@ Place 2 to 4 actors per scene on ground coordinates X in [-3.5, 3.5], Z in [-2.5
         : 0;
     const targetDuration =
       typeof req.body?.targetDuration === 'number' && Number.isFinite(req.body.targetDuration)
-        ? Math.max(2, Math.min(30, req.body.targetDuration))
+        ? Math.max(1, Math.min(60, req.body.targetDuration))
         : null;
     const previousSummary =
       typeof req.body?.previousSummary === 'string' ? req.body.previousSummary.trim().slice(0, 600) : '';
@@ -540,7 +540,7 @@ Language & Story Rule: ${
 Strict allowed values:
 - backgroundId: village, market, city, classroom, office, park, livingRoom, hospital, forest, stage, beach, greenScreen
 - effects (optional array from): day, night, rain, snow, smoke, wind, ice, love, balloons, lightning, fire, confetti, sparkles
-- character kinds (actorType="character"): boy, girl, studentBoy, studentGirl, teacher, teacherFemale, businessman, doctor, nurse, police, farmer, chef, shopkeeper, villagerMan, villagerWoman, kid, baby, grandfather, superhero, princess, monster, lion, tiger, dog, cat, cow, horse, elephant, monkey, rabbit, goat, bear, deer, crocodile, snake, peacock, duck, parrot, bird, fish
+- character kinds (actorType="character"): boy, girl, studentBoy, studentGirl, teacher, teacherFemale, businessman, doctor, nurse, police, farmer, chef, shopkeeper, villagerMan, villagerWoman, kid, baby, grandfather, grandmother, superhero, princess, monster, lion, tiger, dog, cat, cow, horse, elephant, monkey, rabbit, goat, bear, deer, crocodile, snake, peacock, duck, parrot, bird, fish
 - prop kinds (actorType="prop"): table, diningTable, chair, sofa, bed, tv, car, bus, bicycle, motorcycle, boat, villageHut, cityBuilding, tree, flower, phone, laptop, schoolBoard, foodPlate, teaCup, moneyBag, giftBox, football, umbrella, fireCamp
 - activities: Idle, Walk, Run, Talk (Lip-Sync), Sit, Wave, Point, Dance, Jump, Eat, Drink, Sleep, Read Book, Write, Phone Call, Clap, Think, Scared / Shiver, Fight / Punch, Fall Down, Pray / Namaste, Drive, Exercise, Fly, Hug, Push, Swim, Cry, Laugh
 - expressions: Happy, Sad, Angry, Laughing, Cry, Surprised, Scared, Love Eyes
@@ -727,7 +727,7 @@ Strict allowed values:
 Return structured 2D character rig parameters so the character renders cleanly and distinctively on stage:
 - name: short character display name matching the prompt/photo (max 22 chars)
 - kind: closest base archetype or animal species from:
-  * Humans: boy, girl, studentBoy, studentGirl, teacher, teacherFemale, businessman, doctor, nurse, police, farmer, chef, shopkeeper, villagerMan, villagerWoman, kid, baby, grandfather, superhero, princess, monster
+  * Humans: boy, girl, studentBoy, studentGirl, teacher, teacherFemale, businessman, doctor, nurse, police, farmer, chef, shopkeeper, villagerMan, villagerWoman, kid, baby, grandfather, grandmother, superhero, princess, monster
   * Animals: lion, tiger, dog, cat, cow, horse, elephant, monkey, rabbit, goat, bear, deer, crocodile, snake, peacock, duck, parrot, bird, fish
 - handItemId: optional hand prop from: none, phone, umbrella, bag, book, teaCup, stick, flower, mic, money, gift, torch, batSword
 - handItemLabel: short label for the hand prop
@@ -747,7 +747,12 @@ Return structured 2D character rig parameters so the character renders cleanly a
   * trimColor: hex string (saree border / belt / tie / accent color)
   * shoeColor: hex string
   * bindi: boolean (true for traditional South Asian/village woman when fitting)
-  * heightScale: number 0.65..1.4 (e.g. 1.2 for giant elephant, 0.85 for small rabbit)`;
+  * heightScale: number 0.65..1.4 (e.g. 1.2 for giant elephant, 0.85 for small rabbit)
+  * bodyBuild: slim | average | athletic | stout | elder
+  * veilStyle: none | ghomta | dupatta (use ghomta for village bride / traditional saree veil)
+  * neckwear: none | tie | bowtie | scarf | goldNecklace | stethoscope
+  * wrinkles: boolean (true for elder/grandfather/grandmother characters)
+  * eyeShape: round | almond | wise`;
 
       const contents = inlineImage
         ? [{ text: promptText }, { inlineData: inlineImage }]
@@ -757,7 +762,7 @@ Return structured 2D character rig parameters so the character renders cleanly a
         contents,
         config: {
           systemInstruction:
-            'You are a character designer for a 2D cartoon studio. Output strictly valid JSON matching the schema.',
+            'You are a character designer for a 2D cartoon studio. Output strictly valid JSON matching the schema so every character looks distinct.',
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
           responseSchema: {
@@ -786,6 +791,11 @@ Return structured 2D character rig parameters so the character renders cleanly a
                   shoeColor: { type: Type.STRING },
                   bindi: { type: Type.BOOLEAN },
                   heightScale: { type: Type.NUMBER },
+                  bodyBuild: { type: Type.STRING },
+                  veilStyle: { type: Type.STRING },
+                  neckwear: { type: Type.STRING },
+                  wrinkles: { type: Type.BOOLEAN },
+                  eyeShape: { type: Type.STRING },
                 },
                 required: [
                   'genderStyle',
@@ -815,6 +825,89 @@ Return structured 2D character rig parameters so the character renders cleanly a
       res.json({ character: parsed });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to create character';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  // 4b. AI Painted Sprite Generator (Full-body Pixar-style character sprite on clean white backdrop)
+  app.post('/api/ai/create-character-sprite', async (req, res) => {
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+    const rawRefImage =
+      typeof req.body?.referenceImageDataUrl === 'string'
+        ? req.body.referenceImageDataUrl.trim()
+        : '';
+
+    let inlineImage: { mimeType: string; data: string } | null = null;
+    if (rawRefImage) {
+      if (rawRefImage.length > 900_000) {
+        res.status(400).json({ error: 'Reference image is too large (max ~650KB).' });
+        return;
+      }
+      const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(rawRefImage);
+      if (!match) {
+        res.status(400).json({ error: 'Reference image must be a valid PNG, JPEG, or WebP data URL.' });
+        return;
+      }
+      inlineImage = { mimeType: `image/${match[1]}`, data: match[2] };
+    }
+
+    if ((!prompt && !inlineImage) || prompt.length > 400) {
+      res.status(400).json({ error: 'Please describe the character in 1 to 400 characters.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        code: 'MISSING_API_KEY',
+        error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    try {
+      const spriteInstruction = `Create a single full-body 3D Pixar-style cartoon character sprite illustration matching this description${inlineImage ? ' and attached reference photo' : ''}:
+"${prompt || 'Match the character in the reference photo'}"
+
+CRITICAL COMPOSITION RULES:
+- Show ONE complete standing full-body character (head to shoes/feet, nothing cropped out), facing slightly three-quarter front-right.
+- Place the character centered on a 100% pure solid flat #FFFFFF white studio background with ZERO scenery, ZERO floor shadow, ZERO text, ZERO borders, and ZERO extra characters.
+- Vibrant Pixar 2.5D shading, expressive face, glossy cartoon eyes, crisp silhouette, clean colors.`;
+
+      const contents = inlineImage
+        ? { parts: [{ inlineData: inlineImage }, { text: spriteInstruction }] }
+        : { parts: [{ text: spriteInstruction }] };
+
+      const response = await withTimeout(
+        ai.models.generateContent({
+          model: 'gemini-2.5-flash-image',
+          contents,
+          config: {
+            imageConfig: { aspectRatio: '1:1' },
+          },
+        }),
+        25000,
+        'gemini-2.5-flash-image'
+      );
+
+      let imageDataUrl = '';
+      for (const part of response.candidates?.[0]?.content?.parts ?? []) {
+        if (part.inlineData?.data) {
+          const mime = part.inlineData.mimeType || 'image/png';
+          imageDataUrl = `data:${mime};base64,${part.inlineData.data}`;
+          break;
+        }
+      }
+
+      if (!imageDataUrl) {
+        res.status(502).json({ error: 'Image model returned no sprite output.' });
+        return;
+      }
+
+      const shortName = prompt ? prompt.slice(0, 22) : 'AI Sprite';
+      res.json({ imageDataUrl, name: shortName, source: 'gemini-image' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to paint character sprite';
       res.status(502).json({ error: msg });
     }
   });

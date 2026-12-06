@@ -70,6 +70,92 @@ export interface AnimalGaitPose {
   roarOpen: number;
 }
 
+// ------------------------------------------------------------------
+// 2.5D PIXAR-STYLE SHADING HELPERS (guarded for headless test mocks)
+// ------------------------------------------------------------------
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '').trim();
+  if (/^[0-9A-Fa-f]{6}$/.test(clean)) {
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+  if (/^[0-9A-Fa-f]{3}$/.test(clean)) {
+    return [
+      parseInt(clean[0] + clean[0], 16),
+      parseInt(clean[1] + clean[1], 16),
+      parseInt(clean[2] + clean[2], 16),
+    ];
+  }
+  return [180, 180, 180];
+}
+
+function shadeHexColor(hex: string, amount: number): string {
+  const [r, g, b] = parseHexRgb(hex);
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+  if (amount >= 0) {
+    return `rgb(${clamp(r + (255 - r) * amount)}, ${clamp(g + (255 - g) * amount)}, ${clamp(b + (255 - b) * amount)})`;
+  }
+  const f = 1 + amount;
+  return `rgb(${clamp(r * f)}, ${clamp(g * f)}, ${clamp(b * f)})`;
+}
+
+function makeSphereGrad(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  baseHex: string,
+  highlightAmt = 0.28,
+  shadowAmt = -0.26
+): string | CanvasGradient {
+  if (typeof ctx.createRadialGradient !== 'function' || r <= 0.5) {
+    return baseHex;
+  }
+  try {
+    const grad = ctx.createRadialGradient(
+      cx - r * 0.32,
+      cy - r * 0.32,
+      r * 0.08,
+      cx,
+      cy,
+      r * 1.04
+    );
+    grad.addColorStop(0, shadeHexColor(baseHex, highlightAmt));
+    grad.addColorStop(0.54, baseHex);
+    grad.addColorStop(1, shadeHexColor(baseHex, shadowAmt));
+    return grad;
+  } catch {
+    return baseHex;
+  }
+}
+
+function makeCylinderGrad(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  baseHex: string,
+  highlightAmt = 0.24,
+  shadowAmt = -0.24
+): string | CanvasGradient {
+  if (typeof ctx.createLinearGradient !== 'function') {
+    return baseHex;
+  }
+  try {
+    const grad = ctx.createLinearGradient(x1, y1, x2, y2);
+    grad.addColorStop(0, shadeHexColor(baseHex, highlightAmt));
+    grad.addColorStop(0.48, baseHex);
+    grad.addColorStop(1, shadeHexColor(baseHex, shadowAmt));
+    return grad;
+  } catch {
+    return baseHex;
+  }
+}
+
 export function computeAnimalGait(
   activity: Animation2DState,
   t: number
@@ -231,33 +317,54 @@ function drawEyePair(
   eyePositions: Array<[number, number]>,
   r: number,
   blinkClosed: boolean,
-  irisColor = '#0F172A',
+  irisColor = '#3B2314',
   angry = false
 ) {
   for (const [ex, ey] of eyePositions) {
     if (blinkClosed) {
       ctx.strokeStyle = '#0F172A';
       ctx.lineWidth = Math.max(1.5, r * 0.28);
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(ex - r * 1.1, ey);
-      ctx.lineTo(ex + r * 1.1, ey);
+      ctx.quadraticCurveTo(ex, ey + r * 0.35, ex + r * 1.1, ey);
       ctx.stroke();
     } else {
+      // Shaded glossy sclera
+      ctx.fillStyle = makeSphereGrad(ctx, ex, ey, r * 1.25, '#FFFFFF', 0.1, -0.14);
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, r * 1.18, r * 1.25, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.lineWidth = Math.max(0.9, r * 0.14);
+      ctx.stroke();
+
+      // Multi-stop iris depth
+      const irisX = ex + r * 0.16;
+      ctx.fillStyle = makeSphereGrad(ctx, irisX, ey, r * 0.78, irisColor, 0.24, -0.35);
+      ctx.beginPath();
+      ctx.arc(irisX, ey, r * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Deep dark pupil
+      ctx.fillStyle = '#090D16';
+      ctx.beginPath();
+      ctx.arc(irisX + r * 0.04, ey, r * 0.44, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dual Pixar specular catchlights
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.ellipse(ex, ey, r * 1.15, r * 1.22, 0, 0, Math.PI * 2);
+      ctx.arc(irisX + r * 0.24, ey - r * 0.3, r * 0.28, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = irisColor;
       ctx.beginPath();
-      ctx.arc(ex + r * 0.16, ey, r * 0.74, 0, Math.PI * 2);
+      ctx.arc(irisX - r * 0.22, ey + r * 0.26, r * 0.12, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(ex + r * 0.36, ey - r * 0.34, r * 0.26, 0, Math.PI * 2);
-      ctx.fill();
+
       if (angry) {
         ctx.strokeStyle = '#0F172A';
         ctx.lineWidth = Math.max(1.6, r * 0.34);
+        ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(ex - r * 1.2, ey - r * 1.2);
         ctx.lineTo(ex + r * 1.1, ey - r * 0.7);
@@ -281,15 +388,31 @@ function drawLegPill(
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(ang);
-  ctx.fillStyle = fill;
+  ctx.fillStyle = makeCylinderGrad(ctx, -w * 0.5, 0, w * 0.5, 0, fill, 0.24, -0.26);
   ctx.strokeStyle = '#1E293B';
   ctx.lineWidth = outlineW;
   ctx.beginPath();
   ctx.roundRect(-w / 2, 0, w, len, w * 0.45);
   ctx.fill();
   ctx.stroke();
+
+  // Subtle limb joint highlight
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.beginPath();
+  ctx.ellipse(-w * 0.16, len * 0.42, w * 0.16, len * 0.28, 0, 0, Math.PI * 2);
+  ctx.fill();
+
   if (hoofColor) {
-    ctx.fillStyle = hoofColor;
+    ctx.fillStyle = makeCylinderGrad(
+      ctx,
+      -w * 0.52,
+      len * 0.78,
+      w * 0.52,
+      len * 0.78,
+      hoofColor,
+      0.22,
+      -0.3
+    );
     ctx.beginPath();
     ctx.roundRect(-w * 0.52, len * 0.78, w * 1.04, len * 0.24, w * 0.25);
     ctx.fill();
@@ -317,13 +440,13 @@ export function drawDetailedAnimal2D(
   if (kind === 'bird' || kind === 'parrot' || kind === 'duck' || kind === 'peacock') {
     const bodyR = H * 0.25;
     ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
     ctx.beginPath();
     ctx.ellipse(0, 0, bodyR * 1.25, H * 0.045, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (kind === 'duck' && options.activity === 'Swim') {
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.75)';
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.8)';
       ctx.lineWidth = outlineW * 0.9;
       ctx.beginPath();
       ctx.ellipse(0, -H * 0.06, bodyR * 1.65, H * 0.075, 0, 0, Math.PI * 2);
@@ -338,7 +461,7 @@ export function drawDetailedAnimal2D(
     ctx.lineWidth = outlineW;
 
     if (kind === 'peacock') {
-      // Iridescent tail fan with eyespots (opens wider on Dance / Wave / Laugh / Fly)
+      // Iridescent 2.5D tail fan with eyespots
       const fanSpread =
         options.activity === 'Dance' ||
         options.activity === 'Wave' ||
@@ -353,17 +476,26 @@ export function drawDetailedAnimal2D(
         ctx.save();
         ctx.translate(-bodyR * 0.38, bodyR * 0.05);
         ctx.rotate(angle);
-        ctx.fillStyle = '#059669';
+        ctx.fillStyle = makeCylinderGrad(
+          ctx,
+          -bodyR * 2.3,
+          -bodyR * 0.25,
+          -bodyR * 0.1,
+          bodyR * 0.25,
+          '#059669',
+          0.26,
+          -0.3
+        );
         ctx.beginPath();
         ctx.ellipse(-bodyR * 1.15, 0, bodyR * 1.25, bodyR * 0.28, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        // Peacock eyespot
-        ctx.fillStyle = '#FACC15';
+        // Peacock eyespot with golden sheen
+        ctx.fillStyle = makeSphereGrad(ctx, -bodyR * 1.9, 0, bodyR * 0.24, '#FACC15', 0.3, -0.2);
         ctx.beginPath();
         ctx.ellipse(-bodyR * 1.9, 0, bodyR * 0.24, bodyR * 0.18, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#1D4ED8';
+        ctx.fillStyle = makeSphereGrad(ctx, -bodyR * 1.94, 0, bodyR * 0.14, '#1D4ED8', 0.35, -0.3);
         ctx.beginPath();
         ctx.ellipse(-bodyR * 1.94, 0, bodyR * 0.14, bodyR * 0.11, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -380,14 +512,23 @@ export function drawDetailedAnimal2D(
       }
       ctx.strokeStyle = '#0F172A';
       ctx.lineWidth = outlineW;
-      // Royal-blue chest + neck
+      // Royal-blue chest + neck with 2.5D radial shading
       const pBlue = accent || '#0284C7';
-      ctx.fillStyle = pBlue;
+      ctx.fillStyle = makeSphereGrad(ctx, 0, 0, bodyR * 0.96, pBlue, 0.28, -0.28);
       ctx.beginPath();
       ctx.ellipse(0, 0, bodyR * 0.96, bodyR * 0.72, -0.1, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Neck
+      ctx.fillStyle = makeCylinderGrad(
+        ctx,
+        bodyR * 0.35,
+        -bodyR * 0.55,
+        bodyR * 0.85,
+        -bodyR * 0.55,
+        pBlue,
+        0.24,
+        -0.25
+      );
       ctx.beginPath();
       ctx.ellipse(bodyR * 0.58, -bodyR * 0.55, bodyR * 0.26, bodyR * 0.62, 0.18, 0, Math.PI * 2);
       ctx.fill();
@@ -396,7 +537,7 @@ export function drawDetailedAnimal2D(
       ctx.save();
       ctx.translate(-bodyR * 0.1, -bodyR * 0.08);
       ctx.rotate(-0.2 + pose.wingFlap * 0.4);
-      ctx.fillStyle = '#0F766E';
+      ctx.fillStyle = makeSphereGrad(ctx, 0, 0, bodyR * 0.58, '#0F766E', 0.26, -0.28);
       ctx.beginPath();
       ctx.ellipse(0, 0, bodyR * 0.58, bodyR * 0.34, -0.25, 0, Math.PI * 2);
       ctx.fill();
@@ -405,7 +546,7 @@ export function drawDetailedAnimal2D(
       // Head + crown crest
       const hx = bodyR * 0.72;
       const hy = -bodyR * 1.08;
-      ctx.fillStyle = pBlue;
+      ctx.fillStyle = makeSphereGrad(ctx, hx, hy, bodyR * 0.42, pBlue, 0.3, -0.28);
       ctx.beginPath();
       ctx.arc(hx, hy, bodyR * 0.42, 0, Math.PI * 2);
       ctx.fill();
@@ -415,13 +556,21 @@ export function drawDetailedAnimal2D(
         ctx.moveTo(hx - bodyR * 0.05, hy - bodyR * 0.36);
         ctx.lineTo(hx + Math.sin(cAng) * bodyR * 0.36, hy - bodyR * 0.85);
         ctx.stroke();
-        ctx.fillStyle = '#14B8A6';
+        ctx.fillStyle = makeSphereGrad(
+          ctx,
+          hx + Math.sin(cAng) * bodyR * 0.36,
+          hy - bodyR * 0.85,
+          bodyR * 0.11,
+          '#14B8A6',
+          0.35,
+          -0.25
+        );
         ctx.beginPath();
         ctx.arc(hx + Math.sin(cAng) * bodyR * 0.36, hy - bodyR * 0.85, bodyR * 0.1, 0, Math.PI * 2);
         ctx.fill();
       }
       // Beak
-      ctx.fillStyle = '#FACC15';
+      ctx.fillStyle = makeCylinderGrad(ctx, hx + bodyR * 0.34, hy - bodyR * 0.08, hx + bodyR * 0.34, hy + bodyR * 0.18, '#FACC15', 0.28, -0.2);
       ctx.beginPath();
       ctx.moveTo(hx + bodyR * 0.34, hy - bodyR * 0.08);
       ctx.lineTo(hx + bodyR * 0.78, hy + bodyR * 0.04);
@@ -429,7 +578,7 @@ export function drawDetailedAnimal2D(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      drawEyePair(ctx, [[hx + bodyR * 0.15, hy - bodyR * 0.08]], bodyR * 0.12, options.blinkClosed);
+      drawEyePair(ctx, [[hx + bodyR * 0.15, hy - bodyR * 0.08]], bodyR * 0.12, options.blinkClosed, '#1E3A8A');
       ctx.restore();
       return { w: H * 1.45, h: H * 1.1 };
     }
@@ -437,7 +586,7 @@ export function drawDetailedAnimal2D(
     if (kind === 'duck') {
       const duckWhite = accent || '#FFFFFF';
       // Orange webbed feet
-      ctx.fillStyle = '#F97316';
+      ctx.fillStyle = makeCylinderGrad(ctx, -bodyR * 0.1, bodyR * 0.55, bodyR * 0.1, bodyR * 1.1, '#F97316', 0.25, -0.25);
       for (const [fx, ang] of [
         [-bodyR * 0.25, pose.legBL],
         [bodyR * 0.25, pose.legFL],
@@ -455,8 +604,8 @@ export function drawDetailedAnimal2D(
         ctx.stroke();
         ctx.restore();
       }
-      // Plump rounded boat body + curled tail
-      ctx.fillStyle = duckWhite;
+      // Plump 2.5D rounded boat body
+      ctx.fillStyle = makeSphereGrad(ctx, 0, 0, bodyR * 1.24, duckWhite, 0.15, -0.22);
       ctx.beginPath();
       ctx.ellipse(0, 0, bodyR * 1.24, bodyR * 0.78, -0.05, 0, Math.PI * 2);
       ctx.fill();
@@ -465,7 +614,7 @@ export function drawDetailedAnimal2D(
       ctx.save();
       ctx.translate(-bodyR * 0.1, -bodyR * 0.04);
       ctx.rotate(-0.15 + pose.wingFlap * 0.5);
-      ctx.fillStyle = '#F1F5F9';
+      ctx.fillStyle = makeSphereGrad(ctx, 0, 0, bodyR * 0.72, '#F1F5F9', 0.12, -0.22);
       ctx.beginPath();
       ctx.ellipse(0, 0, bodyR * 0.72, bodyR * 0.38, -0.1, 0, Math.PI * 2);
       ctx.fill();
@@ -478,13 +627,13 @@ export function drawDetailedAnimal2D(
       // Head
       const hx = bodyR * 0.85;
       const hy = -bodyR * 0.68;
-      ctx.fillStyle = duckWhite;
+      ctx.fillStyle = makeSphereGrad(ctx, hx, hy, bodyR * 0.52, duckWhite, 0.14, -0.22);
       ctx.beginPath();
       ctx.arc(hx, hy, bodyR * 0.52, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       // Broad flat orange duck bill
-      ctx.fillStyle = '#F97316';
+      ctx.fillStyle = makeSphereGrad(ctx, hx + bodyR * 0.64, hy + bodyR * 0.05, bodyR * 0.44, '#F97316', 0.28, -0.22);
       ctx.beginPath();
       ctx.ellipse(hx + bodyR * 0.64, hy + bodyR * 0.05, bodyR * 0.44, bodyR * 0.16, 0.05, 0, Math.PI * 2);
       ctx.fill();
@@ -496,7 +645,7 @@ export function drawDetailedAnimal2D(
         ctx.fill();
         ctx.stroke();
       }
-      drawEyePair(ctx, [[hx + bodyR * 0.16, hy - bodyR * 0.12]], bodyR * 0.13, options.blinkClosed);
+      drawEyePair(ctx, [[hx + bodyR * 0.16, hy - bodyR * 0.12]], bodyR * 0.13, options.blinkClosed, '#0F172A');
       ctx.restore();
       return { w: H * 1.12, h: H * 0.86 };
     }
@@ -507,7 +656,7 @@ export function drawDetailedAnimal2D(
       ctx.save();
       ctx.translate(-bodyR * 0.52, bodyR * 0.35);
       ctx.rotate(0.45 + pose.tailWag * 0.2);
-      ctx.fillStyle = '#2563EB';
+      ctx.fillStyle = makeCylinderGrad(ctx, -bodyR * 1.3, 0, 0, 0, '#2563EB', 0.26, -0.28);
       ctx.beginPath();
       ctx.ellipse(-bodyR * 0.62, 0, bodyR * 0.78, bodyR * 0.22, -0.1, 0, Math.PI * 2);
       ctx.fill();
@@ -525,7 +674,7 @@ export function drawDetailedAnimal2D(
       ctx.strokeStyle = '#0F172A';
       ctx.lineWidth = outlineW;
       // Scarlet torso
-      ctx.fillStyle = featherRed;
+      ctx.fillStyle = makeSphereGrad(ctx, 0, 0, bodyR * 0.92, featherRed, 0.28, -0.28);
       ctx.beginPath();
       ctx.ellipse(0, 0, bodyR * 0.92, bodyR * 0.88, -0.25, 0, Math.PI * 2);
       ctx.fill();
@@ -534,12 +683,12 @@ export function drawDetailedAnimal2D(
       ctx.save();
       ctx.translate(-bodyR * 0.12, -bodyR * 0.08);
       ctx.rotate(-0.35 + pose.wingFlap);
-      ctx.fillStyle = '#22C55E';
+      ctx.fillStyle = makeSphereGrad(ctx, -bodyR * 0.15, -bodyR * 0.28, bodyR * 0.78, '#22C55E', 0.26, -0.28);
       ctx.beginPath();
       ctx.ellipse(-bodyR * 0.15, -bodyR * 0.28, bodyR * 0.48, bodyR * 0.78, -0.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#FACC15';
+      ctx.fillStyle = makeSphereGrad(ctx, -bodyR * 0.1, -bodyR * 0.45, bodyR * 0.36, '#FACC15', 0.3, -0.2);
       ctx.beginPath();
       ctx.ellipse(-bodyR * 0.1, -bodyR * 0.45, bodyR * 0.3, bodyR * 0.36, -0.2, 0, Math.PI * 2);
       ctx.fill();
@@ -547,17 +696,17 @@ export function drawDetailedAnimal2D(
       // Head + white cheek patch
       const hx = bodyR * 0.62;
       const hy = -bodyR * 0.56;
-      ctx.fillStyle = featherRed;
+      ctx.fillStyle = makeSphereGrad(ctx, hx, hy, bodyR * 0.56, featherRed, 0.3, -0.26);
       ctx.beginPath();
       ctx.arc(hx, hy, bodyR * 0.56, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = makeSphereGrad(ctx, hx + bodyR * 0.12, hy - bodyR * 0.04, bodyR * 0.28, '#FFFFFF', 0.1, -0.15);
       ctx.beginPath();
       ctx.ellipse(hx + bodyR * 0.12, hy - bodyR * 0.04, bodyR * 0.28, bodyR * 0.22, 0, 0, Math.PI * 2);
       ctx.fill();
       // Hooked parrot beak
-      ctx.fillStyle = '#FEF3C7';
+      ctx.fillStyle = makeSphereGrad(ctx, hx + bodyR * 0.65, hy, bodyR * 0.35, '#FEF3C7', 0.2, -0.24);
       ctx.beginPath();
       ctx.moveTo(hx + bodyR * 0.44, hy - bodyR * 0.18);
       ctx.quadraticCurveTo(hx + bodyR * 0.98, hy - bodyR * 0.12, hx + bodyR * 0.84, hy + bodyR * 0.32);
@@ -565,12 +714,13 @@ export function drawDetailedAnimal2D(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      drawEyePair(ctx, [[hx + bodyR * 0.14, hy - bodyR * 0.08]], bodyR * 0.13, options.blinkClosed);
+      drawEyePair(ctx, [[hx + bodyR * 0.14, hy - bodyR * 0.08]], bodyR * 0.13, options.blinkClosed, '#0F172A');
       ctx.restore();
       return { w: H * 0.98, h: H * 0.9 };
     }
 
     // Classic songbird / crow
+    const birdColor = accent || '#1E293B';
     ctx.strokeStyle = '#0F172A';
     for (const lx of [-bodyR * 0.22, bodyR * 0.22]) {
       ctx.beginPath();
@@ -578,7 +728,7 @@ export function drawDetailedAnimal2D(
       ctx.lineTo(lx, bodyR * 1.25);
       ctx.stroke();
     }
-    ctx.fillStyle = accent || '#1E293B';
+    ctx.fillStyle = makeSphereGrad(ctx, 0, 0, bodyR * 1.08, birdColor, 0.28, -0.3);
     ctx.beginPath();
     ctx.ellipse(0, 0, bodyR * 1.08, bodyR * 0.85, -0.15, 0, Math.PI * 2);
     ctx.fill();
@@ -586,18 +736,18 @@ export function drawDetailedAnimal2D(
     ctx.save();
     ctx.translate(-bodyR * 0.15, -bodyR * 0.1);
     ctx.rotate(-0.4 + pose.wingFlap);
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = makeSphereGrad(ctx, -bodyR * 0.2, -bodyR * 0.35, bodyR * 0.72, '#334155', 0.24, -0.3);
     ctx.beginPath();
     ctx.ellipse(-bodyR * 0.2, -bodyR * 0.35, bodyR * 0.45, bodyR * 0.72, -0.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-    ctx.fillStyle = accent || '#1E293B';
+    ctx.fillStyle = makeSphereGrad(ctx, bodyR * 0.78, -bodyR * 0.45, bodyR * 0.56, birdColor, 0.3, -0.28);
     ctx.beginPath();
     ctx.arc(bodyR * 0.78, -bodyR * 0.45, bodyR * 0.56, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#FACC15';
+    ctx.fillStyle = makeCylinderGrad(ctx, bodyR * 1.22, -bodyR * 0.52, bodyR * 1.22, -bodyR * 0.22, '#FACC15', 0.3, -0.2);
     ctx.beginPath();
     ctx.moveTo(bodyR * 1.22, -bodyR * 0.52);
     ctx.lineTo(bodyR * 1.78, -bodyR * 0.36);
@@ -611,7 +761,7 @@ export function drawDetailedAnimal2D(
   }
 
   // ------------------------------------------------------------------
-  // 2. FISH (fin-swish swim cycle, dorsal + tail fin, bubbles)
+  // 2. FISH (2.5D shaded glossy fins & rising bubbles)
   // ------------------------------------------------------------------
   if (kind === 'fish') {
     const fColor = accent || '#F97316';
@@ -632,7 +782,7 @@ export function drawDetailedAnimal2D(
     ctx.save();
     ctx.translate(-bodyW * 0.42, 0);
     ctx.rotate(Math.sin(t * 9) * 0.26);
-    ctx.fillStyle = '#FACC15';
+    ctx.fillStyle = makeCylinderGrad(ctx, -bodyW * 0.28, 0, 0, 0, '#FACC15', 0.3, -0.25);
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(-bodyW * 0.28, -bodyH * 0.55);
@@ -644,7 +794,7 @@ export function drawDetailedAnimal2D(
     ctx.restore();
 
     // Dorsal fin
-    ctx.fillStyle = '#FB923C';
+    ctx.fillStyle = makeCylinderGrad(ctx, 0, -bodyH * 0.95, 0, -bodyH * 0.42, '#FB923C', 0.28, -0.22);
     ctx.beginPath();
     ctx.moveTo(-bodyW * 0.18, -bodyH * 0.42);
     ctx.quadraticCurveTo(0, -bodyH * 0.95, bodyW * 0.18, -bodyH * 0.42);
@@ -652,8 +802,8 @@ export function drawDetailedAnimal2D(
     ctx.fill();
     ctx.stroke();
 
-    // Streamlined body
-    ctx.fillStyle = fColor;
+    // Streamlined 2.5D spherical fish body
+    ctx.fillStyle = makeSphereGrad(ctx, 0, 0, bodyW * 0.48, fColor, 0.32, -0.28);
     ctx.beginPath();
     ctx.ellipse(0, 0, bodyW * 0.48, bodyH * 0.5, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -665,19 +815,24 @@ export function drawDetailedAnimal2D(
     ctx.ellipse(bodyW * 0.02, 0, bodyW * 0.09, bodyH * 0.47, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    // Dorsal specular highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(-bodyW * 0.06, -bodyH * 0.28, bodyW * 0.24, bodyH * 0.09, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+
     // Pectoral side fin
     ctx.save();
     ctx.translate(bodyW * 0.06, bodyH * 0.12);
     ctx.rotate(Math.sin(t * 7) * 0.35);
-    ctx.fillStyle = '#FACC15';
+    ctx.fillStyle = makeSphereGrad(ctx, -bodyW * 0.06, bodyH * 0.12, bodyH * 0.18, '#FACC15', 0.28, -0.2);
     ctx.beginPath();
     ctx.ellipse(-bodyW * 0.06, bodyH * 0.12, bodyW * 0.14, bodyH * 0.16, -0.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
 
-    // Eye & puckered mouth + rising bubble
-    drawEyePair(ctx, [[bodyW * 0.28, -bodyH * 0.12]], H * 0.052, options.blinkClosed);
+    drawEyePair(ctx, [[bodyW * 0.28, -bodyH * 0.12]], H * 0.052, options.blinkClosed, '#0F172A');
     ctx.fillStyle = '#FB7185';
     ctx.beginPath();
     ctx.ellipse(
@@ -705,7 +860,7 @@ export function drawDetailedAnimal2D(
   }
 
   // ------------------------------------------------------------------
-  // 3. SNAKE (undulating S-curve body, no legs, forked tongue!)
+  // 3. SNAKE (2.5D shaded undulating coils & glossy viper head)
   // ------------------------------------------------------------------
   if (kind === 'snake') {
     const sGreen = accent || '#16A34A';
@@ -716,7 +871,7 @@ export function drawDetailedAnimal2D(
         ? H * 0.07
         : H * 0.025;
     ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
     ctx.beginPath();
     ctx.ellipse(0, 0, H * 0.62, H * 0.055, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -725,7 +880,6 @@ export function drawDetailedAnimal2D(
     ctx.strokeStyle = '#0F172A';
     ctx.lineWidth = outlineW;
 
-    // 7 undulating serpent body segments
     const segs = 8;
     for (let i = 0; i < segs; i++) {
       const frac = i / (segs - 1);
@@ -733,30 +887,28 @@ export function drawDetailedAnimal2D(
       const wave = Math.sin(t * slitherSpeed - i * 0.95) * slitherAmp;
       const liftY = i > 4 ? -(i - 4) * H * 0.09 : wave * 0.45;
       const r = H * (0.045 + Math.sin(frac * Math.PI * 0.82) * 0.075);
-      ctx.fillStyle = i % 2 === 0 ? sGreen : '#22C55E';
+      const segColor = i % 2 === 0 ? sGreen : '#22C55E';
+      ctx.fillStyle = makeSphereGrad(ctx, sx, liftY - r * 0.4, r * 1.35, segColor, 0.28, -0.28);
       ctx.beginPath();
       ctx.ellipse(sx, liftY - r * 0.4, r * 1.35, r * 0.95, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    // Viper / cobra head raised on the right
     const hx = H * 0.36;
     const hy = -H * 0.32 + Math.sin(t * slitherSpeed) * slitherAmp * 0.4;
     ctx.save();
     ctx.translate(hx, hy);
     ctx.rotate(pose.headPitch * 0.5);
-    ctx.fillStyle = sGreen;
+    ctx.fillStyle = makeSphereGrad(ctx, 0, 0, H * 0.18, sGreen, 0.3, -0.28);
     ctx.beginPath();
     ctx.ellipse(0, 0, H * 0.18, H * 0.125, -0.08, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    // Yellow underside jaw
     ctx.fillStyle = '#FEF08A';
     ctx.beginPath();
     ctx.ellipse(H * 0.04, H * 0.05, H * 0.13, H * 0.055, 0, 0, Math.PI * 2);
     ctx.fill();
-    // Flickering forked red tongue
     if (Math.sin(t * 7) > -0.25 || mouthOpen > 0.15) {
       const tongueLen = H * (0.14 + Math.abs(Math.sin(t * 14)) * 0.06);
       ctx.strokeStyle = '#EF4444';
@@ -776,7 +928,7 @@ export function drawDetailedAnimal2D(
   }
 
   // ------------------------------------------------------------------
-  // 4. CROCODILE (long toothy snapping jaws, dorsal scutes, scaly tail)
+  // 4. CROCODILE (2.5D armored scales, toothy jaws, dorsal scutes)
   // ------------------------------------------------------------------
   if (kind === 'crocodile') {
     const crocGreen = accent || '#15803D';
@@ -796,7 +948,7 @@ export function drawDetailedAnimal2D(
     ctx.save();
     ctx.translate(-H * 0.35, 0);
     ctx.rotate(pose.tailWag * 0.32);
-    ctx.fillStyle = crocGreen;
+    ctx.fillStyle = makeCylinderGrad(ctx, 0, -H * 0.11, 0, H * 0.1, crocGreen, 0.24, -0.28);
     ctx.beginPath();
     ctx.moveTo(0, -H * 0.11);
     ctx.lineTo(-H * 0.55, 0);
@@ -804,7 +956,6 @@ export function drawDetailedAnimal2D(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Tail ridges
     ctx.fillStyle = '#14532D';
     for (const rx of [-H * 0.14, -H * 0.28, -H * 0.42]) {
       ctx.beginPath();
@@ -816,22 +967,20 @@ export function drawDetailedAnimal2D(
     }
     ctx.restore();
 
-    // Short splayed reptile legs
     drawLegPill(ctx, -H * 0.26, H * 0.05, pose.legBL * 0.65, H * 0.11, H * 0.16, crocGreen, outlineW);
     drawLegPill(ctx, H * 0.22, H * 0.05, pose.legFL * 0.65, H * 0.11, H * 0.16, crocGreen, outlineW);
 
-    // Armored elongated body + belly
-    ctx.fillStyle = crocGreen;
+    // Armored 2.5D elongated body + belly
+    ctx.fillStyle = makeCylinderGrad(ctx, 0, -H * 0.16, 0, H * 0.16, crocGreen, 0.26, -0.28);
     ctx.beginPath();
     ctx.ellipse(0, 0, H * 0.46, H * 0.16, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = crocBelly;
+    ctx.fillStyle = makeCylinderGrad(ctx, 0, 0, 0, H * 0.15, crocBelly, 0.15, -0.2);
     ctx.beginPath();
     ctx.ellipse(0, H * 0.07, H * 0.36, H * 0.08, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Dorsal back scutes
     ctx.fillStyle = '#14532D';
     for (const dx of [-H * 0.24, -H * 0.1, H * 0.04, H * 0.18]) {
       ctx.beginPath();
@@ -842,19 +991,17 @@ export function drawDetailedAnimal2D(
       ctx.fill();
     }
 
-    // Long snapping croc snout + white jagged teeth
+    // Long snapping croc snout + teeth
     ctx.save();
     ctx.translate(H * 0.38, -H * 0.04);
     const snapAngle = Math.max(0.06, mouthOpen * 0.42);
-    // Upper jaw
     ctx.save();
     ctx.rotate(-snapAngle * 0.65);
-    ctx.fillStyle = crocGreen;
+    ctx.fillStyle = makeCylinderGrad(ctx, 0, -H * 0.11, 0, 0, crocGreen, 0.26, -0.24);
     ctx.beginPath();
     ctx.roundRect(-H * 0.04, -H * 0.11, H * 0.48, H * 0.11, H * 0.05);
     ctx.fill();
     ctx.stroke();
-    // Upper teeth
     ctx.fillStyle = '#FFFFFF';
     for (const tx of [H * 0.12, H * 0.22, H * 0.32]) {
       ctx.beginPath();
@@ -866,18 +1013,16 @@ export function drawDetailedAnimal2D(
     }
     ctx.restore();
 
-    // Lower jaw
     ctx.save();
     ctx.rotate(snapAngle * 0.5);
-    ctx.fillStyle = crocBelly;
+    ctx.fillStyle = makeCylinderGrad(ctx, 0, 0, 0, H * 0.08, crocBelly, 0.15, -0.2);
     ctx.beginPath();
     ctx.roundRect(-H * 0.02, 0, H * 0.44, H * 0.08, H * 0.04);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
 
-    // Raised golden eye ridge
-    ctx.fillStyle = crocGreen;
+    ctx.fillStyle = makeSphereGrad(ctx, H * 0.06, -H * 0.13, H * 0.075, crocGreen, 0.26, -0.24);
     ctx.beginPath();
     ctx.arc(H * 0.06, -H * 0.13, H * 0.075, 0, Math.PI * 2);
     ctx.fill();
@@ -890,7 +1035,7 @@ export function drawDetailedAnimal2D(
   }
 
   // ------------------------------------------------------------------
-  // 5. FOUR-LEGGED MAMMALS (each with custom anatomy!)
+  // 5. FOUR-LEGGED MAMMALS (Pixar-style 2.5D shaded anatomy per species)
   // ------------------------------------------------------------------
   const sizeMul =
     kind === 'elephant'
@@ -965,7 +1110,7 @@ export function drawDetailedAnimal2D(
   ctx.save();
   ctx.translate(0, (pose.jumpY + pose.sitOffset) * H);
 
-  // Ground shadow
+  // Soft ground shadow
   ctx.save();
   ctx.translate(0, -(pose.jumpY + pose.sitOffset) * H);
   ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
@@ -974,35 +1119,35 @@ export function drawDetailedAnimal2D(
   ctx.fill();
   ctx.restore();
 
-  // Back-side legs
-  drawLegPill(ctx, -bodyW * 0.3, -legLen, pose.legBL, legW, legLen, furMain, outlineW, hoofColor);
-  drawLegPill(ctx, bodyW * 0.27, -legLen, pose.legFL, legW, legLen, furMain, outlineW, hoofColor);
+  // Back-side legs (slightly darker fur depth)
+  const backLegFur = shadeHexColor(furMain, -0.14);
+  drawLegPill(ctx, -bodyW * 0.3, -legLen, pose.legBL, legW, legLen, backLegFur, outlineW, hoofColor);
+  drawLegPill(ctx, bodyW * 0.27, -legLen, pose.legFL, legW, legLen, backLegFur, outlineW, hoofColor);
 
   // Torso group
   ctx.save();
   ctx.translate(0, -legLen - bodyH * 0.34);
   ctx.rotate(pose.bodyTilt);
 
-  // -------- TAIL (per-species!) --------
+  // -------- TAIL (2.5D shaded per-species) --------
   ctx.save();
   ctx.translate(-bodyW * 0.46, -bodyH * 0.08);
   ctx.rotate(-0.55 + pose.tailWag);
   ctx.strokeStyle = '#1E293B';
   ctx.lineWidth = outlineW;
   if (kind === 'rabbit') {
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = makeSphereGrad(ctx, -H * 0.04, -H * 0.04, H * 0.1, '#FFFFFF', 0.1, -0.2);
     ctx.beginPath();
     ctx.arc(-H * 0.04, -H * 0.04, H * 0.1, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else if (kind === 'bear') {
-    ctx.fillStyle = furMain;
+    ctx.fillStyle = makeSphereGrad(ctx, -H * 0.03, -H * 0.03, H * 0.08, furMain, 0.25, -0.28);
     ctx.beginPath();
     ctx.arc(-H * 0.03, -H * 0.03, H * 0.08, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else if (kind === 'monkey') {
-    // Long curly S-tail
     ctx.lineWidth = Math.max(3, H * 0.055);
     ctx.strokeStyle = furMain;
     ctx.lineCap = 'round';
@@ -1011,7 +1156,7 @@ export function drawDetailedAnimal2D(
     ctx.bezierCurveTo(-H * 0.22, -H * 0.35, H * 0.08, -H * 0.55, -H * 0.18, -H * 0.42);
     ctx.stroke();
   } else if (kind === 'horse') {
-    ctx.fillStyle = '#1E293B';
+    ctx.fillStyle = makeCylinderGrad(ctx, -H * 0.24, 0, 0, H * 0.44, '#1E293B', 0.22, -0.35);
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.quadraticCurveTo(-H * 0.24, H * 0.16, -H * 0.16, H * 0.44);
@@ -1020,10 +1165,9 @@ export function drawDetailedAnimal2D(
     ctx.fill();
     ctx.stroke();
   } else {
-    // Lion tufted / Tiger ringed / Dog / Cat / Elephant skinny / Cow tail
     const tailLen = kind === 'deer' || kind === 'goat' ? H * 0.16 : H * 0.34;
     const tailW = kind === 'elephant' || kind === 'cow' || kind === 'lion' ? H * 0.042 : H * 0.075;
-    ctx.fillStyle = furMain;
+    ctx.fillStyle = makeCylinderGrad(ctx, -tailW / 2, 0, tailW / 2, 0, furMain, 0.24, -0.24);
     ctx.beginPath();
     ctx.roundRect(-tailW / 2, -tailLen, tailW, tailLen, tailW * 0.5);
     ctx.fill();
@@ -1035,7 +1179,8 @@ export function drawDetailedAnimal2D(
       }
     }
     if (kind === 'lion' || kind === 'cow' || kind === 'elephant') {
-      ctx.fillStyle = kind === 'lion' ? '#78350F' : '#1E293B';
+      const tuftHex = kind === 'lion' ? '#78350F' : '#1E293B';
+      ctx.fillStyle = makeSphereGrad(ctx, 0, -tailLen - H * 0.03, H * 0.09, tuftHex, 0.24, -0.3);
       ctx.beginPath();
       ctx.ellipse(0, -tailLen - H * 0.03, H * 0.065, H * 0.09, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -1044,8 +1189,16 @@ export function drawDetailedAnimal2D(
   }
   ctx.restore();
 
-  // -------- TORSO BODY + SPECIES MARKINGS --------
-  ctx.fillStyle = furMain;
+  // -------- 2.5D TORSO BODY + SPECIES MARKINGS --------
+  ctx.fillStyle = makeSphereGrad(
+    ctx,
+    0,
+    -bodyH * 0.08,
+    Math.max(bodyW, bodyH) * 0.56,
+    furMain,
+    0.26,
+    -0.26
+  );
   ctx.strokeStyle = '#1E293B';
   ctx.lineWidth = outlineW;
   ctx.beginPath();
@@ -1059,12 +1212,11 @@ export function drawDetailedAnimal2D(
     ctx.ellipse(-bodyW * 0.16, -bodyH * 0.1, bodyW * 0.16, bodyH * 0.22, 0.35, 0, Math.PI * 2);
     ctx.ellipse(bodyW * 0.16, bodyH * 0.06, bodyW * 0.12, bodyH * 0.17, -0.25, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#F9A8D4';
+    ctx.fillStyle = makeSphereGrad(ctx, -bodyW * 0.1, bodyH * 0.45, bodyH * 0.16, '#F9A8D4', 0.2, -0.2);
     ctx.beginPath();
     ctx.ellipse(-bodyW * 0.1, bodyH * 0.45, bodyW * 0.12, bodyH * 0.16, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (kind === 'tiger') {
-    // Bold black tiger stripes across orange body
     ctx.fillStyle = '#111827';
     for (const sx of [-bodyW * 0.28, -bodyW * 0.12, bodyW * 0.04, bodyW * 0.2]) {
       ctx.beginPath();
@@ -1079,7 +1231,6 @@ export function drawDetailedAnimal2D(
     ctx.ellipse(bodyW * 0.04, bodyH * 0.22, bodyW * 0.32, bodyH * 0.22, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (kind === 'deer') {
-    // Cream belly + classic white fawn spots
     ctx.fillStyle = '#FEF3C7';
     ctx.beginPath();
     ctx.ellipse(bodyW * 0.03, bodyH * 0.2, bodyW * 0.3, bodyH * 0.2, 0, 0, Math.PI * 2);
@@ -1096,15 +1247,30 @@ export function drawDetailedAnimal2D(
       ctx.fill();
     }
   } else {
-    ctx.fillStyle = furBelly;
+    ctx.fillStyle = makeSphereGrad(ctx, bodyW * 0.04, bodyH * 0.14, bodyW * 0.33, furBelly, 0.16, -0.15);
     ctx.beginPath();
     ctx.ellipse(bodyW * 0.04, bodyH * 0.14, bodyW * 0.33, bodyH * 0.3, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
+  // Rim dorsal sheen highlight
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+  ctx.beginPath();
+  ctx.ellipse(-bodyW * 0.06, -bodyH * 0.3, bodyW * 0.26, bodyH * 0.09, -0.05, 0, Math.PI * 2);
+  ctx.fill();
+
   // Neck bridge for tall-necked horse & deer
   if (kind === 'horse' || kind === 'deer') {
-    ctx.fillStyle = furMain;
+    ctx.fillStyle = makeCylinderGrad(
+      ctx,
+      bodyW * 0.2,
+      -bodyH * 0.7,
+      bodyW * 0.55,
+      -bodyH * 0.4,
+      furMain,
+      0.24,
+      -0.25
+    );
     ctx.strokeStyle = '#1E293B';
     ctx.lineWidth = outlineW;
     ctx.beginPath();
@@ -1116,7 +1282,6 @@ export function drawDetailedAnimal2D(
     ctx.fill();
     ctx.stroke();
     if (kind === 'horse') {
-      // Flowing horse mane along neck crest
       ctx.fillStyle = '#1E293B';
       for (let m = 0; m < 4; m++) {
         const mf = m / 3;
@@ -1135,7 +1300,7 @@ export function drawDetailedAnimal2D(
     }
   }
 
-  // Collar on dog or cowbell on cow
+  // Collar on dog or golden bell on cow
   if (kind === 'dog') {
     ctx.strokeStyle = '#DC2626';
     ctx.lineWidth = Math.max(3, H * 0.045);
@@ -1143,7 +1308,7 @@ export function drawDetailedAnimal2D(
     ctx.moveTo(bodyW * 0.28, -bodyH * 0.34);
     ctx.lineTo(bodyW * 0.44, -bodyH * 0.02);
     ctx.stroke();
-    ctx.fillStyle = '#FACC15';
+    ctx.fillStyle = makeSphereGrad(ctx, bodyW * 0.44, bodyH * 0.02, H * 0.05, '#FACC15', 0.35, -0.25);
     ctx.beginPath();
     ctx.arc(bodyW * 0.44, bodyH * 0.02, H * 0.045, 0, Math.PI * 2);
     ctx.fill();
@@ -1154,13 +1319,13 @@ export function drawDetailedAnimal2D(
     ctx.moveTo(bodyW * 0.3, -bodyH * 0.28);
     ctx.lineTo(bodyW * 0.44, 0);
     ctx.stroke();
-    ctx.fillStyle = '#FACC15';
+    ctx.fillStyle = makeSphereGrad(ctx, bodyW * 0.44, H * 0.04, H * 0.055, '#FACC15', 0.35, -0.25);
     ctx.beginPath();
     ctx.arc(bodyW * 0.44, H * 0.04, H * 0.05, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // -------- HEAD (100% bespoke per species!) --------
+  // -------- HEAD (2.5D spherical shading + bespoke species features) --------
   const headR =
     kind === 'elephant'
       ? H * 0.28 * sizeMul
@@ -1179,8 +1344,7 @@ export function drawDetailedAnimal2D(
   ctx.rotate(pose.headPitch + pose.headYawRoll);
 
   if (kind === 'lion') {
-    // Multi-tuft fluffy scalloped mane
-    ctx.fillStyle = '#78350F';
+    ctx.fillStyle = makeSphereGrad(ctx, 0, 0, headR * 1.56, '#78350F', 0.26, -0.34);
     ctx.strokeStyle = '#1E293B';
     ctx.lineWidth = outlineW;
     const tufts = 12;
@@ -1196,26 +1360,25 @@ export function drawDetailedAnimal2D(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Rounded lion ears inside mane
-    ctx.fillStyle = furMain;
+
+    ctx.fillStyle = makeSphereGrad(ctx, 0, -headR * 0.78, headR * 0.3, furMain, 0.24, -0.25);
     for (const ex of [-headR * 0.62, headR * 0.62]) {
       ctx.beginPath();
       ctx.arc(ex, -headR * 0.78, headR * 0.28, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
-    // Head sphere
-    ctx.fillStyle = furMain;
+    ctx.fillStyle = makeSphereGrad(ctx, 0, 0, headR, furMain, 0.28, -0.26);
     ctx.beginPath();
     ctx.arc(0, 0, headR, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    // Muzzle + whisker dots + fangs
-    ctx.fillStyle = furBelly;
+
+    ctx.fillStyle = makeSphereGrad(ctx, headR * 0.24, headR * 0.24, headR * 0.44, furBelly, 0.16, -0.15);
     ctx.beginPath();
     ctx.ellipse(headR * 0.24, headR * 0.24, headR * 0.44, headR * 0.32, 0, 0, Math.PI * 2);
     ctx.fill();
-    drawEyePair(ctx, [[-headR * 0.14, -headR * 0.12], [headR * 0.4, -headR * 0.12]], headR * 0.14, options.blinkClosed, '#0F172A', isFierce);
+    drawEyePair(ctx, [[-headR * 0.14, -headR * 0.12], [headR * 0.4, -headR * 0.12]], headR * 0.14, options.blinkClosed, '#92400E', isFierce);
     ctx.fillStyle = '#1E293B';
     ctx.beginPath();
     ctx.moveTo(headR * 0.28, headR * 0.08);
@@ -1224,10 +1387,9 @@ export function drawDetailedAnimal2D(
     ctx.closePath();
     ctx.fill();
   } else if (kind === 'tiger') {
-    // Round tiger ears with white back dots
-    ctx.fillStyle = furMain;
     ctx.strokeStyle = '#111827';
     for (const ex of [-headR * 0.58, headR * 0.56]) {
+      ctx.fillStyle = makeSphereGrad(ctx, ex, -headR * 0.78, headR * 0.3, furMain, 0.25, -0.26);
       ctx.beginPath();
       ctx.arc(ex, -headR * 0.78, headR * 0.3, 0, Math.PI * 2);
       ctx.fill();
@@ -1236,18 +1398,15 @@ export function drawDetailedAnimal2D(
       ctx.beginPath();
       ctx.arc(ex, -headR * 0.78, headR * 0.14, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = furMain;
     }
-    // White fluffy cheek ruffs
-    ctx.fillStyle = '#FFFBEB';
+    ctx.fillStyle = makeSphereGrad(ctx, 0, headR * 0.24, headR * 0.34, '#FFFBEB', 0.14, -0.16);
     for (const cx2 of [-headR * 0.78, headR * 0.72]) {
       ctx.beginPath();
       ctx.ellipse(cx2, headR * 0.24, headR * 0.34, headR * 0.24, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
-    // Head sphere + bold forehead & cheek stripes
-    ctx.fillStyle = furMain;
+    ctx.fillStyle = makeSphereGrad(ctx, 0, 0, headR * 1.02, furMain, 0.28, -0.26);
     ctx.beginPath();
     ctx.arc(0, 0, headR * 1.02, 0, Math.PI * 2);
     ctx.fill();
@@ -1260,36 +1419,34 @@ export function drawDetailedAnimal2D(
     ctx.beginPath();
     ctx.ellipse(headR * 0.28, headR * 0.26, headR * 0.44, headR * 0.3, 0, 0, Math.PI * 2);
     ctx.fill();
-    drawEyePair(ctx, [[-headR * 0.14, -headR * 0.12], [headR * 0.42, -headR * 0.12]], headR * 0.14, options.blinkClosed, '#0F172A', isFierce);
-    ctx.fillStyle = '#FB7185';
+    drawEyePair(ctx, [[-headR * 0.14, -headR * 0.12], [headR * 0.42, -headR * 0.12]], headR * 0.14, options.blinkClosed, '#B45309', isFierce);
+    ctx.fillStyle = makeSphereGrad(ctx, headR * 0.42, headR * 0.12, headR * 0.14, '#FB7185', 0.25, -0.2);
     ctx.beginPath();
     ctx.ellipse(headR * 0.42, headR * 0.12, headR * 0.14, headR * 0.1, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (kind === 'elephant') {
-    // Huge flapping fan ear!
     ctx.save();
     ctx.translate(-headR * 0.55, -headR * 0.05);
     ctx.rotate(-0.15 + pose.wingFlap * 0.24);
-    ctx.fillStyle = '#94A3B8';
+    ctx.fillStyle = makeSphereGrad(ctx, -headR * 0.15, 0, headR * 0.95, '#94A3B8', 0.24, -0.26);
     ctx.beginPath();
     ctx.ellipse(-headR * 0.15, 0, headR * 0.68, headR * 0.95, 0.15, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#FCA5A5';
+    ctx.fillStyle = makeSphereGrad(ctx, -headR * 0.15, 0, headR * 0.62, '#FCA5A5', 0.16, -0.2);
     ctx.beginPath();
     ctx.ellipse(-headR * 0.15, 0, headR * 0.38, headR * 0.62, 0.15, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Elephant dome head
-    ctx.fillStyle = furMain;
+    ctx.fillStyle = makeSphereGrad(ctx, 0, 0, headR * 1.04, furMain, 0.26, -0.28);
     ctx.beginPath();
     ctx.arc(0, 0, headR * 1.04, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Ivory curved tusk
-    ctx.fillStyle = '#FFFBEB';
+    // Ivory curved tusk with soft bone gradient
+    ctx.fillStyle = makeCylinderGrad(ctx, headR * 0.55, headR * 0.12, headR * 1.28, headR * 0.55, '#FFFBEB', 0.15, -0.2);
     ctx.beginPath();
     ctx.moveTo(headR * 0.55, headR * 0.28);
     ctx.quadraticCurveTo(headR * 1.15, headR * 0.55, headR * 1.28, headR * 0.12);
@@ -1298,7 +1455,6 @@ export function drawDetailedAnimal2D(
     ctx.fill();
     ctx.stroke();
 
-    // Articulated curling trunk (trumpets up on Wave/Laugh, dips on Eat/Drink)
     const trunkCurl =
       options.activity === 'Wave' || options.activity === 'Laugh'
         ? -0.95 + Math.sin(t * 7) * 0.22
@@ -1308,7 +1464,7 @@ export function drawDetailedAnimal2D(
     ctx.save();
     ctx.translate(headR * 0.72, headR * 0.12);
     ctx.rotate(trunkCurl);
-    ctx.fillStyle = furMain;
+    ctx.fillStyle = makeCylinderGrad(ctx, 0, -headR * 0.2, headR * 0.9, headR * 0.75, furMain, 0.24, -0.26);
     ctx.beginPath();
     ctx.moveTo(0, -headR * 0.22);
     ctx.quadraticCurveTo(headR * 0.95, -headR * 0.1, headR * 0.95, headR * 0.78);
@@ -1321,7 +1477,6 @@ export function drawDetailedAnimal2D(
 
     drawEyePair(ctx, [[headR * 0.28, -headR * 0.14]], headR * 0.13, options.blinkClosed);
   } else if (kind === 'rabbit') {
-    // Tall floppy pink-lined bunny ears
     for (const [ex, ang] of [
       [-headR * 0.35, -0.18 + Math.sin(t * 5) * 0.06],
       [headR * 0.18, 0.1 + Math.sin(t * 5 + 0.5) * 0.06],
@@ -1329,7 +1484,7 @@ export function drawDetailedAnimal2D(
       ctx.save();
       ctx.translate(ex, -headR * 0.72);
       ctx.rotate(ang);
-      ctx.fillStyle = furMain;
+      ctx.fillStyle = makeCylinderGrad(ctx, -headR * 0.24, 0, headR * 0.24, 0, furMain, 0.15, -0.22);
       ctx.beginPath();
       ctx.ellipse(0, -headR * 0.85, headR * 0.24, headR * 0.95, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -1340,7 +1495,7 @@ export function drawDetailedAnimal2D(
       ctx.fill();
       ctx.restore();
     }
-    ctx.fillStyle = furMain;
+    ctx.fillStyle = makeSphereGrad(ctx, 0, 0, headR, furMain, 0.18, -0.22);
     ctx.beginPath();
     ctx.arc(0, 0, headR, 0, Math.PI * 2);
     ctx.fill();
@@ -1349,15 +1504,14 @@ export function drawDetailedAnimal2D(
     ctx.beginPath();
     ctx.arc(headR * 0.55, headR * 0.18, headR * 0.18, 0, Math.PI * 2);
     ctx.fill();
-    drawEyePair(ctx, [[-headR * 0.08, -headR * 0.1], [headR * 0.42, -headR * 0.1]], headR * 0.14, options.blinkClosed);
+    drawEyePair(ctx, [[-headR * 0.08, -headR * 0.1], [headR * 0.42, -headR * 0.1]], headR * 0.14, options.blinkClosed, '#BE185D');
     ctx.fillStyle = '#F472B6';
     ctx.beginPath();
     ctx.ellipse(headR * 0.56, headR * 0.12, headR * 0.13, headR * 0.09, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (kind === 'monkey') {
-    // Large cupped side monkey ears
     for (const ex of [-headR * 0.95, headR * 0.9]) {
-      ctx.fillStyle = furMain;
+      ctx.fillStyle = makeSphereGrad(ctx, ex, -headR * 0.05, headR * 0.36, furMain, 0.22, -0.24);
       ctx.beginPath();
       ctx.arc(ex, -headR * 0.05, headR * 0.36, 0, Math.PI * 2);
       ctx.fill();
@@ -1367,13 +1521,12 @@ export function drawDetailedAnimal2D(
       ctx.arc(ex, -headR * 0.05, headR * 0.2, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = furMain;
+    ctx.fillStyle = makeSphereGrad(ctx, 0, 0, headR, furMain, 0.26, -0.26);
     ctx.beginPath();
     ctx.arc(0, 0, headR, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    // Tan heart-shaped monkey face mask
-    ctx.fillStyle = '#FDE68A';
+    ctx.fillStyle = makeSphereGrad(ctx, headR * 0.14, headR * 0.18, headR * 0.72, '#FDE68A', 0.16, -0.16);
     ctx.beginPath();
     ctx.ellipse(headR * 0.14, headR * 0.18, headR * 0.72, headR * 0.58, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -1383,9 +1536,8 @@ export function drawDetailedAnimal2D(
     ctx.fill();
     drawEyePair(ctx, [[-headR * 0.08, -headR * 0.14], [headR * 0.38, -headR * 0.14]], headR * 0.14, options.blinkClosed);
   } else if (kind === 'horse') {
-    // Pointed horse ears + elongated snout + blaze stripe
-    ctx.fillStyle = furMain;
     for (const ex of [-headR * 0.38, headR * 0.18]) {
+      ctx.fillStyle = makeCylinderGrad(ctx, ex - headR * 0.18, -headR * 1.2, ex + headR * 0.2, -headR * 0.65, furMain, 0.22, -0.24);
       ctx.beginPath();
       ctx.moveTo(ex - headR * 0.18, -headR * 0.65);
       ctx.lineTo(ex, -headR * 1.25);
@@ -1394,12 +1546,11 @@ export function drawDetailedAnimal2D(
       ctx.fill();
       ctx.stroke();
     }
-    // Elongated equine head + muzzle
+    ctx.fillStyle = makeSphereGrad(ctx, headR * 0.28, headR * 0.12, headR * 1.15, furMain, 0.26, -0.26);
     ctx.beginPath();
     ctx.ellipse(headR * 0.28, headR * 0.12, headR * 1.15, headR * 0.68, 0.25, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    // White forehead blaze
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.ellipse(headR * 0.42, -headR * 0.06, headR * 0.48, headR * 0.13, 0.28, 0, Math.PI * 2);
@@ -1410,7 +1561,6 @@ export function drawDetailedAnimal2D(
     ctx.arc(headR * 1.08, headR * 0.18, headR * 0.1, 0, Math.PI * 2);
     ctx.fill();
   } else if (kind === 'deer') {
-    // Tall branched antlers!
     ctx.strokeStyle = '#78350F';
     ctx.lineWidth = Math.max(2.2, headR * 0.14);
     ctx.lineCap = 'round';
@@ -1426,14 +1576,14 @@ export function drawDetailedAnimal2D(
     }
     ctx.strokeStyle = '#1E293B';
     ctx.lineWidth = outlineW;
-    // Alert deer ears
-    ctx.fillStyle = furMain;
     for (const ex of [-headR * 0.62, headR * 0.45]) {
+      ctx.fillStyle = makeSphereGrad(ctx, ex, -headR * 0.56, headR * 0.34, furMain, 0.22, -0.22);
       ctx.beginPath();
       ctx.ellipse(ex, -headR * 0.56, headR * 0.34, headR * 0.16, ex < 0 ? -0.5 : 0.4, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
+    ctx.fillStyle = makeSphereGrad(ctx, headR * 0.18, headR * 0.05, headR * 0.98, furMain, 0.26, -0.25);
     ctx.beginPath();
     ctx.ellipse(headR * 0.18, headR * 0.05, headR * 0.98, headR * 0.68, 0.16, 0, Math.PI * 2);
     ctx.fill();
@@ -1444,9 +1594,8 @@ export function drawDetailedAnimal2D(
     ctx.arc(headR * 0.96, headR * 0.08, headR * 0.16, 0, Math.PI * 2);
     ctx.fill();
   } else if (kind === 'goat') {
-    // Curved ridged horns + chin goatee beard!
-    ctx.fillStyle = '#A8A29E';
     for (const hx of [-headR * 0.28, headR * 0.18]) {
+      ctx.fillStyle = makeCylinderGrad(ctx, hx - headR * 0.5, -headR * 1.5, hx + headR * 0.1, -headR * 0.65, '#A8A29E', 0.25, -0.28);
       ctx.beginPath();
       ctx.moveTo(hx - headR * 0.1, -headR * 0.68);
       ctx.quadraticCurveTo(hx - headR * 0.55, -headR * 1.55, hx - headR * 0.95, -headR * 1.25);
@@ -1455,13 +1604,12 @@ export function drawDetailedAnimal2D(
       ctx.fill();
       ctx.stroke();
     }
-    // Side goat ears
-    ctx.fillStyle = furMain;
+    ctx.fillStyle = makeSphereGrad(ctx, -headR * 0.72, -headR * 0.18, headR * 0.38, furMain, 0.16, -0.2);
     ctx.beginPath();
     ctx.ellipse(-headR * 0.72, -headR * 0.18, headR * 0.38, headR * 0.15, -0.35, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    // Goat snout + goatee beard
+    ctx.fillStyle = makeSphereGrad(ctx, headR * 0.18, headR * 0.04, headR * 0.96, furMain, 0.18, -0.22);
     ctx.beginPath();
     ctx.ellipse(headR * 0.18, headR * 0.04, headR * 0.96, headR * 0.74, 0.15, 0, Math.PI * 2);
     ctx.fill();
@@ -1474,15 +1622,14 @@ export function drawDetailedAnimal2D(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    drawEyePair(ctx, [[headR * 0.22, -headR * 0.14]], headR * 0.14, options.blinkClosed);
+    drawEyePair(ctx, [[headR * 0.22, -headR * 0.14]], headR * 0.14, options.blinkClosed, '#CA8A04');
     ctx.fillStyle = '#FB7185';
     ctx.beginPath();
     ctx.arc(headR * 0.92, headR * 0.1, headR * 0.12, 0, Math.PI * 2);
     ctx.fill();
   } else if (kind === 'bear') {
-    // Round bear ears + broad light snout
-    ctx.fillStyle = furMain;
     for (const ex of [-headR * 0.68, headR * 0.66]) {
+      ctx.fillStyle = makeSphereGrad(ctx, ex, -headR * 0.74, headR * 0.34, furMain, 0.24, -0.26);
       ctx.beginPath();
       ctx.arc(ex, -headR * 0.74, headR * 0.34, 0, Math.PI * 2);
       ctx.fill();
@@ -1491,13 +1638,13 @@ export function drawDetailedAnimal2D(
       ctx.beginPath();
       ctx.arc(ex, -headR * 0.74, headR * 0.16, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = furMain;
     }
+    ctx.fillStyle = makeSphereGrad(ctx, 0, 0, headR * 1.12, furMain, 0.26, -0.28);
     ctx.beginPath();
     ctx.arc(0, 0, headR * 1.12, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = furBelly;
+    ctx.fillStyle = makeSphereGrad(ctx, headR * 0.26, headR * 0.26, headR * 0.5, furBelly, 0.15, -0.15);
     ctx.beginPath();
     ctx.ellipse(headR * 0.26, headR * 0.26, headR * 0.5, headR * 0.38, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -1507,15 +1654,15 @@ export function drawDetailedAnimal2D(
     ctx.ellipse(headR * 0.42, headR * 0.12, headR * 0.18, headR * 0.12, 0, 0, Math.PI * 2);
     ctx.fill();
   } else {
-    // Dog, Cat, Cow distinct ears & heads
+    // Dog, Cat, Cow distinct 2.5D shaded heads
     if (kind === 'dog') {
-      ctx.fillStyle = '#78350F';
+      ctx.fillStyle = makeCylinderGrad(ctx, -headR * 0.9, -headR * 0.1, -headR * 0.4, -headR * 0.1, '#78350F', 0.22, -0.26);
       ctx.beginPath();
       ctx.ellipse(-headR * 0.7, -headR * 0.1, headR * 0.3, headR * 0.58, 0.34, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     } else if (kind === 'cow') {
-      ctx.fillStyle = '#FDE68A';
+      ctx.fillStyle = makeSphereGrad(ctx, 0, -headR * 0.85, headR * 0.24, '#FDE68A', 0.25, -0.2);
       for (const hx of [-headR * 0.55, headR * 0.55]) {
         ctx.beginPath();
         ctx.arc(hx, -headR * 0.85, headR * 0.22, 0, Math.PI * 2);
@@ -1523,9 +1670,8 @@ export function drawDetailedAnimal2D(
         ctx.stroke();
       }
     } else {
-      // Pointed cat ears with pink centers
-      ctx.fillStyle = furMain;
       for (const ex of [-headR * 0.54, headR * 0.48]) {
+        ctx.fillStyle = makeCylinderGrad(ctx, ex - headR * 0.28, -headR * 1.2, ex + headR * 0.3, -headR * 0.55, furMain, 0.24, -0.24);
         ctx.beginPath();
         ctx.moveTo(ex - headR * 0.28, -headR * 0.55);
         ctx.lineTo(ex, -headR * 1.28);
@@ -1540,17 +1686,16 @@ export function drawDetailedAnimal2D(
         ctx.lineTo(ex + headR * 0.16, -headR * 0.62);
         ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = furMain;
       }
     }
 
-    ctx.fillStyle = furMain;
+    ctx.fillStyle = makeSphereGrad(ctx, 0, 0, headR, furMain, 0.26, -0.24);
     ctx.beginPath();
     ctx.arc(0, 0, headR, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = furBelly;
+    ctx.fillStyle = makeSphereGrad(ctx, headR * 0.28, headR * 0.24, headR * 0.48, furBelly, 0.14, -0.14);
     ctx.beginPath();
     ctx.ellipse(headR * 0.28, headR * 0.24, headR * 0.48, headR * 0.32, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -1568,10 +1713,21 @@ export function drawDetailedAnimal2D(
       }
     }
 
-    drawEyePair(ctx, [[-headR * 0.14, -headR * 0.1], [headR * 0.42, -headR * 0.1]], headR * 0.13, options.blinkClosed);
+    drawEyePair(
+      ctx,
+      [[-headR * 0.14, -headR * 0.1], [headR * 0.42, -headR * 0.1]],
+      headR * 0.13,
+      options.blinkClosed,
+      kind === 'cat' ? '#16A34A' : '#3B2314'
+    );
     ctx.fillStyle = kind === 'cat' ? '#FB7185' : '#1E293B';
     ctx.beginPath();
     ctx.ellipse(headR * 0.42, headR * 0.14, headR * 0.14, headR * 0.09, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Nose specular glint
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.beginPath();
+    ctx.arc(headR * 0.39, headR * 0.12, headR * 0.032, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -1600,7 +1756,6 @@ export function drawDetailedAnimal2D(
         ctx.fill();
       }
     } else if (kind === 'dog' && (options.activity === 'Run' || options.activity === 'Walk')) {
-      // Cute pink panting tongue
       ctx.fillStyle = '#FB7185';
       ctx.beginPath();
       ctx.ellipse(headR * 0.44, headR * 0.44, headR * 0.1, headR * 0.16, 0.15, 0, Math.PI * 2);
@@ -1611,7 +1766,7 @@ export function drawDetailedAnimal2D(
   ctx.restore(); // end head
   ctx.restore(); // end torso group
 
-  // Front-side legs
+  // Front-side legs (brighter 2.5D shading)
   drawLegPill(ctx, -bodyW * 0.18, -legLen, pose.legBR, legW, legLen, furMain, outlineW, hoofColor);
   drawLegPill(ctx, bodyW * 0.36, -legLen, pose.legFR, legW, legLen, furMain, outlineW, hoofColor);
 

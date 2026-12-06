@@ -60,6 +60,7 @@ import { getBackgroundThumbnailDataUrl } from '../canvas2d/backgrounds2d';
 import { getActor2DThumbnailDataUrl, preloadCustomSpriteImage } from '../canvas2d/characters2d';
 import { MicRecordingSession, startMicRecording } from '../utils/audioManager';
 import {
+  AiCharacterMode,
   AiCreatedCharacterResult,
   requestAiCreatedCharacter,
 } from '../utils/aiCharacterMaker';
@@ -298,6 +299,7 @@ export function BottomDock({
   );
   const [customSpriteName, setCustomSpriteName] = useState<string>('');
   const [aiCharPrompt, setAiCharPrompt] = useState<string>('');
+  const [aiCharMode, setAiCharMode] = useState<AiCharacterMode>('rig');
   const [aiRefImage, setAiRefImage] = useState<string | null>(null);
   const [isCreatingAiChar, setIsCreatingAiChar] = useState<boolean>(false);
   const [aiCharError, setAiCharError] = useState<string | null>(null);
@@ -450,7 +452,7 @@ export function BottomDock({
     setAiCharError(null);
     setIsCreatingAiChar(true);
     try {
-      const created = await requestAiCreatedCharacter(clean, aiRefImage);
+      const created = await requestAiCreatedCharacter(clean, aiRefImage, aiCharMode);
       onSpawnAiCharacter(created);
       setAiCharPrompt('');
       setAiRefImage(null);
@@ -601,7 +603,7 @@ export function BottomDock({
     });
     const finalEnd = out[out.length - 1]?.endTime ?? scene.duration;
     if (finalEnd > scene.duration) {
-      onUpdateScene({ duration: Math.min(30, Number(finalEnd.toFixed(1))) });
+      onUpdateScene({ duration: Math.min(60, Number(finalEnd.toFixed(1))) });
     }
     return out;
   };
@@ -688,7 +690,7 @@ export function BottomDock({
       };
       const nextSteps = [...existing, nextStep];
       if (newEnd > scene.duration) {
-        onUpdateScene({ duration: Math.min(30, Number(newEnd.toFixed(1))) });
+        onUpdateScene({ duration: Math.min(60, Number(newEnd.toFixed(1))) });
       }
       onUpdateActor(selectedActor.id, {
         steps: nextSteps,
@@ -968,6 +970,39 @@ export function BottomDock({
                       </div>
                     )}
 
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Model Type:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAiCharMode('rig')}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                          aiCharMode === 'rig'
+                            ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm'
+                            : 'bg-[#0D1322] text-slate-300 border-white/15 hover:border-violet-400/45'
+                        }`}
+                      >
+                        🎭 Animated 2.5D Rig
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiCharMode('sprite')}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                          aiCharMode === 'sprite'
+                            ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm'
+                            : 'bg-[#0D1322] text-slate-300 border-white/15 hover:border-violet-400/45'
+                        }`}
+                      >
+                        🎨 AI Painted Sprite
+                      </button>
+                      <span className="text-[10px] text-slate-400 hidden sm:inline">
+                        {aiCharMode === 'rig'
+                          ? 'Full lip-sync, walk cycle & facial expressions'
+                          : 'Unique illustrated Pixar-style sprite cutout'}
+                      </span>
+                    </div>
+
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                       <input
                         type="text"
@@ -979,7 +1014,7 @@ export function BottomDock({
                             void handleGenerateAiCharacter();
                           }
                         }}
-                        placeholder="e.g. লাল শাড়ি পরা গ্রাম্য মহিলা, Giant Grey Elephant, or Royal Bengal Tiger..."
+                        placeholder="e.g. লাল শাড়ি পরা গ্রাম্য বধূ, কালো স্যুট ও চশমা পরা গোয়েন্দা, or Royal Bengal Tiger..."
                         maxLength={220}
                         className="flex-1 min-h-[40px] px-3 rounded-xl bg-[#080B12] border border-violet-400/40 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
                       />
@@ -992,12 +1027,16 @@ export function BottomDock({
                         {isCreatingAiChar ? (
                           <>
                             <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>Creating...</span>
+                            <span>{aiCharMode === 'sprite' ? 'Painting...' : 'Creating...'}</span>
                           </>
                         ) : (
                           <>
                             <Sparkles className="w-4 h-4" />
-                            <span>✨ Create Model with AI</span>
+                            <span>
+                              {aiCharMode === 'sprite'
+                                ? '🎨 Paint Sprite with AI'
+                                : '✨ Create Model with AI'}
+                            </span>
                           </>
                         )}
                       </button>
@@ -1014,10 +1053,11 @@ export function BottomDock({
                         Try:
                       </span>
                       {[
-                        'লাল শাড়ি পরা গ্রাম্য মহিলা',
-                        'বড় ধূসর হাতি',
+                        'লাল শাড়ি পরা গ্রাম্য বধূ',
+                        'সাদা দাড়িওয়ালা দাদু লাঠি হাতে',
+                        'কালো স্যুট ও চশমা পরা গোয়েন্দা',
                         'Royal Bengal Tiger',
-                        'সাদা দাড়িওয়ালা বৃদ্ধ দাদু লাঠি হাতে',
+                        'বড় ধূসর হাতি',
                       ].map((sample) => (
                         <button
                           key={sample}
@@ -1265,15 +1305,15 @@ export function BottomDock({
                     </span>
                     <input
                       type="range"
-                      min={2}
-                      max={30}
+                      min={1}
+                      max={60}
                       step={1}
                       value={scene.duration}
                       onChange={(e) =>
                         onUpdateScene({ duration: Number(e.target.value) })
                       }
                       aria-label="Scene length seconds"
-                      className="w-20 accent-amber-500 cursor-pointer"
+                      className="w-24 accent-amber-500 cursor-pointer"
                     />
                   </div>
                 </div>

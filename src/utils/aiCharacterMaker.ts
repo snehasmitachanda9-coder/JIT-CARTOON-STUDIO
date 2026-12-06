@@ -5,21 +5,28 @@ import {
   CustomCharacterRig2D,
   HAND_ITEMS_META,
   RigAgeGroup,
+  RigBodyBuild,
+  RigEyeShape,
   RigEyewear,
   RigFacialHair,
   RigGenderStyle,
   RigHairStyle,
   RigHeadShape,
   RigHeadwear,
+  RigNeckwear,
   RigOutfitStyle,
+  RigVeilStyle,
 } from '../types/studio2d';
+
+export type AiCharacterMode = 'rig' | 'sprite';
 
 export interface AiCreatedCharacterResult {
   name: string;
   kind: Exclude<Character2DKind, 'customSprite'>;
   appearance: CustomCharacterRig2D;
+  customImageUrl?: string;
   handItem: ActorHandItem2D | null;
-  source: 'gemini' | 'local';
+  source: 'gemini' | 'gemini-image' | 'local';
 }
 
 const VALID_GENDERS = new Set<RigGenderStyle>(['male', 'female', 'neutral']);
@@ -90,6 +97,7 @@ const VALID_KINDS = new Set<Exclude<Character2DKind, 'customSprite'>>([
   'kid',
   'baby',
   'grandfather',
+  'grandmother',
   'superhero',
   'princess',
   'monster',
@@ -113,6 +121,23 @@ const VALID_KINDS = new Set<Exclude<Character2DKind, 'customSprite'>>([
   'bird',
   'fish',
 ]);
+const VALID_BODY_BUILDS = new Set<RigBodyBuild>([
+  'slim',
+  'average',
+  'athletic',
+  'stout',
+  'elder',
+]);
+const VALID_VEIL_STYLES = new Set<RigVeilStyle>(['none', 'ghomta', 'dupatta']);
+const VALID_NECKWEARS = new Set<RigNeckwear>([
+  'none',
+  'tie',
+  'bowtie',
+  'scarf',
+  'goldNecklace',
+  'stethoscope',
+]);
+const VALID_EYE_SHAPES = new Set<RigEyeShape>(['round', 'almond', 'wise']);
 const VALID_HAND_ITEMS = new Set<string>(HAND_ITEMS_META.map((h) => h.id));
 
 function sanitizeHexColor(val: unknown, fallback: string): string {
@@ -249,13 +274,14 @@ export function generateLocalRiggedCharacter(prompt: string): AiCreatedCharacter
   }
 
   const isElder =
-    /\b(old|elder|elderly|grandpa|grandfather|grandma|grandmother|aged|senior)\b|বৃদ্ধ|দাদু|দাদা|ঠাকুরদা|বুড়ো|বুড়ো|দাদি|ঠাকুমা/.test(
+    /\b(old|elder|elderly|grandpa|grandfather|grandma|grandmother|aged|senior)\b|বৃদ্ধ|বৃদ্ধা|দাদু|দাদা|ঠাকুরদা|বুড়ো|বুড়ো|দাদি|দাদী|ঠাকুমা|নানি|নানী/.test(
       s
     );
   const isKid = /\b(kid|child|little|boyhood|schoolboy|schoolgirl)\b|বাচ্চা|শিশু|খোকা|খুকি/.test(s);
   const isBaby = /\b(baby|toddler|infant)\b|শিশু|খোকন/.test(s) && /\bbaby|toddler|infant\b/.test(s);
+  const isBride = /\b(bride|bridal|wedding)\b|বধূ|নববধূ|কনে/.test(s);
   const isFemale =
-    /\b(woman|lady|female|girl|wife|mother|mom|aunt|grandma|grandmother|nurse|princess|saree|frock|bride)\b|মহিলা|নারী|মেয়ে|মেয়ে|মা|কাকি|মাসি|শাড়ি|শাড়ি|ফ্রক|রাজকন্যা|বধূ/.test(
+    /\b(woman|lady|female|girl|wife|mother|mom|aunt|grandma|grandmother|nurse|princess|saree|frock|bride)\b|মহিলা|নারী|মেয়ে|মেয়ে|মা|কাকি|মাসি|শাড়ি|শাড়ি|ফ্রক|রাজকন্যা|বধূ|দাদি|দাদী|ঠাকুমা|নানি|নানী|বৃদ্ধা/.test(
       s
     );
 
@@ -266,13 +292,13 @@ export function generateLocalRiggedCharacter(prompt: string): AiCreatedCharacter
   const isChef = /\b(chef|cook|baker)\b|রাঁধুনি|বাবুর্চি/.test(s);
   const isFarmer = /\b(farmer|peasant|villager|gardener)\b|কৃষক|চাষি|চাষী/.test(s);
   const isPrincess = /\b(princess|queen|royal|king)\b|রাজকন্যা|রানী|রাণী|রাজা/.test(s);
-  const isVillager = /\b(village|villager|rural)\b|গ্রাম্য|গ্রামের/.test(s);
+  const isVillager = /\b(village|villager|rural)\b|গ্রাম্য|গ্রামের/.test(s) || isBride;
   const isStudent = /\b(student|school|college)\b|ছাত্র|ছাত্রী|স্কুল/.test(s);
   const isTeacher = /\b(teacher|professor|sir|madam)\b|শিক্ষক|শিক্ষিকা/.test(s);
 
-  const wantsSaree = /\b(saree|sari)\b|শাড়ি|শাড়ি/.test(s);
+  const wantsSaree = /\b(saree|sari)\b|শাড়ি|শাড়ি/.test(s) || isBride;
   const wantsPanjabi = /\b(panjabi|kurta|dhuti|dhoti)\b|পাঞ্জাবি|ধুতি/.test(s);
-  const wantsCoat = /\b(coat|trench|overcoat|jacket|detective)\b|কোট|জ্যাকেট/.test(s);
+  const wantsCoat = /\b(coat|trench|overcoat|jacket)\b|কোট|জ্যাকেট/.test(s);
   const wantsSuit = /\b(suit|blazer|businessman|office|formal)\b|সুট|স্যুট|ব্লেজার/.test(s);
   const wantsFrock = /\b(frock|dress|skirt|gown)\b|ফ্রক|জামা/.test(s);
 
@@ -293,9 +319,9 @@ export function generateLocalRiggedCharacter(prompt: string): AiCreatedCharacter
 
   if (wantsSaree) {
     outfitStyle = 'saree';
-    kind = isVillager ? 'villagerWoman' : 'teacherFemale';
-    defaultPrimary = '#DC2626';
-    defaultSecondary = '#7F1D1D';
+    kind = isElder ? 'grandmother' : isVillager ? 'villagerWoman' : 'teacherFemale';
+    defaultPrimary = isBride ? '#DC2626' : isElder ? '#E2E8F0' : '#DC2626';
+    defaultSecondary = isBride ? '#991B1B' : isElder ? '#94A3B8' : '#7F1D1D';
     defaultTrim = '#FACC15';
   } else if (wantsPanjabi) {
     outfitStyle = 'panjabi';
@@ -303,10 +329,16 @@ export function generateLocalRiggedCharacter(prompt: string): AiCreatedCharacter
     defaultPrimary = '#F8FAFC';
     defaultSecondary = '#E2E8F0';
     defaultTrim = '#D97706';
-  } else if (isDetective || wantsCoat) {
-    outfitStyle = 'trenchCoat';
+  } else if (isDetective) {
+    outfitStyle = wantsSuit && !wantsCoat ? 'suit' : 'trenchCoat';
     kind = 'businessman';
     defaultPrimary = '#1F2937';
+    defaultSecondary = '#111827';
+    defaultTrim = '#F59E0B';
+  } else if (wantsCoat) {
+    outfitStyle = 'trenchCoat';
+    kind = 'businessman';
+    defaultPrimary = '#374151';
     defaultSecondary = '#111827';
     defaultTrim = '#F59E0B';
   } else if (isPolice) {
@@ -364,11 +396,19 @@ export function generateLocalRiggedCharacter(prompt: string): AiCreatedCharacter
     defaultSecondary = '#0F172A';
     defaultTrim = '#EF4444';
   } else if (wantsFrock || isFemale) {
-    outfitStyle = isVillager ? 'saree' : 'frock';
-    kind = isVillager ? 'villagerWoman' : 'girl';
-    defaultPrimary = '#EC4899';
-    defaultSecondary = '#9D174D';
-    defaultTrim = '#FDE68A';
+    if (isElder) {
+      outfitStyle = 'saree';
+      kind = 'grandmother';
+      defaultPrimary = '#E2E8F0';
+      defaultSecondary = '#94A3B8';
+      defaultTrim = '#B45309';
+    } else {
+      outfitStyle = isVillager ? 'saree' : 'frock';
+      kind = isVillager ? 'villagerWoman' : 'girl';
+      defaultPrimary = '#EC4899';
+      defaultSecondary = '#9D174D';
+      defaultTrim = '#FDE68A';
+    }
   } else if (isElder) {
     outfitStyle = 'panjabi';
     kind = 'grandfather';
@@ -389,9 +429,11 @@ export function generateLocalRiggedCharacter(prompt: string): AiCreatedCharacter
 
   // Hair & facial hair cues
   let hairStyle: RigHairStyle = isFemale
-    ? isVillager || wantsSaree
-      ? 'bun'
-      : 'long'
+    ? isElder
+      ? 'elderWhite'
+      : isVillager || wantsSaree
+        ? 'bun'
+        : 'long'
     : isElder
       ? 'elderWhite'
       : 'parted';
@@ -456,10 +498,43 @@ export function generateLocalRiggedCharacter(prompt: string): AiCreatedCharacter
         ? '#C68B59'
         : '#F4C6A0';
 
-  const bindi = isFemale && (wantsSaree || isVillager || /টিপ|bindi/.test(s));
+  const bindi = isFemale && (wantsSaree || isVillager || isBride || /টিপ|bindi/.test(s));
+
+  const bodyBuild: RigBodyBuild = isElder
+    ? 'elder'
+    : /\b(muscular|strong|athletic|hero|detective)\b|শক্তিশালী|গোয়েন্দা|গোয়েন্দা/.test(s)
+      ? 'athletic'
+      : /\b(fat|chubby|heavy|stout|chef)\b|মোটা/.test(s)
+        ? 'stout'
+        : isFemale || isKid
+          ? 'slim'
+          : 'average';
+
+  const veilStyle: RigVeilStyle =
+    isFemale &&
+    (isBride ||
+      /\b(ghomta|veil|odhna|dupatta|orna)\b|ঘোমটা|বধূ|ওড়না|ওড়না/.test(s) ||
+      (wantsSaree && isVillager))
+      ? /\b(dupatta|orna)\b|ওড়না|ওড়না/.test(s)
+        ? 'dupatta'
+        : 'ghomta'
+      : 'none';
+
+  const neckwear: RigNeckwear = isDoctor
+    ? 'stethoscope'
+    : isBride || (isFemale && (wantsSaree || /\b(necklace|jewelry|jewellery|gold)\b|গয়না|গহনা|হার/.test(s)))
+      ? 'goldNecklace'
+      : isDetective || wantsSuit
+        ? 'tie'
+        : isElder && !isFemale
+          ? 'scarf'
+          : 'none';
+
+  const eyeShape: RigEyeShape = isElder ? 'wise' : isFemale ? 'almond' : 'round';
+  const wrinkles = isElder;
 
   let handItem = detectHandItem(clean);
-  if (!handItem && isElder && /\b(stick|cane)\b|লাঠি/.test(s)) {
+  if (!handItem && isElder && !isFemale && /\b(stick|cane)\b|লাঠি/.test(s)) {
     handItem = { id: 'stick', label: 'Stick', scale: 1, rotationDeg: 0 };
   }
 
@@ -480,11 +555,17 @@ export function generateLocalRiggedCharacter(prompt: string): AiCreatedCharacter
     shoeColor: '#1E293B',
     bindi,
     heightScale: ageGroup === 'elder' ? 0.98 : ageGroup === 'kid' ? 0.86 : 1,
+    bodyBuild,
+    veilStyle,
+    neckwear,
+    wrinkles,
+    eyeShape,
   };
 
   let name = '';
   if (isDetective) name = isBangla ? 'গোয়েন্দা' : 'Detective';
   else if (isElder) name = isFemale ? (isBangla ? 'দাদি' : 'Grandma') : isBangla ? 'বৃদ্ধ দাদু' : 'Grandpa';
+  else if (isBride) name = isBangla ? 'গ্রাম্য বধূ' : 'Village Bride';
   else if (wantsSaree && isVillager) name = isBangla ? 'গ্রাম্য মহিলা' : 'Village Lady';
   else if (wantsSaree) name = isBangla ? 'শাড়ি পরা মহিলা' : 'Saree Lady';
   else if (isPolice) name = isBangla ? 'পুলিশ অফিসার' : 'Police Officer';
@@ -541,16 +622,150 @@ function sanitizeRig(rawApp: unknown, fallback: CustomCharacterRig2D): CustomCha
       typeof a.heightScale === 'number' && Number.isFinite(a.heightScale)
         ? Math.max(0.65, Math.min(1.4, a.heightScale))
         : fallback.heightScale,
+    bodyBuild: VALID_BODY_BUILDS.has(a.bodyBuild as RigBodyBuild)
+      ? (a.bodyBuild as RigBodyBuild)
+      : fallback.bodyBuild,
+    veilStyle: VALID_VEIL_STYLES.has(a.veilStyle as RigVeilStyle)
+      ? (a.veilStyle as RigVeilStyle)
+      : fallback.veilStyle,
+    neckwear: VALID_NECKWEARS.has(a.neckwear as RigNeckwear)
+      ? (a.neckwear as RigNeckwear)
+      : fallback.neckwear,
+    wrinkles: typeof a.wrinkles === 'boolean' ? a.wrinkles : fallback.wrinkles,
+    eyeShape: VALID_EYE_SHAPES.has(a.eyeShape as RigEyeShape)
+      ? (a.eyeShape as RigEyeShape)
+      : fallback.eyeShape,
   };
+}
+
+/**
+ * Edge-connected offscreen canvas transparency key for AI-generated studio sprites
+ * rendered on a solid white backdrop. Falls back cleanly if canvas APIs are absent.
+ */
+export async function stripWhiteStudioBackdrop(dataUrl: string): Promise<string> {
+  if (typeof document === 'undefined' || !dataUrl.startsWith('data:image/')) {
+    return dataUrl;
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = Math.min(560, img.naturalWidth || 512);
+        const h = Math.min(560, img.naturalHeight || 512);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const imageData = ctx.getImageData(0, 0, w, h);
+        const d = imageData.data;
+
+        const isNearWhite = (idx: number) => {
+          const r = d[idx];
+          const g = d[idx + 1];
+          const b = d[idx + 2];
+          return r >= 232 && g >= 232 && b >= 232 && Math.max(r, g, b) - Math.min(r, g, b) <= 24;
+        };
+
+        // Flood-fill from outer border pixels so interior whites (eyes/teeth/shirts) stay intact!
+        const visited = new Uint8Array(w * h);
+        const queue = new Int32Array(w * h);
+        let head = 0;
+        let tail = 0;
+
+        const enqueue = (x: number, y: number) => {
+          if (x < 0 || y < 0 || x >= w || y >= h) return;
+          const p = y * w + x;
+          if (visited[p]) return;
+          if (!isNearWhite(p * 4)) return;
+          visited[p] = 1;
+          queue[tail++] = p;
+        };
+
+        for (let x = 0; x < w; x++) {
+          enqueue(x, 0);
+          enqueue(x, h - 1);
+        }
+        for (let y = 1; y < h - 1; y++) {
+          enqueue(0, y);
+          enqueue(w - 1, y);
+        }
+
+        while (head < tail) {
+          const p = queue[head++];
+          d[p * 4 + 3] = 0;
+          const x = p % w;
+          const y = (p - x) / w;
+          if (x > 0) enqueue(x - 1, y);
+          if (x + 1 < w) enqueue(x + 1, y);
+          if (y > 0) enqueue(x, y - 1);
+          if (y + 1 < h) enqueue(x, y + 1);
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+        resolve(canvas.toDataURL('image/png'));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
 }
 
 export async function requestAiCreatedCharacter(
   prompt: string,
-  referenceImageDataUrl?: string | null
+  referenceImageDataUrl?: string | null,
+  mode: AiCharacterMode = 'rig'
 ): Promise<AiCreatedCharacterResult> {
   const cleanPrompt =
     prompt.trim() || (referenceImageDataUrl ? 'Character from reference photo' : 'Hero');
   const local = generateLocalRiggedCharacter(cleanPrompt);
+
+  if (mode === 'sprite') {
+    const spriteController = new AbortController();
+    const spriteTimer = window.setTimeout(() => spriteController.abort(), 28000);
+    try {
+      const spriteRes = await fetch('/api/ai/create-character-sprite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: spriteController.signal,
+        body: JSON.stringify({
+          prompt: cleanPrompt,
+          ...(referenceImageDataUrl ? { referenceImageDataUrl } : {}),
+        }),
+      });
+      if (spriteRes.ok) {
+        const sData = (await spriteRes.json().catch(() => null)) as {
+          imageDataUrl?: string;
+          name?: string;
+        } | null;
+        if (typeof sData?.imageDataUrl === 'string' && sData.imageDataUrl.startsWith('data:image/')) {
+          const cleanSpriteUrl = await stripWhiteStudioBackdrop(sData.imageDataUrl);
+          return {
+            name:
+              typeof sData.name === 'string' && sData.name.trim()
+                ? sData.name.trim().slice(0, 24)
+                : local.name,
+            kind: local.kind,
+            appearance: local.appearance,
+            customImageUrl: cleanSpriteUrl,
+            handItem: null,
+            source: 'gemini-image',
+          };
+        }
+      }
+    } catch {
+      // Fall through seamlessly to structured AI 2.5D Rig + local generator
+    } finally {
+      window.clearTimeout(spriteTimer);
+    }
+  }
+
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), referenceImageDataUrl ? 14000 : 9000);
 

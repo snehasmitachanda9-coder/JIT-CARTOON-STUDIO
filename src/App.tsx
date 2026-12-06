@@ -432,7 +432,7 @@ export function App() {
 
   // Total timeline duration & active scene/local time resolution
   const totalDuration = useMemo(
-    () => scenes.reduce((acc, s) => acc + Math.max(2, s.duration), 0),
+    () => scenes.reduce((acc, s) => acc + Math.max(1, s.duration), 0),
     [scenes]
   );
 
@@ -440,7 +440,7 @@ export function App() {
     let acc = 0;
     return scenes.map((sc) => {
       const start = acc;
-      const dur = Math.max(2, sc.duration);
+      const dur = Math.max(1, sc.duration);
       acc += dur;
       return { id: sc.id, start, end: acc, scene: sc };
     });
@@ -925,13 +925,25 @@ export function App() {
       const offset = (activeScene.actors.length % 4) * 0.08 - 0.12;
       const x = Math.max(0.18, Math.min(0.82, 0.5 + offset));
       const y = BACKGROUND_META[activeScene.backgroundId]?.groundY ?? 0.84;
-      const actor = makeActor('character', created.kind, x, y, activeScene.duration, {
-        name: created.name,
-        appearance: created.appearance,
-        accentColor: created.appearance.primaryColor,
-        handItem: created.handItem,
-        activity: 'Idle',
-      });
+      if (created.customImageUrl) {
+        preloadCustomSpriteImage(created.customImageUrl);
+      }
+      const actor = makeActor(
+        'character',
+        created.customImageUrl ? 'customSprite' : created.kind,
+        x,
+        y,
+        activeScene.duration,
+        {
+          name: created.name,
+          ...(created.customImageUrl
+            ? { customImageUrl: created.customImageUrl }
+            : { appearance: created.appearance }),
+          accentColor: created.appearance.primaryColor,
+          handItem: created.handItem,
+          activity: 'Idle',
+        }
+      );
       commitScenes((prev) =>
         prev.map((sc) =>
           sc.id === activeScene.id
@@ -941,7 +953,11 @@ export function App() {
       );
       setSelection({ kind: 'actor', actorId: actor.id });
       setActiveTab('action');
-      pushNotice(`Created AI Character "${created.name}"`);
+      pushNotice(
+        created.customImageUrl
+          ? `Created AI Sprite "${created.name}"`
+          : `Created AI Character "${created.name}"`
+      );
     },
     [activeScene, commitScenes, pushNotice]
   );
@@ -1182,16 +1198,97 @@ export function App() {
   const handleUpdateActorTiming = useCallback(
     (actorId: string, startTime: number, endTime: number) => {
       setScenes((prev) =>
-        prev.map((sc) =>
-          sc.id === activeScene.id
-            ? {
-                ...sc,
-                actors: sc.actors.map((a) =>
-                  a.id === actorId ? { ...a, startTime, endTime } : a
-                ),
+        prev.map((sc) => {
+          if (sc.id !== activeScene.id) return sc;
+          const nextStart = Math.max(0, Math.min(sc.duration - 0.5, startTime));
+          const nextEnd = Math.max(nextStart + 0.5, Math.min(sc.duration, endTime));
+          const nextSpan = Math.max(0.5, nextEnd - nextStart);
+          return {
+            ...sc,
+            actors: sc.actors.map((a) => {
+              if (a.id !== actorId) return a;
+              let nextSteps = a.steps;
+              if (a.steps && a.steps.length > 0) {
+                const origStart = a.startTime ?? 0;
+                const origEnd = Math.max(origStart + 0.1, a.endTime ?? sc.duration);
+                const origSpan = Math.max(0.1, origEnd - origStart);
+                nextSteps = a.steps.map((st) => {
+                  const u0 = (st.startTime - origStart) / origSpan;
+                  const u1 = (st.endTime - origStart) / origSpan;
+                  const s0 = Number((nextStart + u0 * nextSpan).toFixed(2));
+                  const s1 = Number(Math.max(s0 + 0.1, nextStart + u1 * nextSpan).toFixed(2));
+                  return { ...st, startTime: s0, endTime: s1 };
+                });
               }
-            : sc
-        )
+              return { ...a, startTime: nextStart, endTime: nextEnd, steps: nextSteps };
+            }),
+          };
+        })
+      );
+    },
+    [activeScene.id]
+  );
+
+  const handleUpdateSceneDuration = useCallback(
+    (sceneId: string, nextDurationRaw: number, commit = true) => {
+      const nextDur = Math.max(1, Math.min(60, Math.round(nextDurationRaw * 10) / 10));
+      const updater = (prev: Scene2D[]) =>
+        prev.map((sc) => {
+          if (sc.id !== sceneId) return sc;
+          const oldDur = Math.max(1, sc.duration);
+          const adjustedActors = sc.actors.map((a) => {
+            const stretchedToEnd = a.endTime >= oldDur - 0.15;
+            const nextStart = Math.min(a.startTime, Math.max(0, nextDur - 0.5));
+            const nextEnd = stretchedToEnd
+              ? nextDur
+              : Math.max(nextStart + 0.5, Math.min(nextDur, a.endTime));
+            let nextSteps = a.steps;
+            if (a.steps && a.steps.length > 0 && stretchedToEnd) {
+              const origStart = a.startTime ?? 0;
+              const origSpan = Math.max(0.1, (a.endTime ?? oldDur) - origStart);
+              const nextSpan = Math.max(0.5, nextEnd - nextStart);
+              nextSteps = a.steps.map((st) => {
+                const u0 = (st.startTime - origStart) / origSpan;
+                const u1 = (st.endTime - origStart) / origSpan;
+                const s0 = Number((nextStart + u0 * nextSpan).toFixed(2));
+                const s1 = Number(Math.max(s0 + 0.1, nextStart + u1 * nextSpan).toFixed(2));
+                return { ...st, startTime: s0, endTime: s1 };
+              });
+            }
+            return { ...a, startTime: nextStart, endTime: nextEnd, steps: nextSteps };
+          });
+          return { ...sc, duration: nextDur, actors: adjustedActors };
+        });
+
+      if (commit) {
+        commitScenes(updater);
+      } else {
+        setScenes(updater);
+      }
+    },
+    [commitScenes]
+  );
+
+  const handleUpdateDialogueTurnTiming = useCallback(
+    (turnId: string, startTime: number, endTime: number) => {
+      setScenes((prev) =>
+        prev.map((sc) => {
+          if (sc.id !== activeScene.id || !sc.dialogueTurns) return sc;
+          const nextStart = Math.max(0, Math.min(sc.duration - 0.5, startTime));
+          const nextEnd = Math.max(nextStart + 0.5, Math.min(sc.duration, endTime));
+          return {
+            ...sc,
+            dialogueTurns: sc.dialogueTurns.map((t) =>
+              t.id === turnId
+                ? {
+                    ...t,
+                    startTime: Number(nextStart.toFixed(2)),
+                    endTime: Number(nextEnd.toFixed(2)),
+                  }
+                : t
+            ),
+          };
+        })
       );
     },
     [activeScene.id]
@@ -1565,7 +1662,7 @@ export function App() {
     }
 
     const exportTotalDur = preparedScenes.reduce(
-      (acc, s) => acc + Math.max(2, s.duration),
+      (acc, s) => acc + Math.max(1, s.duration),
       0
     );
     const cuedExportTurns = new Set<string>();
@@ -1734,7 +1831,7 @@ export function App() {
           const idx = scenes.findIndex((s) => s.id === existing.id);
           targetStartTime = scenes
             .slice(0, Math.max(0, idx))
-            .reduce((acc, s) => acc + Math.max(2, s.duration), 0);
+            .reduce((acc, s) => acc + Math.max(1, s.duration), 0);
           commitScenes((prev) =>
             prev.map((sc) => (sc.id === existing.id ? nextScene : sc))
           );
@@ -2049,6 +2146,8 @@ export function App() {
         onRebuildSceneSame={handleRebuildSceneSame}
         onEditAndRebuildScene={handleEditAndRebuildScene}
         onUpdateActorTiming={handleUpdateActorTiming}
+        onUpdateSceneDuration={handleUpdateSceneDuration}
+        onUpdateDialogueTurnTiming={handleUpdateDialogueTurnTiming}
         onTogglePlayStory={togglePlayStory}
         onStopPlayback={stopPlayback}
       />

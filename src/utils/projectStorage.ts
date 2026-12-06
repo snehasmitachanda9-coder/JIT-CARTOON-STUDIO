@@ -110,7 +110,7 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
         : 'village';
     const dur =
       typeof s.duration === 'number' && Number.isFinite(s.duration)
-        ? Math.max(2, Math.min(180, s.duration))
+        ? Math.max(1, Math.min(180, s.duration))
         : 6;
 
     const actors: SceneActor2D[] = Array.isArray(s.actors)

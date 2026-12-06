@@ -47,7 +47,15 @@ export function guessPersonaFromActor(actor?: SceneActor2D | null): VoicePersona
   const ageGroup = actor.appearance?.ageGroup;
   const genderStyle = actor.appearance?.genderStyle;
 
-  if (ageGroup === 'elder' || k === 'grandfather' || facialHair === 'whiteBeard') {
+  if (
+    ageGroup === 'elder' ||
+    k === 'grandfather' ||
+    k === 'grandmother' ||
+    facialHair === 'whiteBeard'
+  ) {
+    if (k === 'grandmother' || genderStyle === 'female') {
+      return 'elder';
+    }
     return 'elder';
   }
   if (ageGroup === 'baby' || ageGroup === 'kid' || k === 'baby' || k === 'kid') {

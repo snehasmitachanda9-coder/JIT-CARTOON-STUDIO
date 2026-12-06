@@ -33,6 +33,7 @@ export type Character2DKind =
   | 'kid'
   | 'baby'
   | 'grandfather'
+  | 'grandmother'
   | 'superhero'
   | 'princess'
   | 'monster'
@@ -339,6 +340,17 @@ export type RigOutfitStyle =
   | 'royalGown'
   | 'superhero';
 
+export type RigBodyBuild = 'slim' | 'average' | 'athletic' | 'stout' | 'elder';
+export type RigVeilStyle = 'none' | 'ghomta' | 'dupatta';
+export type RigNeckwear =
+  | 'none'
+  | 'tie'
+  | 'bowtie'
+  | 'scarf'
+  | 'goldNecklace'
+  | 'stethoscope';
+export type RigEyeShape = 'round' | 'almond' | 'wise';
+
 export interface CustomCharacterRig2D {
   genderStyle: RigGenderStyle;
   ageGroup: RigAgeGroup;
@@ -356,6 +368,11 @@ export interface CustomCharacterRig2D {
   shoeColor: string;
   bindi?: boolean;
   heightScale?: number;
+  bodyBuild?: RigBodyBuild;
+  veilStyle?: RigVeilStyle;
+  neckwear?: RigNeckwear;
+  wrinkles?: boolean;
+  eyeShape?: RigEyeShape;
 }
 
 export interface SceneActor2D {
@@ -707,6 +724,12 @@ export const CHARACTER_2D_META: Record<
     defaultColor: '#92400E',
     swatches: ['#92400E', '#475569', '#0F766E', '#B45309', '#64748B'],
   },
+  grandmother: {
+    label: 'Grandmother',
+    role: 'Elder',
+    defaultColor: '#0F766E',
+    swatches: ['#0F766E', '#9333EA', '#E11D48', '#D97706', '#64748B'],
+  },
   superhero: {
     label: 'Superhero',
     role: 'Hero',
@@ -972,6 +995,7 @@ export const CHARACTER_KINDS_LIST: Exclude<Character2DKind, 'customSprite'>[] = 
   'kid',
   'baby',
   'grandfather',
+  'grandmother',
   'superhero',
   'princess',
   'monster',
