@@ -155,13 +155,13 @@ export function draw2DBackground(
   ctx.fillStyle = '#090D16';
   ctx.fillRect(0, 0, w, h);
 
-  const scale = Math.max(0.3, Math.min(2.5, bgTransform?.scale ?? 1));
+  const scale = Math.max(0.25, Math.min(2.5, bgTransform?.scale ?? 1));
   const ox = (bgTransform?.offsetX ?? 0) * w;
   const oy = (bgTransform?.offsetY ?? 0) * h;
   const fitMode = bgTransform?.fitMode ?? 'cover';
 
   ctx.save();
-  if (Math.abs(scale - 1) > 0.001 || ox !== 0 || oy !== 0) {
+  if (Math.abs(scale - 1) > 0.001 || Math.abs(ox) > 0.5 || Math.abs(oy) > 0.5) {
     ctx.translate(w / 2 + ox, h / 2 + oy);
     ctx.scale(scale, scale);
     ctx.translate(-w / 2, -h / 2);
@@ -183,10 +183,10 @@ export function draw2DBackground(
     onCustomImageReady
   );
 
-  // Clean subtle edge border when user shrinks background below 100%
-  if (scale < 0.995) {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-    ctx.lineWidth = Math.max(1.5, 2 / scale);
+  // Clean subtle edge border when background is scaled or shifted
+  if (scale < 0.995 || Math.abs(ox) > 2 || Math.abs(oy) > 2) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+    ctx.lineWidth = Math.max(1.5, 2 / Math.max(0.25, scale));
     ctx.strokeRect(0, 0, w, h);
   }
 

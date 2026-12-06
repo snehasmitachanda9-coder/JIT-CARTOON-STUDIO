@@ -138,44 +138,51 @@ async function generateWithFallback(
   ai: GoogleGenAI,
   params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>
 ) {
-  try {
-    return await withTimeout(
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        ...params,
-      }),
-      6500,
-      'gemini-4-hydrogen'
-    );
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const low = msg.toLowerCase();
-    if (
-      msg.includes('503') ||
-      msg.includes('429') ||
-      msg.includes('404') ||
-      low.includes('timeout') ||
-      low.includes('unavailable') ||
-      low.includes('high demand') ||
-      low.includes('not found')
-    ) {
+  const models = ['gemini-2.5-flash', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+  let lastError: unknown = null;
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    const timeoutMs = i === 0 ? 11000 : i === 1 ? 8000 : 12000;
+    const reqConfig = params.config ? { ...params.config } : undefined;
+    if (model === 'gemini-2.5-flash' && reqConfig && 'thinkingConfig' in reqConfig) {
+      reqConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
+    try {
       return await withTimeout(
         ai.models.generateContent({
-          model: 'gemini-3.1-flash-lite',
+          model,
           ...params,
+          ...(reqConfig ? { config: reqConfig } : {}),
         }),
-        12000,
-        'gemini-3.1-flash-lite'
+        timeoutMs,
+        model
       );
+    } catch (err: unknown) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const low = msg.toLowerCase();
+      const canFallback =
+        i < models.length - 1 &&
+        (msg.includes('503') ||
+          msg.includes('429') ||
+          msg.includes('404') ||
+          msg.includes('400') ||
+          low.includes('timeout') ||
+          low.includes('unavailable') ||
+          low.includes('high demand') ||
+          low.includes('not found'));
+      if (!canFallback) {
+        throw err;
+      }
     }
-    throw err;
   }
+  throw lastError instanceof Error ? lastError : new Error('All Gemini models failed');
 }
 
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/health', (_req, res) => {
     const hasKey = Boolean(getGeminiClient());
@@ -533,14 +540,18 @@ Language & Story Rule: ${
 Strict allowed values:
 - backgroundId: village, market, city, classroom, office, park, livingRoom, hospital, forest, stage, beach, greenScreen
 - effects (optional array from): day, night, rain, snow, smoke, wind, ice, love, balloons, lightning, fire, confetti, sparkles
-- character kinds (actorType="character"): boy, girl, studentBoy, studentGirl, teacher, teacherFemale, businessman, doctor, nurse, police, farmer, chef, shopkeeper, villagerMan, villagerWoman, kid, baby, grandfather, superhero, princess, monster, dog, cat, bird, cow, lion
+- character kinds (actorType="character"): boy, girl, studentBoy, studentGirl, teacher, teacherFemale, businessman, doctor, nurse, police, farmer, chef, shopkeeper, villagerMan, villagerWoman, kid, baby, grandfather, superhero, princess, monster, lion, tiger, dog, cat, cow, horse, elephant, monkey, rabbit, goat, bear, deer, crocodile, snake, peacock, duck, parrot, bird, fish
 - prop kinds (actorType="prop"): table, diningTable, chair, sofa, bed, tv, car, bus, bicycle, motorcycle, boat, villageHut, cityBuilding, tree, flower, phone, laptop, schoolBoard, foodPlate, teaCup, moneyBag, giftBox, football, umbrella, fireCamp
 - activities: Idle, Walk, Run, Talk (Lip-Sync), Sit, Wave, Point, Dance, Jump, Eat, Drink, Sleep, Read Book, Write, Phone Call, Clap, Think, Scared / Shiver, Fight / Punch, Fall Down, Pray / Namaste, Drive, Exercise, Fly, Hug, Push, Swim, Cry, Laugh
 - expressions: Happy, Sad, Angry, Laughing, Cry, Surprised, Scared, Love Eyes
 - optional handItem object (when character holds something): { id: one of "none"|"phone"|"umbrella"|"bag"|"book"|"teaCup"|"stick"|"flower"|"mic"|"money"|"gift"|"torch"|"batSword", label: string, scale: 1, rotationDeg: 0 }
 - optional camera object: { preset: "wide"|"closeup"|"panLeftToRight"|"panRightToLeft"|"zoomIn"|"zoomOut", zoom: 1.0..2.0, focusX: 0.1..0.9, focusY: 0.2..0.8, autoFocusSpeaker: boolean }
 - optional cameraShots array: [{ startTime, endTime, preset, zoom, focusX, focusY }] for cinematic multi-shot pacing (e.g. wide shot during walk, closer shot during conversation or climax).
-- Stage coordinate space: x in [0.14, 0.86], y in [0.68, 0.89] (ground level ~0.82-0.86; birds flying can use y ~0.35), scale in [0.82, 1.2], flipX false = facing right, true = facing left.
+- Stage coordinate space: x in [0.12, 0.88], y in [0.68, 0.89] (ground level ~0.82-0.86; flying bird/parrot uses y ~0.34, swimming fish/duck uses y ~0.80), scale in [0.82, 1.25], flipX false = facing right, true = facing left.
+- CRITICAL DIRECTION & ANIMAL GAIT RULES:
+  * If prompt says "from left" / "বাম দিক থেকে" / "বাম থেকে", start that actor near x=0.14 with flipX=false and move rightward toward center (toX ~ 0.44-0.55).
+  * If prompt says "from right" / "ডান দিক থেকে" / "ডান থেকে", start that actor near x=0.86 with flipX=true and move leftward toward center (toX ~ 0.45-0.56).
+  * Use species-authentic gaits: bird/parrot="Fly", fish/duck="Swim", lion/tiger roaring/attacking="Talk (Lip-Sync)"/"Fight / Punch"/"Run".
 - CRITICAL SEQUENTIAL TIMELINE RULES ("steps" array on EVERY actor):
   * ALWAYS populate "steps" as ordered chronological keyframes spanning [0, duration] with NO gaps and NO teleporting (step[i].fromX = step[i-1].toX)!
   * During "Walk" or "Run" steps, keep dialogue empty ("") unless prompt asks to talk while walking. Once standing/acting ("Talk (Lip-Sync)", "Sit", "Fight / Punch", "Hug", "Cry", etc.), deliver expressive prompt-specific dialogue!
@@ -673,10 +684,29 @@ Strict allowed values:
     }
   });
 
-  // 4. AI Character Maker — Generate Custom Rigged 2D Character Appearance from Prompt
+  // 4. AI Character Maker — Generate Custom Rigged 2D Human/Animal Model from Prompt (+ optional Reference Photo)
   app.post('/api/ai/create-character', async (req, res) => {
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
-    if (!prompt || prompt.length > 400) {
+    const rawRefImage =
+      typeof req.body?.referenceImageDataUrl === 'string'
+        ? req.body.referenceImageDataUrl.trim()
+        : '';
+
+    let inlineImage: { mimeType: string; data: string } | null = null;
+    if (rawRefImage) {
+      if (rawRefImage.length > 900_000) {
+        res.status(400).json({ error: 'Reference image is too large (max ~650KB).' });
+        return;
+      }
+      const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(rawRefImage);
+      if (!match) {
+        res.status(400).json({ error: 'Reference image must be a valid PNG, JPEG, or WebP data URL.' });
+        return;
+      }
+      inlineImage = { mimeType: `image/${match[1]}`, data: match[2] };
+    }
+
+    if ((!prompt && !inlineImage) || prompt.length > 400) {
       res.status(400).json({ error: 'Please describe the character in 1 to 400 characters.' });
       return;
     }
@@ -691,32 +721,40 @@ Strict allowed values:
     }
 
     try {
-      const response = await generateWithFallback(ai, {
-        contents: `Design a custom 2D rigged cartoon character matching this Bangla or English prompt:
-"${prompt}"
+      const promptText = `Design a custom 2D rigged cartoon human OR animal character matching this Bangla/English prompt${inlineImage ? ' and the attached reference photo' : ''}:
+"${prompt || 'Match the attached reference photo'}"
 
 Return structured 2D character rig parameters so the character renders cleanly and distinctively on stage:
-- name: short character display name matching the prompt (max 22 chars)
-- kind: closest base archetype from: boy, girl, studentBoy, studentGirl, teacher, teacherFemale, businessman, doctor, nurse, police, farmer, chef, shopkeeper, villagerMan, villagerWoman, kid, baby, grandfather, superhero, princess
+- name: short character display name matching the prompt/photo (max 22 chars)
+- kind: closest base archetype or animal species from:
+  * Humans: boy, girl, studentBoy, studentGirl, teacher, teacherFemale, businessman, doctor, nurse, police, farmer, chef, shopkeeper, villagerMan, villagerWoman, kid, baby, grandfather, superhero, princess, monster
+  * Animals: lion, tiger, dog, cat, cow, horse, elephant, monkey, rabbit, goat, bear, deer, crocodile, snake, peacock, duck, parrot, bird, fish
 - handItemId: optional hand prop from: none, phone, umbrella, bag, book, teaCup, stick, flower, mic, money, gift, torch, batSword
 - handItemLabel: short label for the hand prop
 - appearance:
   * genderStyle: male | female | neutral
   * ageGroup: baby | kid | teen | adult | elder
   * headShape: round | oval | square | soft
-  * skinColor: hex string (natural warm cartoon skin tone matching character)
+  * skinColor: hex string (natural skin tone for human OR fur/feather color for animal)
   * hairStyle: short | spiky | parted | curly | long | braids | bun | bob | elderWhite | bald
   * hairColor: hex string
   * facialHair: none | mustache | fullBeard | whiteBeard
   * headwear: none | cap | policeCap | turban | chefHat | strawHat | nurseCap | crown | fedora
   * eyewear: none | glasses | sunglasses
   * outfitStyle: casual | tshirtShorts | saree | panjabi | suit | trenchCoat | frock | uniform | doctorCoat | policeUniform | apron | farmer | royalGown | superhero
-  * primaryColor: hex string (main outfit color requested in prompt!)
+  * primaryColor: hex string (main outfit color OR animal coat/feather color requested!)
   * secondaryColor: hex string (pants/undershirt/blouse color)
   * trimColor: hex string (saree border / belt / tie / accent color)
   * shoeColor: hex string
   * bindi: boolean (true for traditional South Asian/village woman when fitting)
-  * heightScale: number 0.65..1.1`,
+  * heightScale: number 0.65..1.4 (e.g. 1.2 for giant elephant, 0.85 for small rabbit)`;
+
+      const contents = inlineImage
+        ? [{ text: promptText }, { inlineData: inlineImage }]
+        : promptText;
+
+      const response = await generateWithFallback(ai, {
+        contents,
         config: {
           systemInstruction:
             'You are a character designer for a 2D cartoon studio. Output strictly valid JSON matching the schema.',

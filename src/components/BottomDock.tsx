@@ -298,6 +298,7 @@ export function BottomDock({
   );
   const [customSpriteName, setCustomSpriteName] = useState<string>('');
   const [aiCharPrompt, setAiCharPrompt] = useState<string>('');
+  const [aiRefImage, setAiRefImage] = useState<string | null>(null);
   const [isCreatingAiChar, setIsCreatingAiChar] = useState<boolean>(false);
   const [aiCharError, setAiCharError] = useState<string | null>(null);
   const [selectedStepIdx, setSelectedStepIdx] = useState<number>(0);
@@ -305,6 +306,7 @@ export function BottomDock({
   const customCharFileRef = useRef<HTMLInputElement>(null);
   const customPropFileRef = useRef<HTMLInputElement>(null);
   const customHandFileRef = useRef<HTMLInputElement>(null);
+  const aiRefImageFileRef = useRef<HTMLInputElement>(null);
   const voiceAudioRef = useRef<HTMLInputElement>(null);
   const bgmAudioRef = useRef<HTMLInputElement>(null);
 
@@ -435,15 +437,23 @@ export function BottomDock({
     }
   };
 
+  const handleUploadAiRefImage = async (file: File) => {
+    const url = await readAndOptimizeUploadedImage(file, 512, false);
+    if (!url) return;
+    setAiRefImage(url);
+    setAiCharError(null);
+  };
+
   const handleGenerateAiCharacter = async () => {
     const clean = aiCharPrompt.trim();
-    if (!clean || isCreatingAiChar) return;
+    if ((!clean && !aiRefImage) || isCreatingAiChar) return;
     setAiCharError(null);
     setIsCreatingAiChar(true);
     try {
-      const created = await requestAiCreatedCharacter(clean);
+      const created = await requestAiCreatedCharacter(clean, aiRefImage);
       onSpawnAiCharacter(created);
       setAiCharPrompt('');
+      setAiRefImage(null);
     } catch (err) {
       setAiCharError(
         err instanceof Error ? err.message : 'Could not create AI character.'
@@ -770,9 +780,44 @@ export function BottomDock({
               activeTab === 'aiDirector' ? 'pb-24 max-h-[42vh]' : ''
             }`}
           >
-            {/* 1. + CHARACTER & PROPS + AI CHARACTER MAKER + CUSTOM SPRITE UPLOAD */}
+            {/* 1. + CHARACTER & PROPS + PROMINENT AI MODEL MAKER BANNER + CUSTOM SPRITE UPLOAD */}
             {activeTab === 'library' && (
               <div className="space-y-2.5">
+                {/* Prominent Pinned Banner at Top of Drawer */}
+                <div className="p-2.5 rounded-xl bg-gradient-to-r from-violet-600/35 via-fuchsia-600/25 to-amber-500/30 border border-amber-400/60 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-500 to-amber-400 flex items-center justify-center text-slate-950 shrink-0 shadow">
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-amber-200 truncate">
+                        ✨ Create Model with AI (Bangla / English)
+                      </div>
+                      <div className="text-[11px] text-slate-200/90 truncate">
+                        Describe any Human, Animal, or upload a Reference Photo!
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLibraryFilter(libraryFilter === 'aiMaker' ? 'characters' : 'aiMaker')
+                    }
+                    className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
+                      libraryFilter === 'aiMaker'
+                        ? 'bg-[#171F30] text-slate-100 border border-white/20'
+                        : 'bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 shadow'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>
+                      {libraryFilter === 'aiMaker'
+                        ? 'Browse Characters'
+                        : '✨ Create Model with AI'}
+                    </span>
+                  </button>
+                </div>
+
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -806,7 +851,7 @@ export function BottomDock({
                     }`}
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>✨ AI Character Maker</span>
+                    <span>✨ AI Model Maker</span>
                   </button>
 
                   {libraryFilter !== 'aiMaker' && (
@@ -871,13 +916,57 @@ export function BottomDock({
                       <div>
                         <div className="text-xs font-bold text-violet-200 flex items-center gap-1.5">
                           <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                          <span>✨ Create Character with AI (Bangla / English)</span>
+                          <span>✨ Create Human or Animal Model with AI</span>
                         </div>
                         <p className="text-[11px] text-slate-400 mt-0.5">
-                          Describe outfit, colors, hair, beard, glasses, or prop — spawns a fully animated 2D character!
+                          Describe outfit, species (Lion, Elephant, Tiger, Peacock...), colors, OR attach a reference photo!
                         </p>
                       </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          ref={aiRefImageFileRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleUploadAiRefImage(f);
+                            e.target.value = '';
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => aiRefImageFileRef.current?.click()}
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/45 text-[11px] font-bold text-sky-200 flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          <span>
+                            {aiRefImage ? 'Change Reference Photo' : '+ Reference Photo (Optional)'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
+
+                    {aiRefImage && (
+                      <div className="flex items-center gap-2.5 p-2 rounded-lg bg-[#0D1322] border border-sky-400/35">
+                        <img
+                          src={aiRefImage}
+                          alt="AI model reference"
+                          className="w-10 h-10 rounded-md object-cover border border-white/15 shrink-0"
+                        />
+                        <div className="text-[11px] text-sky-200 flex-1 min-w-0 truncate">
+                          Reference photo attached — AI will match its look &amp; colors.
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setAiRefImage(null)}
+                          className="h-7 px-2 rounded-md bg-rose-500/20 hover:bg-rose-500/35 text-[11px] text-rose-200 cursor-pointer flex items-center gap-1"
+                        >
+                          <X className="w-3 h-3" />
+                          <span>Remove</span>
+                        </button>
+                      </div>
+                    )}
 
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                       <input
@@ -890,13 +979,13 @@ export function BottomDock({
                             void handleGenerateAiCharacter();
                           }
                         }}
-                        placeholder="e.g. লাল শাড়ি পরা গ্রাম্য মহিলা  or  Sunglasses detective in black coat..."
-                        maxLength={180}
+                        placeholder="e.g. লাল শাড়ি পরা গ্রাম্য মহিলা, Giant Grey Elephant, or Royal Bengal Tiger..."
+                        maxLength={220}
                         className="flex-1 min-h-[40px] px-3 rounded-xl bg-[#080B12] border border-violet-400/40 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
                       />
                       <button
                         type="button"
-                        disabled={isCreatingAiChar || !aiCharPrompt.trim()}
+                        disabled={isCreatingAiChar || (!aiCharPrompt.trim() && !aiRefImage)}
                         onClick={() => void handleGenerateAiCharacter()}
                         className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shadow-md"
                       >
@@ -908,7 +997,7 @@ export function BottomDock({
                         ) : (
                           <>
                             <Sparkles className="w-4 h-4" />
-                            <span>✨ Create Character with AI</span>
+                            <span>✨ Create Model with AI</span>
                           </>
                         )}
                       </button>
@@ -926,8 +1015,9 @@ export function BottomDock({
                       </span>
                       {[
                         'লাল শাড়ি পরা গ্রাম্য মহিলা',
+                        'বড় ধূসর হাতি',
+                        'Royal Bengal Tiger',
                         'সাদা দাড়িওয়ালা বৃদ্ধ দাদু লাঠি হাতে',
-                        'Sunglasses wearing detective in black coat',
                       ].map((sample) => (
                         <button
                           key={sample}
@@ -1084,9 +1174,34 @@ export function BottomDock({
                   >
                     <Move className="w-4 h-4" />
                     <span>
-                      {dragBgMode ? 'Drag Background: ON' : 'Drag Background'}
+                      {dragBgMode ? 'Move/Resize BG: ON' : 'Move/Resize BG'}
                     </span>
                   </button>
+
+                  {([
+                    { scale: 0.25, label: '25%' },
+                    { scale: 0.5, label: '50%' },
+                  ] as const).map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() =>
+                        patchBgTransform({
+                          fitMode: 'custom',
+                          scale: preset.scale,
+                          offsetX: 0,
+                          offsetY: 0,
+                        })
+                      }
+                      className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                        Math.abs(bgTransform.scale - preset.scale) < 0.03
+                          ? 'bg-amber-500 text-slate-950 border-amber-400'
+                          : 'bg-[#151D2E] text-slate-200 border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
 
                   <button
                     type="button"
@@ -1163,18 +1278,18 @@ export function BottomDock({
                   </div>
                 </div>
 
-                {/* Background Resize / Zoom & Horizontal / Vertical Position Sliders */}
+                {/* Background Resize / Scale (25%–250%) & Horizontal / Vertical Position Sliders */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-[#121928] p-2 rounded-xl border border-white/10">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-300 font-semibold whitespace-nowrap">
-                      Bg Zoom:{' '}
+                      Bg Size / Scale:{' '}
                       <strong className="text-amber-300">
                         {Math.round(bgTransform.scale * 100)}%
                       </strong>
                     </span>
                     <input
                       type="range"
-                      min={0.3}
+                      min={0.25}
                       max={2.5}
                       step={0.05}
                       value={bgTransform.scale}
@@ -1184,7 +1299,7 @@ export function BottomDock({
                           fitMode: 'custom',
                         })
                       }
-                      aria-label="Background zoom"
+                      aria-label="Background size scale"
                       className="w-28 accent-amber-500 cursor-pointer"
                     />
                   </div>

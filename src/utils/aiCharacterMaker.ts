@@ -92,6 +92,26 @@ const VALID_KINDS = new Set<Exclude<Character2DKind, 'customSprite'>>([
   'grandfather',
   'superhero',
   'princess',
+  'monster',
+  'lion',
+  'tiger',
+  'dog',
+  'cat',
+  'cow',
+  'horse',
+  'elephant',
+  'monkey',
+  'rabbit',
+  'goat',
+  'bear',
+  'deer',
+  'crocodile',
+  'snake',
+  'peacock',
+  'duck',
+  'parrot',
+  'bird',
+  'fish',
 ]);
 const VALID_HAND_ITEMS = new Set<string>(HAND_ITEMS_META.map((h) => h.id));
 
@@ -113,15 +133,16 @@ function detectColorFromPrompt(
     secondary: string;
   }> = [
     { re: /\bred|crimson|scarlet|maroon\b|লাল|মেরুন/, hex: '#DC2626', trim: '#FDE047', secondary: '#7F1D1D' },
-    { re: /\bblue|navy|sky\b|নীল|আকাশি/, hex: '#2563EB', trim: '#93C5FD', secondary: '#1E3A8A' },
-    { re: /\bgreen|emerald\b|সবুজ|টিয়া/, hex: '#16A34A', trim: '#FDE047', secondary: '#14532D' },
+    { re: /\bblue|navy|sky|teal\b|নীল|আকাশি/, hex: '#2563EB', trim: '#93C5FD', secondary: '#1E3A8A' },
+    { re: /\bgreen|emerald\b|সবুজ|টিয়া|টিয়া/, hex: '#16A34A', trim: '#FDE047', secondary: '#14532D' },
     { re: /\byellow|golden|gold\b|হলুদ|সোনালি|বাসন্তী/, hex: '#EAB308', trim: '#FEF08A', secondary: '#854D0E' },
+    { re: /\bgrey|gray|silver|slate\b|ধূসর|ছাই/, hex: '#64748B', trim: '#CBD5E1', secondary: '#334155' },
     { re: /\bblack|dark|charcoal\b|কালো/, hex: '#1F2937', trim: '#94A3B8', secondary: '#111827' },
     { re: /\bwhite|ivory|cream\b|সাদা|শুভ্র/, hex: '#F8FAFC', trim: '#CBD5E1', secondary: '#334155' },
     { re: /\bpink|magenta|rose\b|গোলাপি|গোলাপী/, hex: '#EC4899', trim: '#FBCFE8', secondary: '#831843' },
     { re: /\bpurple|violet\b|বেগুনি|বেগুনী/, hex: '#7C3AED', trim: '#DDD6FE', secondary: '#4C1D95' },
     { re: /\borange|saffron\b|কমলা|গেরুয়া/, hex: '#EA580C', trim: '#FED7AA', secondary: '#7C2D12' },
-    { re: /\bbrown|khaki|tan\b|বাদামি|খয়েরি/, hex: '#92400E', trim: '#FCD34D', secondary: '#451A03' },
+    { re: /\bbrown|khaki|tan|russet\b|বাদামি|খয়েরি/, hex: '#92400E', trim: '#FCD34D', secondary: '#451A03' },
   ];
   for (const item of palette) {
     if (item.re.test(s)) {
@@ -159,6 +180,73 @@ export function generateLocalRiggedCharacter(prompt: string): AiCreatedCharacter
   const clean = prompt.trim();
   const s = clean.toLowerCase();
   const isBangla = /[\u0980-\u09FF]/.test(clean);
+  const pickedColor = detectColorFromPrompt(clean);
+
+  const animalRules: Array<{
+    kind: Exclude<Character2DKind, 'customSprite'>;
+    re: RegExp;
+    bn: string;
+    en: string;
+    color: string;
+    scale: number;
+  }> = [
+    { kind: 'elephant', re: /\belephant\b|হাতি|হাতী/, bn: 'হাতি', en: 'Elephant', color: '#64748B', scale: 1.15 },
+    { kind: 'tiger', re: /\btiger\b|বাঘ|রয়েল বেঙ্গল|রয়েল বেঙ্গল/, bn: 'বাঘ', en: 'Tiger', color: '#F97316', scale: 1.05 },
+    { kind: 'lion', re: /\blion\b|সিংহ/, bn: 'সিংহ', en: 'Lion', color: '#F59E0B', scale: 1.05 },
+    { kind: 'horse', re: /\b(horse|pony|stallion)\b|ঘোড়া|ঘোড়া/, bn: 'ঘোড়া', en: 'Horse', color: '#92400E', scale: 1.05 },
+    { kind: 'crocodile', re: /\b(crocodile|alligator|croc)\b|কুমির/, bn: 'কুমির', en: 'Crocodile', color: '#15803D', scale: 1.05 },
+    { kind: 'snake', re: /\b(snake|cobra|python|viper)\b|সাপ|নাগ/, bn: 'সাপ', en: 'Snake', color: '#16A34A', scale: 0.95 },
+    { kind: 'peacock', re: /\bpeacock\b|ময়ূর|ময়ূর/, bn: 'ময়ূর', en: 'Peacock', color: '#0284C7', scale: 1.0 },
+    { kind: 'parrot', re: /\bparrot\b|টিয়া|টিয়া|তোতা/, bn: 'টিয়া পাখি', en: 'Parrot', color: '#EF4444', scale: 0.9 },
+    { kind: 'duck', re: /\bduck\b|হাঁস|হাঁসছানা/, bn: 'হাঁস', en: 'Duck', color: '#FFFFFF', scale: 0.9 },
+    { kind: 'deer', re: /\b(deer|fawn|stag)\b|হরিণ/, bn: 'হরিণ', en: 'Deer', color: '#D97706', scale: 1.02 },
+    { kind: 'bear', re: /\b(bear|grizzly|panda)\b|ভালুক|ভাল্লুক/, bn: 'ভালুক', en: 'Bear', color: '#78350F', scale: 1.08 },
+    { kind: 'monkey', re: /\b(monkey|chimp|ape)\b|বানর|বাঁদর/, bn: 'বানর', en: 'Monkey', color: '#92400E', scale: 0.95 },
+    { kind: 'rabbit', re: /\b(rabbit|bunny|hare)\b|খরগোশ/, bn: 'খরগোশ', en: 'Rabbit', color: '#F8FAFC', scale: 0.85 },
+    { kind: 'goat', re: /\bgoat\b|ছাগল/, bn: 'ছাগল', en: 'Goat', color: '#E7E5E4', scale: 0.95 },
+    { kind: 'fish', re: /\b(fish|goldfish|shark)\b|মাছ|ইলিশ/, bn: 'মাছ', en: 'Fish', color: '#F97316', scale: 0.88 },
+    { kind: 'dog', re: /\b(dog|puppy|hound)\b|কুকুর|ছানা/, bn: 'কুকুর', en: 'Dog', color: '#D97706', scale: 0.95 },
+    { kind: 'cat', re: /\b(cat|kitten|kitty)\b|বিড়াল|বিড়াল/, bn: 'বিড়াল', en: 'Cat', color: '#F59E0B', scale: 0.9 },
+    { kind: 'cow', re: /\b(cow|bull|ox|calf)\b|গরু|গাভী/, bn: 'গরু', en: 'Cow', color: '#F8FAFC', scale: 1.05 },
+    { kind: 'bird', re: /\b(bird|crow|sparrow|eagle|owl|pigeon)\b|পাখি|কাক|চড়ুই/, bn: 'পাখি', en: 'Bird', color: '#1E293B', scale: 0.88 },
+  ];
+
+  const wantsGiant = /\b(giant|huge|big|large|mega)\b|বড়|বড়|বিশাল/.test(s);
+  const wantsTiny = /\b(tiny|small|little|baby|mini)\b|ছোট|ছোট্ট|খুদে/.test(s);
+  for (const ar of animalRules) {
+    if (ar.re.test(s)) {
+      const color = pickedColor ? pickedColor.hex : ar.color;
+      const heightScale = wantsGiant
+        ? Math.min(1.4, ar.scale * 1.2)
+        : wantsTiny
+          ? Math.max(0.68, ar.scale * 0.78)
+          : ar.scale;
+      return {
+        name: clean.length > 0 && clean.length <= 22 ? clean : isBangla ? ar.bn : ar.en,
+        kind: ar.kind,
+        appearance: {
+          genderStyle: 'neutral',
+          ageGroup: wantsTiny ? 'kid' : 'adult',
+          headShape: 'round',
+          skinColor: color,
+          hairStyle: 'short',
+          hairColor: color,
+          facialHair: 'none',
+          headwear: 'none',
+          eyewear: 'none',
+          outfitStyle: 'casual',
+          primaryColor: color,
+          secondaryColor: pickedColor ? pickedColor.secondary : '#1E293B',
+          trimColor: pickedColor ? pickedColor.trim : '#FDE047',
+          shoeColor: '#1E293B',
+          bindi: false,
+          heightScale,
+        },
+        handItem: detectHandItem(clean),
+        source: 'local',
+      };
+    }
+  }
 
   const isElder =
     /\b(old|elder|elderly|grandpa|grandfather|grandma|grandmother|aged|senior)\b|বৃদ্ধ|দাদু|দাদা|ঠাকুরদা|বুড়ো|বুড়ো|দাদি|ঠাকুমা/.test(
@@ -187,8 +275,6 @@ export function generateLocalRiggedCharacter(prompt: string): AiCreatedCharacter
   const wantsCoat = /\b(coat|trench|overcoat|jacket|detective)\b|কোট|জ্যাকেট/.test(s);
   const wantsSuit = /\b(suit|blazer|businessman|office|formal)\b|সুট|স্যুট|ব্লেজার/.test(s);
   const wantsFrock = /\b(frock|dress|skirt|gown)\b|ফ্রক|জামা/.test(s);
-
-  const pickedColor = detectColorFromPrompt(clean);
 
   const genderStyle: RigGenderStyle = isFemale ? 'female' : 'male';
   const ageGroup: RigAgeGroup = isBaby
@@ -453,24 +539,30 @@ function sanitizeRig(rawApp: unknown, fallback: CustomCharacterRig2D): CustomCha
     bindi: typeof a.bindi === 'boolean' ? a.bindi : fallback.bindi,
     heightScale:
       typeof a.heightScale === 'number' && Number.isFinite(a.heightScale)
-        ? Math.max(0.75, Math.min(1.15, a.heightScale))
+        ? Math.max(0.65, Math.min(1.4, a.heightScale))
         : fallback.heightScale,
   };
 }
 
 export async function requestAiCreatedCharacter(
-  prompt: string
+  prompt: string,
+  referenceImageDataUrl?: string | null
 ): Promise<AiCreatedCharacterResult> {
-  const local = generateLocalRiggedCharacter(prompt);
+  const cleanPrompt =
+    prompt.trim() || (referenceImageDataUrl ? 'Character from reference photo' : 'Hero');
+  const local = generateLocalRiggedCharacter(cleanPrompt);
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 8000);
+  const timer = window.setTimeout(() => controller.abort(), referenceImageDataUrl ? 14000 : 9000);
 
   try {
     const res = await fetch('/api/ai/create-character', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify({
+        prompt: cleanPrompt,
+        ...(referenceImageDataUrl ? { referenceImageDataUrl } : {}),
+      }),
     });
 
     if (res.ok) {

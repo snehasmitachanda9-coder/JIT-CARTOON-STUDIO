@@ -122,7 +122,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
     const hitsRef = useRef<RenderedActorHit[]>([]);
     const cameraRef = useRef<ComputedCamera2D>({ zoom: 1, cx: 0.5, cy: 0.5 });
     const dragStateRef = useRef<{
-      mode: 'move' | 'scale' | 'motionB' | 'bgPan' | 'none';
+      mode: 'move' | 'scale' | 'motionB' | 'bgPan' | 'bgScale' | 'none';
       actorId: string;
       startPointerX: number;
       startPointerY: number;
@@ -345,7 +345,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
         // ignore
       }
 
-      // Background Pan / Pinch-to-Zoom mode
+      // Background Pan / Resize / Pinch-to-Zoom mode
       if (dragBgMode && !walkPathStep) {
         const bgT = scene.backgroundTransform || {
           scale: 1,
@@ -353,6 +353,33 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
           offsetY: 0,
           fitMode: 'custom' as const,
         };
+        const curBgScale = Math.max(0.25, Math.min(2.5, bgT.scale ?? 1));
+        const bgCx = stageSize.w / 2 + (bgT.offsetX ?? 0) * stageSize.w;
+        const bgCy = stageSize.h / 2 + (bgT.offsetY ?? 0) * stageSize.h;
+        const halfW = (stageSize.w * curBgScale) / 2;
+        const halfH = (stageSize.h * curBgScale) / 2;
+        const bgCorners = [
+          { x: Math.max(10, Math.min(stageSize.w - 10, bgCx - halfW)), y: Math.max(10, Math.min(stageSize.h - 10, bgCy - halfH)) },
+          { x: Math.max(10, Math.min(stageSize.w - 10, bgCx + halfW)), y: Math.max(10, Math.min(stageSize.h - 10, bgCy - halfH)) },
+          { x: Math.max(10, Math.min(stageSize.w - 10, bgCx + halfW)), y: Math.max(10, Math.min(stageSize.h - 10, bgCy + halfH)) },
+          { x: Math.max(10, Math.min(stageSize.w - 10, bgCx - halfW)), y: Math.max(10, Math.min(stageSize.h - 10, bgCy + halfH)) },
+        ];
+        const hitBgCorner = bgCorners.some((c) => Math.hypot(sx - c.x, sy - c.y) <= 22);
+        if (hitBgCorner && activeTouchesRef.current.size === 1) {
+          dragStateRef.current = {
+            mode: 'bgScale',
+            actorId: '',
+            startPointerX: sx,
+            startPointerY: sy,
+            origX: bgT.offsetX ?? 0,
+            origY: bgT.offsetY ?? 0,
+            origScale: curBgScale,
+            centerStageX: bgCx,
+            centerStageY: bgCy,
+            origDist: Math.max(24, Math.hypot(sx - bgCx, sy - bgCy)),
+          };
+          return;
+        }
         if (activeTouchesRef.current.size === 2) {
           const pts = Array.from(activeTouchesRef.current.values());
           const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
@@ -361,7 +388,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
               mode: 'bg',
               actorId: '',
               dist,
-              scale: bgT.scale || 1,
+              scale: curBgScale,
             };
             dragStateRef.current = null;
             return;
@@ -374,7 +401,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
           startPointerY: sy,
           origX: bgT.offsetX ?? 0,
           origY: bgT.offsetY ?? 0,
-          origScale: bgT.scale ?? 1,
+          origScale: curBgScale,
           centerStageX: stageSize.w / 2,
           centerStageY: stageSize.h / 2,
           origDist: 1,
@@ -553,7 +580,7 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
         const factor = dist / Math.max(8, pinchInitRef.current.dist);
         if (pinchInitRef.current.mode === 'bg' && onChangeBackgroundTransform) {
           const nextScale = Math.max(
-            0.3,
+            0.25,
             Math.min(2.5, Number((pinchInitRef.current.scale * factor).toFixed(2)))
           );
           const curBg = scene.backgroundTransform || {
@@ -580,7 +607,23 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       if (!drag) return;
 
       const zoomFactor = Math.max(1, cameraRef.current.zoom);
-      if (drag.mode === 'bgPan' && onChangeBackgroundTransform) {
+      if (drag.mode === 'bgScale' && onChangeBackgroundTransform) {
+        const curDist = Math.max(
+          16,
+          Math.hypot(sx - drag.centerStageX, sy - drag.centerStageY)
+        );
+        const factor = curDist / drag.origDist;
+        const nextScale = Math.max(
+          0.25,
+          Math.min(2.5, Number((drag.origScale * factor).toFixed(2)))
+        );
+        onChangeBackgroundTransform({
+          scale: nextScale,
+          offsetX: drag.origX,
+          offsetY: drag.origY,
+          fitMode: 'custom',
+        });
+      } else if (drag.mode === 'bgPan' && onChangeBackgroundTransform) {
         const dx = (sx - drag.startPointerX) / (Math.max(1, stageSize.w) * zoomFactor);
         const dy = (sy - drag.startPointerY) / (Math.max(1, stageSize.h) * zoomFactor);
         const nextOx = Math.max(-0.7, Math.min(0.7, Number((drag.origX + dx).toFixed(3))));
@@ -822,8 +865,70 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUpOrCancel}
             onPointerCancel={handlePointerUpOrCancel}
+            onWheel={(e) => {
+              if (!isPlaying && dragBgMode && onChangeBackgroundTransform) {
+                e.preventDefault();
+                const cur = scene.backgroundTransform || {
+                  scale: 1,
+                  offsetX: 0,
+                  offsetY: 0,
+                  fitMode: 'custom' as const,
+                };
+                const delta = e.deltaY < 0 ? 0.08 : -0.08;
+                const nextScale = Math.max(
+                  0.25,
+                  Math.min(2.5, Number(((cur.scale ?? 1) + delta).toFixed(2)))
+                );
+                onChangeBackgroundTransform({
+                  ...cur,
+                  scale: nextScale,
+                  fitMode: 'custom',
+                });
+              }
+            }}
             style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
           />
+
+          {/* Interactive Move/Resize BG visual guide & corner resize handles */}
+          {!isPlaying && dragBgMode && !walkPathStep && (() => {
+            const bgT = scene.backgroundTransform || {
+              scale: 1,
+              offsetX: 0,
+              offsetY: 0,
+            };
+            const s = Math.max(0.25, Math.min(2.5, bgT.scale ?? 1));
+            const ox = (bgT.offsetX ?? 0) * stageSize.w;
+            const oy = (bgT.offsetY ?? 0) * stageSize.h;
+            const boxW = stageSize.w * s;
+            const boxH = stageSize.h * s;
+            const rawLeft = stageSize.w / 2 + ox - boxW / 2;
+            const rawTop = stageSize.h / 2 + oy - boxH / 2;
+            const left = Math.max(6, Math.min(stageSize.w - 40, rawLeft));
+            const top = Math.max(6, Math.min(stageSize.h - 40, rawTop));
+            const right = Math.max(left + 32, Math.min(stageSize.w - 6, rawLeft + boxW));
+            const bottom = Math.max(top + 32, Math.min(stageSize.h - 6, rawTop + boxH));
+            return (
+              <div className="pointer-events-none absolute inset-0 z-10">
+                <div
+                  style={{
+                    left: `${left}px`,
+                    top: `${top}px`,
+                    width: `${right - left}px`,
+                    height: `${bottom - top}px`,
+                  }}
+                  className="absolute border-2 border-dashed border-emerald-400/90 rounded-sm shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
+                >
+                  <span className="absolute -top-2 -left-2 w-4 h-4 rounded-full bg-emerald-400 border-2 border-white shadow" />
+                  <span className="absolute -top-2 -right-2 w-4 h-4 rounded-full bg-emerald-400 border-2 border-white shadow" />
+                  <span className="absolute -bottom-2 -right-2 w-4 h-4 rounded-full bg-emerald-400 border-2 border-white shadow" />
+                  <span className="absolute -bottom-2 -left-2 w-4 h-4 rounded-full bg-emerald-400 border-2 border-white shadow" />
+                </div>
+                <div className="absolute top-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-emerald-500/90 text-slate-950 text-[11px] font-extrabold shadow-lg whitespace-nowrap">
+                  Move/Resize BG ({Math.round(s * 100)}%) • Drag to Move • Drag Corner / Scroll to Scale
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Floating quick-action & Delete pill directly above any selected stage item */}
           {!isPlaying &&

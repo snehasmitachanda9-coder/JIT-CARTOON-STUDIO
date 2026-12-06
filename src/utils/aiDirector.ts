@@ -268,7 +268,7 @@ function detectStepTagsInClause(clause: string): StoryStepTag[] {
     },
     {
       tag: 'talk',
-      re: /\b(talks?|talking|talked|speaks?|chats?|discuss(?:es)?|says?|tells?|asks?|buys?|sells?|inspects?|investigat(?:e|es|ing)|checks?)\b|কথা|বলা|গল্প|জিজ্ঞাসা|কেনা|বেচা/,
+      re: /\b(talks?|talking|talked|speaks?|chats?|discuss(?:es)?|says?|tells?|asks?|buys?|sells?|inspects?|investigat(?:e|es|ing)|checks?|roars?|roaring|barks?|barking|meows?|moos?|trumpets?)\b|কথা|বলা|গল্প|জিজ্ঞাসা|কেনা|বেচা|গর্জন|হালুম|ঘেউ|মিউ|হাম্বা/,
     },
   ];
 
@@ -347,7 +347,7 @@ function detectBackgroundFromPrompt(
 ): BackgroundId {
   const s = prompt.toLowerCase();
   if (
-    /\b(water|river|lake|ocean|sea|beach|pond|swim|swimming|boat)\b|নদী|জল|সাগর|পুকুর|সাঁতার|সাতার|নৌকা/.test(
+    /\b(water|river|lake|ocean|sea|beach|pond|swim|swimming|boat|fish|duck)\b|নদী|জল|সাগর|পুকুর|সাঁতার|সাতার|নৌকা|মাছ|হাঁস/.test(
       s
     ) ||
     steps.some((st) => st.tag === 'swim' || st.tag === 'rescue')
@@ -369,7 +369,7 @@ function detectBackgroundFromPrompt(
     return 'city';
   }
   if (
-    /\b(village|rural|hut|field|paddy|farm|countryside|morning walk)\b|গ্রাম|গ্রামের|মাঠ|কুঁড়েঘর|ধান/.test(
+    /\b(village|rural|hut|field|paddy|farm|countryside|morning walk|cow|goat)\b|গ্রাম|গ্রামের|মাঠ|কুঁড়েঘর|ধান|গরু|ছাগল/.test(
       s
     )
   ) {
@@ -393,7 +393,7 @@ function detectBackgroundFromPrompt(
     return 'hospital';
   }
   if (
-    /\b(forest|jungle|woods|wild|lion|tiger|monster)\b|বন|জঙ্গল|বাঘ|সিংহ/.test(s)
+    /\b(forest|jungle|woods|wild|lion|tiger|elephant|deer|bear|monkey|peacock|snake|crocodile|monster)\b|বন|জঙ্গল|বাঘ|সিংহ|হাতি|হরিণ|ভালুক|বানর|ময়ূর|ময়ূর|সাপ|কুমির/.test(s)
   ) {
     return 'forest';
   }
@@ -489,6 +489,14 @@ function detectDuplicateRoleCount(prompt: string): Character2DKind[] {
       kind: 'villagerMan',
       re: /\b(both|two|2)\s+(the\s+)?men\b|দুজন\s*লোক/,
     },
+    { kind: 'lion', re: /\b(both|two|2)\s+(the\s+)?lions?\b|দুটি\s*সিংহ/ },
+    { kind: 'tiger', re: /\b(both|two|2)\s+(the\s+)?tigers?\b|দুটি\s*বাঘ/ },
+    { kind: 'elephant', re: /\b(both|two|2)\s+(the\s+)?elephants?\b|দুটি\s*হাতি/ },
+    { kind: 'dog', re: /\b(both|two|2)\s+(the\s+)?dogs?\b|দুটি\s*কুকুর/ },
+    { kind: 'cat', re: /\b(both|two|2)\s+(the\s+)?cats?\b|দুটি\s*বিড়াল|দুটি\s*বিড়াল/ },
+    { kind: 'bird', re: /\b(both|two|2)\s+(the\s+)?birds?\b|দুটি\s*পাখি/ },
+    { kind: 'duck', re: /\b(both|two|2)\s+(the\s+)?ducks?\b|দুটি\s*হাঁস/ },
+    { kind: 'fish', re: /\b(both|two|2)\s+(the\s+)?fish(?:es)?\b|দুটি\s*মাছ/ },
   ];
   for (const r of pluralRules) {
     if (r.re.test(s)) {
@@ -503,7 +511,7 @@ function resolveCastKindsFromPrompt(prompt: string): Character2DKind[] {
   if (dupes.length > 0) return dupes;
 
   const s = prompt.toLowerCase();
-  const picked: Character2DKind[] = [];
+  const hits: Array<{ kind: Character2DKind; idx: number }> = [];
   const roleMap: Array<{ kind: Character2DKind; re: RegExp }> = [
     { kind: 'teacherFemale', re: /\b(madam|miss|female teacher|lady teacher)\b|শিক্ষিকা|ম্যাডাম/ },
     { kind: 'teacher', re: /\bteacher\b|শিক্ষক/ },
@@ -524,20 +532,37 @@ function resolveCastKindsFromPrompt(prompt: string): Character2DKind[] {
     { kind: 'superhero', re: /\bsuperhero|hero\b/ },
     { kind: 'princess', re: /\bprincess|queen\b|রাজকন্যা/ },
     { kind: 'monster', re: /\bmonster\b|দৈত্য/ },
+    { kind: 'lion', re: /\blion\b|সিংহ/ },
+    { kind: 'tiger', re: /\btiger\b|বাঘ/ },
+    { kind: 'elephant', re: /\belephant\b|হাতি|হাতী/ },
+    { kind: 'horse', re: /\b(horse|pony|stallion)\b|ঘোড়া|ঘোড়া/ },
+    { kind: 'monkey', re: /\b(monkey|chimp|ape)\b|বানর|বাঁদর/ },
+    { kind: 'rabbit', re: /\b(rabbit|bunny|hare)\b|খরগোশ/ },
+    { kind: 'goat', re: /\bgoat\b|ছাগল/ },
+    { kind: 'bear', re: /\b(bear|grizzly|panda)\b|ভালুক|ভাল্লুক/ },
+    { kind: 'deer', re: /\b(deer|fawn|stag)\b|হরিণ/ },
+    { kind: 'crocodile', re: /\b(crocodile|alligator|croc)\b|কুমির/ },
+    { kind: 'snake', re: /\b(snake|cobra|python|viper)\b|সাপ|নাগ/ },
+    { kind: 'peacock', re: /\bpeacock\b|ময়ূর|ময়ূর/ },
+    { kind: 'parrot', re: /\bparrot\b|টিয়া|টিয়া|তোতা/ },
+    { kind: 'duck', re: /\bduck\b|হাঁস/ },
+    { kind: 'fish', re: /\b(fish|goldfish|shark)\b|মাছ/ },
     { kind: 'dog', re: /\bdog|puppy\b|কুকুর/ },
     { kind: 'cat', re: /\bcat|kitten\b|বিড়াল|বিড়াল/ },
-    { kind: 'bird', re: /\bbird|crow\b|পাখি|কাক/ },
     { kind: 'cow', re: /\bcow\b|গরু/ },
-    { kind: 'lion', re: /\blion|tiger\b|সিংহ|বাঘ/ },
+    { kind: 'bird', re: /\bbird|crow|sparrow|eagle|pigeon\b|পাখি|কাক/ },
     { kind: 'girl', re: /\bgirls?\b|মিনা|মেয়ে|মেয়ে/ },
     { kind: 'boy', re: /\bboys?\b|রাজু|ছেলে/ },
   ];
 
   for (const r of roleMap) {
-    if (r.re.test(s) && !picked.includes(r.kind)) {
-      picked.push(r.kind);
+    const m = r.re.exec(s);
+    if (m && !hits.some((h) => h.kind === r.kind)) {
+      hits.push({ kind: r.kind, idx: m.index });
     }
   }
+  hits.sort((a, b) => a.idx - b.idx);
+  const picked = hits.map((h) => h.kind);
 
   const impliesTwo =
     /\b(both|each other|they|friends|fight|hug|rescue|push|chase|approach|meet)\b|দুজন|দুটি|একে অপর|তারা|মারামারি|জড়িয়ে|জড়িয়ে|কাছাকাছি|দুজনে/.test(
@@ -992,24 +1017,55 @@ function buildActorStepsFromTags(
   allowWalkTalk = false,
   promptContext = ''
 ): ActorStep2D[] {
-  const isLeft = swapSides ? actorIdx % 2 === 1 : actorIdx % 2 === 0;
+  const pLow = promptContext.toLowerCase();
+  const explicitFromLeft = /\bfrom\s+(the\s+)?left\b|\bleft\s+to\s+right\b|বাম\s*দিক\s*থেকে|বাম\s*থেকে/.test(
+    pLow
+  );
+  const explicitFromRight = /\bfrom\s+(the\s+)?right\b|\bright\s+to\s+left\b|ডান\s*দিক\s*থেকে|ডান\s*থেকে/.test(
+    pLow
+  );
+
+  // If single actor enters from right (or actor 0 explicitly enters from right), invert side!
+  const enterFromRight =
+    actorIdx === 0 && explicitFromRight && !explicitFromLeft;
+  const enterFromLeft =
+    actorIdx === 0 && explicitFromLeft && !explicitFromRight;
+
+  const isLeft = enterFromRight
+    ? false
+    : enterFromLeft
+      ? true
+      : swapSides
+        ? actorIdx % 2 === 1
+        : actorIdx % 2 === 0;
   const sideSign = isLeft ? -1 : 1;
   const spread = totalActors > 2 ? 0.06 * Math.floor(actorIdx / 2) : 0;
 
   // Initial anchor before Phase 0 runs
   const firstTag = steps[0]?.tag || 'talk';
   let curX =
-    firstTag === 'walk'
-      ? clamp(0.5 + sideSign * (0.31 + spread) + jitterX * 0.5, 0.14, 0.86)
-      : firstTag === 'chase'
-        ? isLeft
-          ? 0.18
-          : 0.34
-        : firstTag === 'hug'
-          ? clamp(0.5 + sideSign * (0.06 + spread * 0.3), 0.18, 0.82)
-          : clamp(0.5 + sideSign * (0.2 + spread) + jitterX, 0.14, 0.86);
+    enterFromLeft
+      ? 0.14
+      : enterFromRight
+        ? 0.86
+        : firstTag === 'walk'
+          ? clamp(0.5 + sideSign * (0.31 + spread) + jitterX * 0.5, 0.14, 0.86)
+          : firstTag === 'chase'
+            ? isLeft
+              ? 0.18
+              : 0.34
+            : firstTag === 'hug'
+              ? clamp(0.5 + sideSign * (0.06 + spread * 0.3), 0.18, 0.82)
+              : clamp(0.5 + sideSign * (0.2 + spread) + jitterX, 0.14, 0.86);
 
-  if (existingActor && totalActors <= 2 && firstTag !== 'walk' && firstTag !== 'chase') {
+  if (
+    existingActor &&
+    totalActors <= 2 &&
+    firstTag !== 'walk' &&
+    firstTag !== 'chase' &&
+    !enterFromLeft &&
+    !enterFromRight
+  ) {
     // Keep roughly left/right ordering if existing actors were deliberately placed apart
     const distFromCenter = Math.abs(existingActor.x - 0.5);
     if (distFromCenter > 0.08 && Math.sign(existingActor.x - 0.5) === sideSign) {
@@ -1038,7 +1094,16 @@ function buildActorStepsFromTags(
       activity = 'Walk';
       const leadsConflict = nextTag === 'fight' || nextTag === 'push';
       expression = leadsConflict ? 'Angry' : 'Happy';
-      const targetOffset = leadsConflict ? 0.08 + spread * 0.4 : 0.11 + spread * 0.5;
+      const targetOffset =
+        totalActors === 1
+          ? enterFromLeft
+            ? 0.08
+            : enterFromRight
+              ? -0.08
+              : 0
+          : leadsConflict
+            ? 0.08 + spread * 0.4
+            : 0.11 + spread * 0.5;
       toX = clamp(0.5 + sideSign * targetOffset, 0.16, 0.84);
       toY = groundY;
       if (Math.abs(toX - fromX) > 0.015) {
@@ -1333,7 +1398,7 @@ export async function requestAiDirectedScene(
   req: DirectSceneRequest
 ): Promise<Record<string, unknown>> {
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 9000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 12000);
 
   const existingCastPayload = (req.existingStageActors || []).map((a) => ({
     name: a.name,

@@ -36,11 +36,25 @@ export type Character2DKind =
   | 'superhero'
   | 'princess'
   | 'monster'
+  | 'lion'
+  | 'tiger'
   | 'dog'
   | 'cat'
-  | 'bird'
   | 'cow'
-  | 'lion'
+  | 'horse'
+  | 'elephant'
+  | 'monkey'
+  | 'rabbit'
+  | 'goat'
+  | 'bear'
+  | 'deer'
+  | 'crocodile'
+  | 'snake'
+  | 'peacock'
+  | 'duck'
+  | 'parrot'
+  | 'bird'
+  | 'fish'
   | 'customSprite';
 
 export type Prop2DKind =
@@ -167,7 +181,7 @@ export interface CustomBackground2D {
 }
 
 export interface BackgroundTransform2D {
-  /** Zoom scale 0.3 (30%) to 2.5 (250%), default 1.0 */
+  /** Zoom scale 0.25 (25%) to 2.5 (250%), default 1.0 */
   scale: number;
   /** Horizontal offset as fraction of stage width (-0.7..0.7, default 0) */
   offsetX: number;
@@ -711,23 +725,29 @@ export const CHARACTER_2D_META: Record<
     defaultColor: '#8B5CF6',
     swatches: ['#8B5CF6', '#10B981', '#06B6D4', '#EC4899', '#F59E0B'],
   },
+  lion: {
+    label: 'Lion',
+    role: 'Wild',
+    defaultColor: '#EAB308',
+    swatches: ['#EAB308', '#F59E0B', '#D97706', '#B45309', '#FBBF24'],
+  },
+  tiger: {
+    label: 'Tiger',
+    role: 'Wild',
+    defaultColor: '#EA580C',
+    swatches: ['#EA580C', '#F97316', '#F59E0B', '#F8FAFC', '#C2410C'],
+  },
   dog: {
-    label: 'Cute Dog',
+    label: 'Dog',
     role: 'Pet',
     defaultColor: '#D97706',
     swatches: ['#D97706', '#92400E', '#E5E7EB', '#475569', '#F59E0B'],
   },
   cat: {
-    label: 'Cute Cat',
+    label: 'Cat',
     role: 'Pet',
     defaultColor: '#F59E0B',
     swatches: ['#F59E0B', '#E2E8F0', '#475569', '#EA580C', '#1E293B'],
-  },
-  bird: {
-    label: 'Bird / Crow',
-    role: 'Sky',
-    defaultColor: '#1E293B',
-    swatches: ['#1E293B', '#38BDF8', '#EF4444', '#FACC15', '#22C55E'],
   },
   cow: {
     label: 'Cow',
@@ -735,11 +755,89 @@ export const CHARACTER_2D_META: Record<
     defaultColor: '#F8FAFC',
     swatches: ['#F8FAFC', '#D97706', '#92400E', '#E2E8F0', '#FDE68A'],
   },
-  lion: {
-    label: 'Lion / Tiger',
+  horse: {
+    label: 'Horse',
+    role: 'Farm',
+    defaultColor: '#92400E',
+    swatches: ['#92400E', '#451A03', '#F8FAFC', '#D97706', '#1E293B'],
+  },
+  elephant: {
+    label: 'Elephant',
     role: 'Wild',
-    defaultColor: '#F59E0B',
-    swatches: ['#F59E0B', '#EA580C', '#D97706', '#B45309', '#FBBF24'],
+    defaultColor: '#64748B',
+    swatches: ['#64748B', '#94A3B8', '#475569', '#38BDF8', '#A855F7'],
+  },
+  monkey: {
+    label: 'Monkey',
+    role: 'Jungle',
+    defaultColor: '#B45309',
+    swatches: ['#B45309', '#78350F', '#92400E', '#D97706', '#451A03'],
+  },
+  rabbit: {
+    label: 'Rabbit',
+    role: 'Pet',
+    defaultColor: '#F8FAFC',
+    swatches: ['#F8FAFC', '#FDE68A', '#CBD5E1', '#FBCFE8', '#D97706'],
+  },
+  goat: {
+    label: 'Goat / Sheep',
+    role: 'Farm',
+    defaultColor: '#F1F5F9',
+    swatches: ['#F1F5F9', '#D6D3D1', '#78350F', '#E2E8F0', '#475569'],
+  },
+  bear: {
+    label: 'Bear',
+    role: 'Wild',
+    defaultColor: '#78350F',
+    swatches: ['#78350F', '#451A03', '#0F172A', '#F8FAFC', '#92400E'],
+  },
+  deer: {
+    label: 'Deer',
+    role: 'Forest',
+    defaultColor: '#C2410C',
+    swatches: ['#C2410C', '#D97706', '#B45309', '#92400E', '#F59E0B'],
+  },
+  crocodile: {
+    label: 'Crocodile',
+    role: 'River',
+    defaultColor: '#15803D',
+    swatches: ['#15803D', '#166534', '#4D7C0F', '#0F766E', '#22C55E'],
+  },
+  snake: {
+    label: 'Snake',
+    role: 'Jungle',
+    defaultColor: '#16A34A',
+    swatches: ['#16A34A', '#65A30D', '#EAB308', '#0D9488', '#DC2626'],
+  },
+  peacock: {
+    label: 'Peacock',
+    role: 'Bird',
+    defaultColor: '#0284C7',
+    swatches: ['#0284C7', '#0D9488', '#16A34A', '#4F46E5', '#FACC15'],
+  },
+  duck: {
+    label: 'Duck / Swan',
+    role: 'River',
+    defaultColor: '#F8FAFC',
+    swatches: ['#F8FAFC', '#FACC15', '#16A34A', '#D97706', '#94A3B8'],
+  },
+  parrot: {
+    label: 'Eagle / Parrot',
+    role: 'Sky',
+    defaultColor: '#16A34A',
+    swatches: ['#16A34A', '#EF4444', '#0284C7', '#92400E', '#FACC15'],
+  },
+  bird: {
+    label: 'Crow / Bird',
+    role: 'Sky',
+    defaultColor: '#1E293B',
+    swatches: ['#1E293B', '#38BDF8', '#EF4444', '#FACC15', '#22C55E'],
+  },
+  fish: {
+    label: 'Fish',
+    role: 'Water',
+    defaultColor: '#F97316',
+    swatches: ['#F97316', '#38BDF8', '#FACC15', '#EF4444', '#EC4899'],
   },
   customSprite: {
     label: 'Custom Photo',
@@ -877,11 +975,25 @@ export const CHARACTER_KINDS_LIST: Exclude<Character2DKind, 'customSprite'>[] = 
   'superhero',
   'princess',
   'monster',
+  'lion',
+  'tiger',
   'dog',
   'cat',
-  'bird',
   'cow',
-  'lion',
+  'horse',
+  'elephant',
+  'monkey',
+  'rabbit',
+  'goat',
+  'bear',
+  'deer',
+  'crocodile',
+  'snake',
+  'peacock',
+  'duck',
+  'parrot',
+  'bird',
+  'fish',
 ];
 
 export const PROP_KINDS_LIST: Exclude<Prop2DKind, 'customSprite'>[] = [

@@ -281,7 +281,7 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
               scale:
                 typeof s.backgroundTransform.scale === 'number' &&
                 Number.isFinite(s.backgroundTransform.scale)
-                  ? Math.max(0.3, Math.min(2.5, s.backgroundTransform.scale))
+                  ? Math.max(0.25, Math.min(2.5, s.backgroundTransform.scale))
                   : 1,
               offsetX:
                 typeof s.backgroundTransform.offsetX === 'number' &&

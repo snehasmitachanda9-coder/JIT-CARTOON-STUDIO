@@ -17,6 +17,7 @@ import {
   SPEECH_FONT_META,
   TextStyle2D,
 } from '../types/studio2d';
+import { drawDetailedAnimal2D, isAnimalKind } from './animals2d';
 
 export interface ActorBounds {
   x: number;
@@ -40,20 +41,6 @@ interface HumanPose2D {
   leftKnee: number;
   rightHip: number;
   rightKnee: number;
-}
-
-interface PetPose2D {
-  jumpY: number;
-  bodyTilt: number;
-  headPitch: number;
-  headYawRoll: number;
-  legFL: number;
-  legFR: number;
-  legBL: number;
-  legBR: number;
-  tailWag: number;
-  wingFlap: number;
-  sitOffset: number;
 }
 
 export interface DrawActor2DOptions {
@@ -461,132 +448,6 @@ function computeHumanPose(
   }
 
   return pose;
-}
-
-function computePetPose(activity: Animation2DState, t: number): PetPose2D {
-  const base: PetPose2D = {
-    jumpY: 0,
-    bodyTilt: Math.sin(t * 2.3) * 0.02,
-    headPitch: Math.sin(t * 2) * 0.04,
-    headYawRoll: Math.sin(t * 1.4) * 0.05,
-    legFL: 0,
-    legFR: 0,
-    legBL: 0,
-    legBR: 0,
-    tailWag: Math.sin(t * 6.5) * 0.35,
-    wingFlap: Math.sin(t * 8) * 0.25,
-    sitOffset: 0,
-  };
-
-  switch (activity) {
-    case 'Walk': {
-      const p = t * 6.2;
-      base.jumpY = -Math.abs(Math.sin(p)) * 0.04;
-      base.legFL = Math.sin(p) * 0.55;
-      base.legFR = -Math.sin(p) * 0.55;
-      base.legBL = -Math.sin(p) * 0.55;
-      base.legBR = Math.sin(p) * 0.55;
-      base.tailWag = Math.sin(t * 9) * 0.45;
-      break;
-    }
-    case 'Run':
-    case 'Exercise': {
-      const p = t * 10.5;
-      base.jumpY = -Math.abs(Math.sin(p)) * 0.11;
-      base.bodyTilt = Math.cos(p) * 0.16;
-      base.legFL = Math.sin(p) * 0.85;
-      base.legFR = Math.sin(p + 0.4) * 0.85;
-      base.legBL = -Math.sin(p) * 0.85;
-      base.legBR = -Math.sin(p + 0.4) * 0.85;
-      base.tailWag = Math.sin(t * 13) * 0.5;
-      break;
-    }
-    case 'Fly': {
-      base.jumpY = -0.28 + Math.sin(t * 4) * 0.07;
-      base.wingFlap = Math.sin(t * 14) * 0.85;
-      break;
-    }
-    case 'Sit': {
-      base.sitOffset = 0.09;
-      base.bodyTilt = -0.25;
-      base.legBL = -0.8;
-      base.legBR = -0.8;
-      break;
-    }
-    case 'Sleep':
-    case 'Fall Down': {
-      base.sitOffset = 0.18;
-      base.bodyTilt = 0.12;
-      base.headPitch = 0.35;
-      break;
-    }
-    case 'Eat':
-    case 'Drink': {
-      base.headPitch = 0.45 + Math.sin(t * 6) * 0.12;
-      break;
-    }
-    case 'Scared / Shiver': {
-      base.headYawRoll = Math.sin(t * 30) * 0.08;
-      base.bodyTilt = Math.sin(t * 28) * 0.04;
-      break;
-    }
-    case 'Jump': {
-      const air = Math.sin(((t * 2.2) % 1) * Math.PI);
-      base.jumpY = -air * 0.28;
-      base.bodyTilt = -0.15 * air;
-      base.legFL = -0.5 * air;
-      base.legFR = -0.45 * air;
-      base.legBL = 0.45 * air;
-      base.legBR = 0.5 * air;
-      break;
-    }
-    case 'Dance': {
-      const p = t * 7.2;
-      base.jumpY = -Math.abs(Math.sin(p)) * 0.08;
-      base.bodyTilt = Math.sin(p * 0.5) * 0.14;
-      base.headYawRoll = Math.cos(p * 0.5) * 0.18;
-      base.legFL = Math.sin(p) * 0.45;
-      base.legFR = -Math.sin(p) * 0.45;
-      base.tailWag = Math.sin(t * 12) * 0.65;
-      break;
-    }
-    case 'Talk (Lip-Sync)':
-    case 'Wave':
-    case 'Point':
-    case 'Clap':
-    case 'Hug':
-    case 'Push': {
-      base.headPitch = Math.sin(t * 5) * 0.09;
-      base.legFR = activity === 'Wave' || activity === 'Hug' ? -0.9 + Math.sin(t * 9) * 0.25 : 0;
-      base.tailWag = Math.sin(t * 11) * 0.55;
-      break;
-    }
-    case 'Swim': {
-      const sp = t * 6.5;
-      base.jumpY = 0.05 + Math.sin(sp) * 0.04;
-      base.legFL = Math.sin(sp) * 0.7;
-      base.legFR = -Math.sin(sp) * 0.7;
-      base.legBL = -Math.sin(sp) * 0.65;
-      base.legBR = Math.sin(sp) * 0.65;
-      break;
-    }
-    case 'Cry': {
-      base.headPitch = 0.28 + Math.sin(t * 8) * 0.06;
-      base.tailWag = 0.05;
-      break;
-    }
-    case 'Laugh': {
-      const lp = Math.abs(Math.sin(t * 9));
-      base.jumpY = -lp * 0.07;
-      base.headPitch = -0.18 - lp * 0.08;
-      base.tailWag = Math.sin(t * 14) * 0.65;
-      break;
-    }
-    default:
-      break;
-  }
-
-  return base;
 }
 
 interface CharacterRigTraits {
@@ -1650,277 +1511,6 @@ function drawHairAndHeadgear2D(
     ctx.ellipse(headR * 0.68, -headR * 0.48, headR * 0.72, headR * 0.15, 0.08, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  }
-
-  ctx.restore();
-}
-
-function drawAnimal2D(
-  ctx: CanvasRenderingContext2D,
-  kind: 'dog' | 'cat' | 'bird' | 'cow' | 'lion',
-  H: number,
-  accent: string,
-  options: DrawActor2DOptions
-) {
-  const pose = computePetPose(options.activity, options.poseTime);
-  const outlineW = Math.max(1.6, H * 0.018);
-
-  if (kind === 'bird') {
-    const bodyR = H * 0.25;
-    ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, bodyR * 1.1, H * 0.04, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.translate(0, -H * 0.32 + pose.jumpY * H);
-    ctx.strokeStyle = '#0F172A';
-    ctx.lineWidth = outlineW;
-
-    // Legs
-    for (const lx of [-bodyR * 0.22, bodyR * 0.22]) {
-      ctx.beginPath();
-      ctx.moveTo(lx, bodyR * 0.65);
-      ctx.lineTo(lx, bodyR * 1.25);
-      ctx.stroke();
-    }
-
-    // Body
-    ctx.fillStyle = accent || '#1E293B';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, bodyR * 1.08, bodyR * 0.85, -0.15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Flapping wing
-    ctx.save();
-    ctx.translate(-bodyR * 0.15, -bodyR * 0.1);
-    ctx.rotate(-0.4 + pose.wingFlap);
-    ctx.fillStyle = '#334155';
-    ctx.beginPath();
-    ctx.ellipse(-bodyR * 0.2, -bodyR * 0.35, bodyR * 0.45, bodyR * 0.72, -0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    // Head + yellow beak
-    ctx.fillStyle = accent || '#1E293B';
-    ctx.beginPath();
-    ctx.arc(bodyR * 0.78, -bodyR * 0.45, bodyR * 0.56, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#FACC15';
-    ctx.beginPath();
-    ctx.moveTo(bodyR * 1.22, -bodyR * 0.52);
-    ctx.lineTo(bodyR * 1.78, -bodyR * 0.36);
-    ctx.lineTo(bodyR * 1.22, -bodyR * 0.22);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(bodyR * 0.92, -bodyR * 0.54, bodyR * 0.15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#0F172A';
-    ctx.beginPath();
-    ctx.arc(bodyR * 0.96, -bodyR * 0.54, bodyR * 0.08, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  const scaleBody = kind === 'cow' || kind === 'lion' ? 1.28 : 1.0;
-  const bodyW = H * 0.74 * scaleBody;
-  const bodyH = H * 0.34 * scaleBody;
-  const legLen = H * 0.26 * scaleBody;
-  const legW = H * 0.1 * scaleBody;
-
-  const furMain =
-    kind === 'dog'
-      ? accent || '#D97706'
-      : kind === 'cat'
-        ? accent || '#F59E0B'
-        : kind === 'cow'
-          ? '#F8FAFC'
-          : accent || '#F59E0B';
-  const furLight = kind === 'cow' ? '#FCE7F3' : '#FEF3C7';
-
-  ctx.save();
-  ctx.translate(0, (pose.jumpY + pose.sitOffset) * H);
-
-  ctx.save();
-  ctx.translate(0, -(pose.jumpY + pose.sitOffset) * H);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, bodyW * 0.55, H * 0.055, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  for (const [lx, ang] of [
-    [-bodyW * 0.3, pose.legBL],
-    [bodyW * 0.26, pose.legFL],
-  ] as Array<[number, number]>) {
-    ctx.save();
-    ctx.translate(lx, -legLen);
-    ctx.rotate(ang);
-    ctx.fillStyle = furMain;
-    ctx.strokeStyle = '#1E293B';
-    ctx.lineWidth = outlineW;
-    ctx.beginPath();
-    ctx.roundRect(-legW / 2, 0, legW, legLen, legW * 0.45);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  ctx.save();
-  ctx.translate(0, -legLen - bodyH * 0.35);
-  ctx.rotate(pose.bodyTilt);
-
-  // Tail
-  ctx.save();
-  ctx.translate(-bodyW * 0.46, -bodyH * 0.1);
-  ctx.rotate(-0.6 + pose.tailWag);
-  ctx.strokeStyle = '#1E293B';
-  ctx.lineWidth = outlineW;
-  ctx.fillStyle = kind === 'lion' ? '#78350F' : furMain;
-  ctx.beginPath();
-  ctx.roundRect(-H * 0.04, -H * 0.32, H * 0.08, H * 0.34, H * 0.04);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-
-  // Torso
-  ctx.fillStyle = furMain;
-  ctx.strokeStyle = '#1E293B';
-  ctx.lineWidth = outlineW;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, bodyW * 0.5, bodyH * 0.52, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  if (kind === 'cow') {
-    ctx.fillStyle = '#1E293B';
-    ctx.beginPath();
-    ctx.ellipse(-bodyW * 0.14, -bodyH * 0.08, bodyW * 0.15, bodyH * 0.22, 0.4, 0, Math.PI * 2);
-    ctx.ellipse(bodyW * 0.18, bodyH * 0.05, bodyW * 0.11, bodyH * 0.16, -0.2, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    ctx.fillStyle = furLight;
-    ctx.beginPath();
-    ctx.ellipse(bodyW * 0.04, bodyH * 0.12, bodyW * 0.34, bodyH * 0.32, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Head
-  const headR = H * 0.24 * scaleBody;
-  ctx.save();
-  ctx.translate(bodyW * 0.42, -bodyH * 0.38);
-  ctx.rotate(pose.headPitch + pose.headYawRoll);
-
-  // Lion Fluffy Mane
-  if (kind === 'lion') {
-    ctx.fillStyle = '#92400E';
-    ctx.beginPath();
-    ctx.arc(0, 0, headR * 1.42, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Ears/Horns
-  if (kind === 'dog') {
-    ctx.fillStyle = '#78350F';
-    ctx.beginPath();
-    ctx.ellipse(-headR * 0.68, -headR * 0.15, headR * 0.28, headR * 0.55, 0.32, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  } else if (kind === 'cow') {
-    ctx.fillStyle = '#FDE68A';
-    ctx.beginPath();
-    ctx.arc(-headR * 0.55, -headR * 0.85, headR * 0.22, 0, Math.PI * 2);
-    ctx.arc(headR * 0.55, -headR * 0.85, headR * 0.22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  } else {
-    ctx.fillStyle = furMain;
-    for (const ex of [-headR * 0.52, headR * 0.48]) {
-      ctx.beginPath();
-      ctx.moveTo(ex - headR * 0.28, -headR * 0.55);
-      ctx.lineTo(ex, -headR * 1.25);
-      ctx.lineTo(ex + headR * 0.32, -headR * 0.55);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-
-  ctx.fillStyle = furMain;
-  ctx.beginPath();
-  ctx.arc(0, 0, headR, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = furLight;
-  ctx.beginPath();
-  ctx.ellipse(headR * 0.28, headR * 0.24, headR * 0.44, headR * 0.3, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  for (const ex of [-headR * 0.15, headR * 0.42]) {
-    if (options.blinkClosed) {
-      ctx.strokeStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.moveTo(ex - headR * 0.12, -headR * 0.1);
-      ctx.lineTo(ex + headR * 0.12, -headR * 0.1);
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = '#0F172A';
-      ctx.beginPath();
-      ctx.arc(ex, -headR * 0.1, headR * 0.13, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(ex + headR * 0.04, -headR * 0.14, headR * 0.045, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  ctx.fillStyle = kind === 'cat' ? '#FB7185' : '#1E293B';
-  ctx.beginPath();
-  ctx.ellipse(headR * 0.42, headR * 0.14, headR * 0.14, headR * 0.09, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (options.lipOpen > 0.15) {
-    ctx.fillStyle = '#991B1B';
-    ctx.beginPath();
-    ctx.ellipse(headR * 0.32, headR * 0.38, headR * 0.14, headR * (0.08 + options.lipOpen * 0.12), 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    ctx.strokeStyle = '#1E293B';
-    ctx.beginPath();
-    ctx.arc(headR * 0.3, headR * 0.3, headR * 0.12, 0.1, Math.PI - 0.1);
-    ctx.stroke();
-  }
-
-  ctx.restore();
-  ctx.restore();
-
-  for (const [lx, ang] of [
-    [-bodyW * 0.18, pose.legBR],
-    [bodyW * 0.36, pose.legFR],
-  ] as Array<[number, number]>) {
-    ctx.save();
-    ctx.translate(lx, -legLen);
-    ctx.rotate(ang);
-    ctx.fillStyle = furMain;
-    ctx.strokeStyle = '#1E293B';
-    ctx.lineWidth = outlineW;
-    ctx.beginPath();
-    ctx.roundRect(-legW / 2, 0, legW, legLen, legW * 0.45);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
   }
 
   ctx.restore();
@@ -3493,17 +3083,17 @@ export function drawActor2D(
     }
   } else if (actor.actorType === 'character') {
     const kind = actor.kind as Character2DKind;
-    if (
-      kind === 'dog' ||
-      kind === 'cat' ||
-      kind === 'bird' ||
-      kind === 'cow' ||
-      kind === 'lion'
-    ) {
-      const petH = unitH * 0.68;
-      drawAnimal2D(ctx, kind, petH, actor.accentColor, options);
-      visualHeight = petH * 0.88;
-      visualWidth = petH * 0.96;
+    if (isAnimalKind(kind)) {
+      const animalScale = Math.max(0.6, Math.min(1.5, actor.appearance?.heightScale ?? 1));
+      const petH = unitH * 0.68 * animalScale;
+      const dim = drawDetailedAnimal2D(ctx, kind, petH, actor.accentColor, {
+        activity: options.activity,
+        poseTime: options.poseTime,
+        blinkClosed: options.blinkClosed,
+        lipOpen: options.lipOpen,
+      });
+      visualHeight = dim.h;
+      visualWidth = dim.w;
       if (options.handItem && options.handItem.id !== 'none') {
         const hdx = visualWidth * 0.35;
         const hdy = -visualHeight * 0.42;
@@ -3612,9 +3202,10 @@ export function getActor2DThumbnailDataUrl(
     x: 0.5,
     y: 0.88,
     scale:
-      actorType === 'character' &&
-      (kind === 'dog' || kind === 'cat' || kind === 'bird' || kind === 'cow' || kind === 'lion')
-        ? 1.25
+      actorType === 'character' && isAnimalKind(kind as Character2DKind)
+        ? kind === 'elephant' || kind === 'peacock' || kind === 'deer' || kind === 'crocodile'
+          ? 0.88
+          : 1.1
         : 1.15,
     flipX: false,
     expression: 'Happy',
