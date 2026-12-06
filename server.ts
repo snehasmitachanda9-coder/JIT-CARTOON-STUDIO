@@ -479,7 +479,7 @@ Place 2 to 4 actors per scene on ground coordinates X in [-3.5, 3.5], Z in [-2.5
         : 0;
     const targetDuration =
       typeof req.body?.targetDuration === 'number' && Number.isFinite(req.body.targetDuration)
-        ? Math.max(1, Math.min(60, req.body.targetDuration))
+        ? Math.max(1, Math.min(180, req.body.targetDuration))
         : null;
     const previousSummary =
       typeof req.body?.previousSummary === 'string' ? req.body.previousSummary.trim().slice(0, 600) : '';
@@ -507,8 +507,8 @@ Place 2 to 4 actors per scene on ground coordinates X in [-3.5, 3.5], Z in [-2.5
         : 'Create the clearest, liveliest animated staging matching EVERY detail of the prompt.';
 
     const durationInstruction = targetDuration
-      ? `IMPORTANT: Set scene duration to EXACTLY ${targetDuration} seconds so timeline alignment stays locked.`
-      : 'Choose a natural scene duration between 6 and 14 seconds.';
+      ? `IMPORTANT: Set scene "duration" to EXACTLY ${targetDuration} seconds as requested by the user, and pace all actor "steps" and "cameraShots" smoothly from 0 to ${targetDuration}s.`
+      : 'CRITICAL DYNAMIC DURATION RULE: Never force a 6-second cap! Calculate the natural scene "duration" (between 5 and 90 seconds) from the total time needed for every sequential action, walking distance, and full readable dialogue lines (for example 10s-28s for multi-phase or conversation stories). Ensure actor "steps" span [0, duration] cleanly.';
 
     const castInstruction =
       existingCast.length > 0

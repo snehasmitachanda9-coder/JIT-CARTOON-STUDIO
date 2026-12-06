@@ -58,6 +58,7 @@ import {
 } from '../types/studio2d';
 import { getBackgroundThumbnailDataUrl } from '../canvas2d/backgrounds2d';
 import { getActor2DThumbnailDataUrl, preloadCustomSpriteImage } from '../canvas2d/characters2d';
+import { computeWalkDurationSec } from '../utils/sceneDuration';
 import { MicRecordingSession, startMicRecording } from '../utils/audioManager';
 import {
   AiCharacterMode,
@@ -591,21 +592,13 @@ export function BottomDock({
 
   const recomputeStepTimings = (stepsList: ActorStep2D[]): ActorStep2D[] => {
     let cursor = selectedActor?.startTime ?? 0;
-    const out = stepsList.map((st, idx) => {
+    return stepsList.map((st) => {
       const dur = Math.max(0.5, st.endTime - st.startTime);
       const startTime = Number(cursor.toFixed(2));
       const endTime = Number((startTime + dur).toFixed(2));
       cursor = endTime;
-      if (idx === stepsList.length - 1 && endTime > scene.duration) {
-        return { ...st, startTime, endTime };
-      }
       return { ...st, startTime, endTime };
     });
-    const finalEnd = out[out.length - 1]?.endTime ?? scene.duration;
-    if (finalEnd > scene.duration) {
-      onUpdateScene({ duration: Math.min(60, Number(finalEnd.toFixed(1))) });
-    }
-    return out;
   };
 
   const handleAddNextActivity = () => {
@@ -617,19 +610,28 @@ export function BottomDock({
         2,
         (selectedActor.endTime ?? scene.duration) - sStart
       );
-      const splitDur = Number((totalSpan / 2).toFixed(1));
+      const hasWalk =
+        selectedActor.hasMotionPath &&
+        typeof selectedActor.moveToX === 'number' &&
+        typeof selectedActor.moveToY === 'number';
+      const walkEst = hasWalk
+        ? computeWalkDurationSec(
+            selectedActor.x,
+            selectedActor.y,
+            selectedActor.moveToX as number,
+            selectedActor.moveToY as number,
+            selectedActor.speed
+          )
+        : 0;
+      const splitDur = hasWalk
+        ? Number(Math.max(2.0, walkEst || 2.5).toFixed(1))
+        : Number(Math.max(2.0, Math.min(3.5, totalSpan / 2)).toFixed(1));
       const firstEnd = Number((sStart + splitDur).toFixed(1));
       const secondEnd = Number(
-        Math.max(firstEnd + 1.5, selectedActor.endTime ?? scene.duration).toFixed(1)
+        Math.max(firstEnd + 2.5, selectedActor.endTime ?? scene.duration).toFixed(1)
       );
-      const destX =
-        selectedActor.hasMotionPath && typeof selectedActor.moveToX === 'number'
-          ? selectedActor.moveToX
-          : selectedActor.x;
-      const destY =
-        selectedActor.hasMotionPath && typeof selectedActor.moveToY === 'number'
-          ? selectedActor.moveToY
-          : selectedActor.y;
+      const destX = hasWalk ? (selectedActor.moveToX as number) : selectedActor.x;
+      const destY = hasWalk ? (selectedActor.moveToY as number) : selectedActor.y;
 
       const step1: ActorStep2D = {
         startTime: sStart,
@@ -689,9 +691,6 @@ export function BottomDock({
             : '',
       };
       const nextSteps = [...existing, nextStep];
-      if (newEnd > scene.duration) {
-        onUpdateScene({ duration: Math.min(60, Number(newEnd.toFixed(1))) });
-      }
       onUpdateActor(selectedActor.id, {
         steps: nextSteps,
         endTime: Math.max(selectedActor.endTime, newEnd),
@@ -1517,7 +1516,7 @@ export function BottomDock({
                                 <input
                                   type="range"
                                   min={0.5}
-                                  max={10}
+                                  max={30}
                                   step={0.5}
                                   value={Number(
                                     Math.max(
@@ -2585,7 +2584,7 @@ export function BottomDock({
                           : 'bg-[#151D2E] text-slate-300 border-white/10 hover:border-white/25'
                       }`}
                     >
-                      Rebuild &ldquo;{scene.title}&rdquo; ({scene.duration}s)
+                      Rebuild &ldquo;{scene.title}&rdquo; ({Number(scene.duration.toFixed(1))}s)
                     </button>
 
                     <button

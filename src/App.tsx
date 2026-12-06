@@ -49,6 +49,13 @@ import {
   requestNeuralTtsWav,
 } from './utils/dialogueScript';
 import {
+  clampSceneDuration,
+  computeActorRequiredEndTime,
+  computeWalkDurationSec,
+  expandSceneDurationPreservingSteps,
+  parsePromptDurationSeconds,
+} from './utils/sceneDuration';
+import {
   deleteSavedProject2DFromStorage,
   downloadProject2DAsJson,
   loadAutoDraft2D,
@@ -819,26 +826,33 @@ export function App() {
     [scenes, activeSceneId, commitScenes, pushNotice]
   );
 
-  // Mutate active scene
+  // Mutate active scene (automatically preserving steps & stretching layers when duration grows)
   const handleUpdateActiveScene = useCallback(
     (patch: Partial<Scene2D>) => {
       commitScenes((prev) =>
         prev.map((sc) => {
           if (sc.id !== activeScene.id) return sc;
-          const nextDur =
-            typeof patch.duration === 'number' ? patch.duration : sc.duration;
-          const adjustedActors =
-            typeof patch.duration === 'number'
-              ? sc.actors.map((a) => ({
-                  ...a,
-                  startTime: Math.min(a.startTime, Math.max(0, nextDur - 0.5)),
-                  endTime:
-                    a.endTime >= sc.duration - 0.15
-                      ? nextDur
-                      : Math.min(nextDur, a.endTime),
-                }))
-              : sc.actors;
-          return { ...sc, ...patch, actors: adjustedActors };
+          if (typeof patch.duration === 'number') {
+            const nextDur = clampSceneDuration(patch.duration);
+            if (nextDur >= sc.duration - 0.01) {
+              return expandSceneDurationPreservingSteps(
+                { ...sc, ...patch },
+                nextDur
+              );
+            }
+            const adjustedActors = sc.actors.map((a) => ({
+              ...a,
+              startTime: Math.min(a.startTime, Math.max(0, nextDur - 0.5)),
+              endTime: Math.min(nextDur, Math.max(0.5, a.endTime)),
+            }));
+            return {
+              ...sc,
+              ...patch,
+              duration: nextDur,
+              actors: adjustedActors,
+            };
+          }
+          return { ...sc, ...patch };
         })
       );
     },
@@ -995,22 +1009,29 @@ export function App() {
       setScenes((prev) =>
         prev.map((sc) => {
           if (sc.id !== activeScene.id) return sc;
-          return {
-            ...sc,
-            actors: sc.actors.map((a) => {
-              if (a.id !== actorId) return a;
-              const flipX = Math.abs(bx - a.x) > 0.01 ? bx < a.x : a.flipX;
-              return {
-                ...a,
-                hasMotionPath: true,
-                moveToX: bx,
-                moveToY: by,
-                flipX,
-                activity: a.activity === 'Run' ? 'Run' : 'Walk',
-                steps: undefined,
-              };
-            }),
-          };
+          let maxRequiredEnd = sc.duration;
+          const updatedActors = sc.actors.map((a) => {
+            if (a.id !== actorId) return a;
+            const flipX = Math.abs(bx - a.x) > 0.01 ? bx < a.x : a.flipX;
+            const walkDur = computeWalkDurationSec(a.x, a.y, bx, by, a.speed);
+            const walkEnd = walkDur > 0 ? Number(((a.startTime ?? 0) + walkDur).toFixed(1)) : a.endTime;
+            const nextEnd = Math.max(a.endTime, walkEnd);
+            maxRequiredEnd = Math.max(maxRequiredEnd, nextEnd);
+            return {
+              ...a,
+              hasMotionPath: true,
+              moveToX: bx,
+              moveToY: by,
+              flipX,
+              activity: (a.activity === 'Run' ? 'Run' : 'Walk') as SceneActor2D['activity'],
+              endTime: nextEnd,
+              steps: undefined,
+            };
+          });
+          const nextScene: Scene2D = { ...sc, actors: updatedActors };
+          return maxRequiredEnd > sc.duration + 0.05
+            ? expandSceneDurationPreservingSteps(nextScene, maxRequiredEnd)
+            : nextScene;
         })
       );
     },
@@ -1058,63 +1079,72 @@ export function App() {
       commitScenes((prev) =>
         prev.map((sc) => {
           if (sc.id !== activeScene.id) return sc;
-          return {
-            ...sc,
-            actors: sc.actors.map((a) => {
-              if (a.id !== actorId) return a;
-              const next: SceneActor2D = { ...a, ...patch };
+          let maxRequiredEnd = sc.duration;
+          const updatedActors = sc.actors.map((a) => {
+            if (a.id !== actorId) return a;
+            const next: SceneActor2D = { ...a, ...patch };
 
-              // Auto-enable A -> B destination handle whenever Walk or Run is chosen without a path
-              if (
-                (patch.activity === 'Walk' || patch.activity === 'Run') &&
-                !next.hasMotionPath &&
-                patch.hasMotionPath === undefined
-              ) {
-                next.hasMotionPath = true;
-                const dir = next.flipX ? -1 : 1;
-                next.moveToX = Number(
-                  Math.max(0.1, Math.min(0.9, next.x + dir * 0.22)).toFixed(3)
-                );
-                next.moveToY = next.y;
-              }
+            // Auto-enable A -> B destination handle whenever Walk or Run is chosen without a path
+            if (
+              (patch.activity === 'Walk' || patch.activity === 'Run') &&
+              !next.hasMotionPath &&
+              patch.hasMotionPath === undefined
+            ) {
+              next.hasMotionPath = true;
+              const dir = next.flipX ? -1 : 1;
+              next.moveToX = Number(
+                Math.max(0.1, Math.min(0.9, next.x + dir * 0.22)).toFixed(3)
+              );
+              next.moveToY = next.y;
+            }
 
-              // Manual activity, speed, or walk-path edits clear multi-step AI steps unless steps were explicitly provided
-              const structuralEdit =
-                patch.activity !== undefined ||
-                patch.hasMotionPath !== undefined ||
-                patch.moveToX !== undefined ||
-                patch.moveToY !== undefined ||
-                patch.speed !== undefined;
+            // Manual activity, speed, or walk-path edits clear multi-step AI steps unless steps were explicitly provided
+            const structuralEdit =
+              patch.activity !== undefined ||
+              patch.hasMotionPath !== undefined ||
+              patch.moveToX !== undefined ||
+              patch.moveToY !== undefined ||
+              patch.speed !== undefined;
 
-              if (structuralEdit && patch.steps === undefined) {
-                next.steps = undefined;
-              } else if (
-                patch.steps === undefined &&
-                next.steps &&
-                next.steps.length > 0
-              ) {
-                next.steps = next.steps.map((st, idx, arr) => {
-                  const isWalkStep =
-                    st.activity === 'Walk' || st.activity === 'Run';
-                  const applyDialogue =
-                    patch.dialogue !== undefined &&
-                    (arr.length === 1 || !isWalkStep);
-                  return {
-                    ...st,
-                    ...(patch.flipX !== undefined ? { flipX: patch.flipX } : {}),
-                    ...(patch.expression !== undefined
-                      ? { expression: patch.expression }
-                      : {}),
-                    ...(patch.handItem !== undefined
-                      ? { handItem: patch.handItem }
-                      : {}),
-                    ...(applyDialogue ? { dialogue: patch.dialogue } : {}),
-                  };
-                });
-              }
-              return next;
-            }),
-          };
+            if (structuralEdit && patch.steps === undefined) {
+              next.steps = undefined;
+            } else if (
+              patch.steps === undefined &&
+              next.steps &&
+              next.steps.length > 0
+            ) {
+              next.steps = next.steps.map((st, idx, arr) => {
+                const isWalkStep =
+                  st.activity === 'Walk' || st.activity === 'Run';
+                const applyDialogue =
+                  patch.dialogue !== undefined &&
+                  (arr.length === 1 || !isWalkStep);
+                return {
+                  ...st,
+                  ...(patch.flipX !== undefined ? { flipX: patch.flipX } : {}),
+                  ...(patch.expression !== undefined
+                    ? { expression: patch.expression }
+                    : {}),
+                  ...(patch.handItem !== undefined
+                    ? { handItem: patch.handItem }
+                    : {}),
+                  ...(applyDialogue ? { dialogue: patch.dialogue } : {}),
+                };
+              });
+            }
+
+            const reqEnd = computeActorRequiredEndTime(next);
+            if (reqEnd > next.endTime) {
+              next.endTime = reqEnd;
+            }
+            maxRequiredEnd = Math.max(maxRequiredEnd, next.endTime, reqEnd);
+            return next;
+          });
+
+          const updatedScene: Scene2D = { ...sc, actors: updatedActors };
+          return maxRequiredEnd > sc.duration + 0.05
+            ? expandSceneDurationPreservingSteps(updatedScene, maxRequiredEnd)
+            : updatedScene;
         })
       );
     },
@@ -1231,11 +1261,14 @@ export function App() {
 
   const handleUpdateSceneDuration = useCallback(
     (sceneId: string, nextDurationRaw: number, commit = true) => {
-      const nextDur = Math.max(1, Math.min(60, Math.round(nextDurationRaw * 10) / 10));
+      const nextDur = clampSceneDuration(nextDurationRaw);
       const updater = (prev: Scene2D[]) =>
         prev.map((sc) => {
           if (sc.id !== sceneId) return sc;
           const oldDur = Math.max(1, sc.duration);
+          if (nextDur >= oldDur - 0.01) {
+            return expandSceneDurationPreservingSteps(sc, nextDur);
+          }
           const adjustedActors = sc.actors.map((a) => {
             const stretchedToEnd = a.endTime >= oldDur - 0.15;
             const nextStart = Math.min(a.startTime, Math.max(0, nextDur - 0.5));
@@ -1314,12 +1347,14 @@ export function App() {
             );
             const { turns: timedTurns, nextSceneDuration } =
               recalculateDialogueTurnTimings(remainingTurns, sc.duration);
-            return {
-              ...sc,
-              actors: remainingActors,
-              dialogueTurns: timedTurns,
-              duration: nextSceneDuration,
-            };
+            return expandSceneDurationPreservingSteps(
+              {
+                ...sc,
+                actors: remainingActors,
+                dialogueTurns: timedTurns,
+              },
+              nextSceneDuration
+            );
           })
         );
         setSelection(null);
@@ -1351,7 +1386,10 @@ export function App() {
               );
               const { turns: timed, nextSceneDuration } =
                 recalculateDialogueTurnTimings(remaining, sc.duration);
-              return { ...sc, dialogueTurns: timed, duration: nextSceneDuration };
+              return expandSceneDurationPreservingSteps(
+                { ...sc, dialogueTurns: timed },
+                nextSceneDuration
+              );
             })
           );
           setSelection({ kind: 'actor', actorId: target.actorId });
@@ -1641,7 +1679,10 @@ export function App() {
             sc.duration,
             durMap
           );
-          return { ...sc, dialogueTurns: retimed, duration: nextSceneDuration };
+          return expandSceneDurationPreservingSteps(
+            { ...sc, dialogueTurns: retimed },
+            nextSceneDuration
+          );
         });
         setScenes(preparedScenes);
       }
@@ -1754,11 +1795,10 @@ export function App() {
                   recalculateDialogueTurnTimings(patched, sc.duration, {
                     [turn.id]: durSec,
                   });
-                return {
-                  ...sc,
-                  dialogueTurns: retimed,
-                  duration: nextSceneDuration,
-                };
+                return expandSceneDurationPreservingSteps(
+                  { ...sc, dialogueTurns: retimed },
+                  nextSceneDuration
+                );
               })
             );
           },
@@ -1808,12 +1848,13 @@ export function App() {
       setIsPlaying(false);
       audioManagerRef.current?.stop();
 
+      const { explicitSeconds } = parsePromptDurationSeconds(cleanPrompt);
       try {
         const raw = await requestAiDirectedScene({
           prompt: cleanPrompt,
           selectedCharacterIds: opts.selectedCharacterIds,
           variationSeed: opts.variationSeed,
-          targetDuration: existing ? existing.duration : undefined,
+          targetDuration: explicitSeconds ?? undefined,
           previousSummary: opts.previousSummary,
           existingStageActors: existing?.actors,
         });

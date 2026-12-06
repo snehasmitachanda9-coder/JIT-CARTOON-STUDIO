@@ -31,6 +31,7 @@ import {
   SceneActor2D,
   SelectionTarget,
 } from '../types/studio2d';
+import { MAX_SCENE_DURATION } from '../utils/sceneDuration';
 
 const SHORT_STEP_ACT: Partial<Record<Animation2DState, string>> = {
   'Talk (Lip-Sync)': 'Talk',
@@ -140,7 +141,7 @@ function DraggableClipBar({
   onChangeRange,
   onDelete,
 }: DraggableClipBarProps) {
-  const safeDur = Math.max(1, Math.min(60, duration));
+  const safeDur = Math.max(1, Math.min(MAX_SCENE_DURATION, duration));
   const minSpan = Math.min(0.5, safeDur);
   const clampedStart = Math.max(0, Math.min(safeDur - minSpan, start));
   const clampedEnd = Math.max(clampedStart + minSpan, Math.min(safeDur, end));
@@ -286,7 +287,7 @@ function DraggableClipBar({
 
       <div
         onPointerDown={(e) => startDrag(e, 'right')}
-        title="Drag right handle to adjust duration (0.5s–60s)"
+        title={`Drag right handle to adjust duration (0.5s–${MAX_SCENE_DURATION}s)`}
         aria-label="Trim end time"
         className={`relative z-10 w-3.5 sm:w-4 h-full rounded-r-md shrink-0 cursor-ew-resize flex items-center justify-center transition-colors ${
           dragInfo?.mode === 'right'
@@ -445,10 +446,21 @@ export function TimelineBar({
   const activeSceneOffsetPx = activeSceneLayout?.leftPx ?? 0;
 
   const rulerTicks = useMemo(() => {
-    const step = totalDuration > 24 ? 4 : 2;
+    const step =
+      totalDuration > 90
+        ? 10
+        : totalDuration > 45
+          ? 5
+          : totalDuration > 24
+            ? 4
+            : 2;
     const ticks: number[] = [];
     for (let t = 0; t <= totalDuration + 0.01; t += step) {
       ticks.push(Number(t.toFixed(1)));
+    }
+    const lastTick = ticks[ticks.length - 1] ?? 0;
+    if (totalDuration - lastTick >= 0.4) {
+      ticks.push(Number(totalDuration.toFixed(1)));
     }
     return ticks;
   }, [totalDuration]);
@@ -525,7 +537,7 @@ export function TimelineBar({
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - startX;
       const raw = origDuration + dx / PIXELS_PER_SEC;
-      const snapped = Math.max(1, Math.min(60, Math.round(raw * 2) / 2));
+      const snapped = Math.max(1, Math.min(MAX_SCENE_DURATION, Math.round(raw * 2) / 2));
       latestDur = snapped;
       setResizingSceneInfo({ sceneId, duration: snapped });
       onUpdateSceneDuration(sceneId, snapped, false);
@@ -548,7 +560,7 @@ export function TimelineBar({
     const parsed = parseFloat(durationDraft);
     setEditingDurationSceneId(null);
     if (!onUpdateSceneDuration || !Number.isFinite(parsed)) return;
-    const clamped = Math.max(1, Math.min(60, Math.round(parsed * 10) / 10));
+    const clamped = Math.max(1, Math.min(MAX_SCENE_DURATION, Math.round(parsed * 10) / 10));
     if (Math.abs(clamped - fallbackDur) >= 0.05) {
       onUpdateSceneDuration(sceneId, clamped, true);
     }
@@ -787,7 +799,7 @@ export function TimelineBar({
                             <input
                               type="number"
                               min={1}
-                              max={60}
+                              max={MAX_SCENE_DURATION}
                               step={0.5}
                               autoFocus
                               value={durationDraft}
@@ -802,7 +814,7 @@ export function TimelineBar({
                                 }
                               }}
                               aria-label="Scene duration in seconds"
-                              className="w-9 h-4 bg-[#070A11] border border-amber-400 rounded text-center text-[10px] font-mono-tabular text-amber-300 focus:outline-none"
+                              className="w-10 h-4 bg-[#070A11] border border-amber-400 rounded text-center text-[10px] font-mono-tabular text-amber-300 focus:outline-none"
                             />
                           ) : (
                             <button
@@ -810,12 +822,12 @@ export function TimelineBar({
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setEditingDurationSceneId(scene.id);
-                                setDurationDraft(String(scene.duration));
+                                setDurationDraft(String(Number(scene.duration.toFixed(1))));
                               }}
-                              title="Click to type scene seconds (1–60s)"
+                              title={`Click to type scene seconds (1–${MAX_SCENE_DURATION}s)`}
                               className="px-1 text-[10px] font-mono-tabular font-bold text-amber-300 hover:text-amber-200 cursor-text"
                             >
-                              {scene.duration}s
+                              {Number(scene.duration.toFixed(1))}s
                             </button>
                           )}
 
@@ -825,11 +837,11 @@ export function TimelineBar({
                               e.stopPropagation();
                               onUpdateSceneDuration(
                                 scene.id,
-                                Math.min(60, Math.round(scene.duration + 1)),
+                                Math.min(MAX_SCENE_DURATION, Math.round(scene.duration + 1)),
                                 true
                               );
                             }}
-                            disabled={scene.duration >= 60}
+                            disabled={scene.duration >= MAX_SCENE_DURATION}
                             title="Increase scene duration (+1s)"
                             aria-label="Increase scene duration"
                             className="w-4 h-4 rounded hover:bg-white/15 disabled:opacity-30 flex items-center justify-center text-slate-200 cursor-pointer"
@@ -839,7 +851,7 @@ export function TimelineBar({
                         </div>
                       ) : (
                         <span className="text-[10px] font-mono-tabular text-amber-400 shrink-0">
-                          {scene.duration}s
+                          {Number(scene.duration.toFixed(1))}s
                         </span>
                       )}
 

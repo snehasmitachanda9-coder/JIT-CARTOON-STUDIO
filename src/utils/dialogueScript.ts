@@ -5,6 +5,7 @@ import {
   SceneActor2D,
   VoicePersona,
 } from '../types/studio2d';
+import { clampSceneDuration } from './sceneDuration';
 
 export const DIALOGUE_LANGUAGES: Array<{
   id: DialogueLanguage;
@@ -110,7 +111,7 @@ export function estimateTurnDurationSec(
   const words = clean.split(/\s+/).filter(Boolean).length;
   const charFactor = clean.length / 13.5;
   const base = Math.max(words * 0.42, charFactor) + 0.85;
-  return Number(Math.max(1.8, Math.min(11.0, base / safeSpeed)).toFixed(1));
+  return Number(Math.max(1.8, Math.min(30.0, base / safeSpeed)).toFixed(1));
 }
 
 export function recalculateDialogueTurnTimings(
@@ -133,9 +134,8 @@ export function recalculateDialogueTurnTimings(
   });
 
   const maxTurnEnd = updated.length > 0 ? updated[updated.length - 1].endTime : 0;
-  const nextSceneDuration = Math.max(
-    currentSceneDuration,
-    Number((Math.ceil(maxTurnEnd * 10) / 10).toFixed(1))
+  const nextSceneDuration = clampSceneDuration(
+    Math.max(currentSceneDuration, Math.ceil(maxTurnEnd * 10) / 10)
   );
 
   return { turns: updated, nextSceneDuration };

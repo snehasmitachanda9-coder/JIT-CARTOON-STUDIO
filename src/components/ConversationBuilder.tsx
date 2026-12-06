@@ -352,7 +352,7 @@ export function ConversationBuilder({
                       );
                     }}
                     placeholder={`Type ${speaker?.name || 'character'} dialogue in বাংলা, English, or हिन्दी...`}
-                    maxLength={220}
+                    maxLength={400}
                     className="flex-1 min-h-[38px] px-3 rounded-lg bg-[#05080F] border border-white/15 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-400"
                   />
                   {turn.audioUrl && (

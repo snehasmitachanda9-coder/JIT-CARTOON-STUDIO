@@ -8,6 +8,7 @@ import {
   SelectionTarget,
 } from '../types/studio2d';
 import { findActiveDialogueTurn } from '../utils/dialogueScript';
+import { computeWalkDurationSec } from '../utils/sceneDuration';
 
 export interface RenderedActorHit {
   actorId: string;
@@ -140,11 +141,12 @@ export function computeActorRuntimeState(
     typeof actor.moveToY === 'number'
   ) {
     const span = Math.max(0.15, end - start);
-    const rawT =
-      localTime <= start ? 0 : ((localTime - start) * speed) / span;
-    const u = clamp(rawT, 0, 1);
     const tx = clamp(actor.moveToX, 0.04, 0.96);
     const ty = clamp(actor.moveToY, 0.16, 0.97);
+    const walkSpan = computeWalkDurationSec(normX, normY, tx, ty, speed);
+    const moveSpan = walkSpan > 0 ? Math.max(0.15, Math.min(span, walkSpan)) : span;
+    const rawT = localTime <= start ? 0 : (localTime - start) / moveSpan;
+    const u = clamp(rawT, 0, 1);
     const hasDist = Math.hypot(tx - normX, ty - normY) > 0.015;
     normX = normX + (tx - normX) * u;
     normY = normY + (ty - normY) * u;

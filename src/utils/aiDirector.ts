@@ -23,6 +23,13 @@ import {
   SceneActor2D,
   SceneCamera2D,
 } from '../types/studio2d';
+import { estimateTurnDurationSec } from './dialogueScript';
+import {
+  clampSceneDuration,
+  computeWalkDurationSec,
+  MAX_SCENE_DURATION,
+  parsePromptDurationSeconds,
+} from './sceneDuration';
 
 const VALID_BGS = new Set<string>(Object.keys(BACKGROUND_META));
 const VALID_CHARS = new Set<string>(CHARACTER_KINDS_LIST);
@@ -334,9 +341,9 @@ function parseSequentialStorySteps(prompt: string): ParsedStoryStep[] {
     talk: 2.5,
   };
 
-  return orderedTags.slice(0, 5).map((tag) => ({
+  return orderedTags.slice(0, 12).map((tag) => ({
     tag,
-    duration: defaultDurations[tag] ?? 2.2,
+    duration: defaultDurations[tag] ?? 2.4,
   }));
 }
 
@@ -1250,11 +1257,49 @@ export function generateLocalSmartStoryScene(
     req.existingStageActors
   );
   const groundY = BACKGROUND_META[bg]?.groundY ?? 0.84;
+  const { explicitSeconds, lengthHint } = parsePromptDurationSeconds(prompt);
 
-  const rawTotal = parsedSteps.reduce((acc, s) => acc + s.duration, 0);
-  const targetDur = req.targetDuration
-    ? req.targetDuration
-    : clamp(Math.round(rawTotal * 10) / 10, 5, 16);
+  // Measure real reading time + movement pacing for each sequential phase
+  const stepMinDurs = parsedSteps.map((st, sIdx) => {
+    let minD = st.duration;
+    const nextTag = parsedSteps[sIdx + 1]?.tag;
+    if (st.tag === 'walk' || st.tag === 'chase') {
+      const walkEst = computeWalkDurationSec(0.18, groundY, 0.55, groundY, 1);
+      minD = Math.max(minD, walkEst);
+    }
+    const maxLineCount = Math.min(2, castMembers.length);
+    for (let aIdx = 0; aIdx < maxLineCount; aIdx++) {
+      const sampleLine = getStepDialogue(
+        st.tag,
+        nextTag,
+        aIdx,
+        isBangla,
+        req.variationSeed + sIdx,
+        allowWalkTalk,
+        prompt
+      );
+      if (sampleLine.trim()) {
+        minD = Math.max(minD, estimateTurnDurationSec(sampleLine, 1) * 0.92);
+      }
+    }
+    return Number(minD.toFixed(1));
+  });
+
+  const rawTotal = stepMinDurs.reduce((acc, d) => acc + d, 0);
+  const requestedExplicit = req.targetDuration ?? explicitSeconds;
+  let targetDur: number;
+  if (requestedExplicit !== null && requestedExplicit !== undefined) {
+    targetDur = clampSceneDuration(requestedExplicit);
+  } else if (lengthHint === 'epic') {
+    targetDur = clampSceneDuration(Math.max(22, rawTotal));
+  } else if (lengthHint === 'long') {
+    targetDur = clampSceneDuration(Math.max(14, rawTotal));
+  } else if (lengthHint === 'short') {
+    targetDur = clampSceneDuration(Math.min(Math.max(4, rawTotal), 8));
+  } else {
+    targetDur = clampSceneDuration(Math.max(4, rawTotal));
+  }
+
   const scaleDur = targetDur / Math.max(0.5, rawTotal);
 
   const swapSides = req.variationSeed % 2 === 1;
@@ -1263,7 +1308,7 @@ export function generateLocalSmartStoryScene(
 
   let cursor = 0;
   const timedSteps = parsedSteps.map((st, idx) => {
-    const segDur = st.duration * scaleDur;
+    const segDur = stepMinDurs[idx] * scaleDur;
     const startTime = Number(cursor.toFixed(2));
     const endTime =
       idx === parsedSteps.length - 1
@@ -1563,11 +1608,39 @@ export function buildScene2DFromAiResult(
     ? (rawBg as BackgroundId)
     : existing?.backgroundId || 'village';
 
+  const { explicitSeconds, lengthHint } = parsePromptDurationSeconds(
+    options.promptText || ''
+  );
+  const rawActorsForDur = Array.isArray(raw.actors) ? raw.actors : [];
+  let maxRawStepEnd = 0;
+  for (const item of rawActorsForDur) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const list = Array.isArray(rec.steps)
+      ? rec.steps
+      : Array.isArray(rec.actionCues)
+        ? rec.actionCues
+        : [];
+    for (const st of list) {
+      if (st && typeof st === 'object') {
+        const endT = (st as Record<string, unknown>).endTime;
+        if (typeof endT === 'number' && Number.isFinite(endT)) {
+          maxRawStepEnd = Math.max(maxRawStepEnd, endT);
+        }
+      }
+    }
+  }
+
   const rawDur =
     typeof raw.duration === 'number' && Number.isFinite(raw.duration)
-      ? clamp(Number(raw.duration.toFixed(1)), 4, 20)
+      ? clamp(Number(raw.duration.toFixed(1)), 3, MAX_SCENE_DURATION)
       : 6;
-  const duration = existing ? existing.duration : rawDur;
+  const hintFloor =
+    lengthHint === 'epic' ? 20 : lengthHint === 'long' ? 14 : 3;
+  const duration =
+    explicitSeconds !== null
+      ? clampSceneDuration(explicitSeconds)
+      : clampSceneDuration(Math.max(rawDur, maxRawStepEnd, hintFloor));
 
   const title =
     typeof raw.title === 'string' && raw.title.trim()
@@ -1706,7 +1779,7 @@ export function buildScene2DFromAiResult(
         activity,
         expression,
         topHandItem,
-        Boolean(existing)
+        explicitSeconds !== null
       );
     } else {
       const toX =
