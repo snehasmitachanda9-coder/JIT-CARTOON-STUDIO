@@ -308,6 +308,16 @@ export function App() {
     return null;
   }, [selection]);
 
+  const appShellRef = useRef<HTMLDivElement>(null);
+  const [appHeightPx, setAppHeightPx] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 760
+  );
+  const [timelineHeightPx, setTimelineHeightPx] = useState<number>(172);
+  const [drawerHeightPx, setDrawerHeightPx] = useState<number>(206);
+  const [isDrawerCollapsed, setIsDrawerCollapsed] = useState<boolean>(false);
+  const [isCanvasMaximized, setIsCanvasMaximized] = useState<boolean>(false);
+  const hasUserDraggedLayoutRef = useRef<boolean>(false);
+
   const [activeTab, setActiveTab] = useState<DockTab>(null);
   const [walkPathStep, setWalkPathStep] = useState<WalkPathStep>(null);
   const [dragBgMode, setDragBgMode] = useState<boolean>(false);
@@ -315,6 +325,10 @@ export function App() {
   const handleSetActiveTab = useCallback((nextTab: DockTab) => {
     if (nextTab !== 'background') {
       setDragBgMode(false);
+    }
+    if (nextTab !== null) {
+      setIsDrawerCollapsed(false);
+      setIsCanvasMaximized(false);
     }
     setActiveTab(nextTab);
   }, []);
@@ -367,6 +381,19 @@ export function App() {
     const t = window.setTimeout(() => setNoticeText(null), 2600);
     return () => window.clearTimeout(t);
   }, [noticeText]);
+
+  // Track viewport/app shell height cleanly so all 3 workspace sections never crush Preview Canvas
+  useEffect(() => {
+    const el = appShellRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const sync = () => {
+      if (el.clientHeight > 0) setAppHeightPx(el.clientHeight);
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Clean up audio manager on unmount
   useEffect(() => {
@@ -881,10 +908,10 @@ export function App() {
         )
       );
       setSelection({ kind: 'actor', actorId: actor.id });
-      setActiveTab('action');
+      handleSetActiveTab('action');
       pushNotice(`Added ${actor.name}`);
     },
-    [activeScene, commitScenes, pushNotice]
+    [activeScene, commitScenes, handleSetActiveTab, pushNotice]
   );
 
   const handleSpawnProp = useCallback(
@@ -903,10 +930,10 @@ export function App() {
         )
       );
       setSelection({ kind: 'actor', actorId: actor.id });
-      setActiveTab('action');
+      handleSetActiveTab('action');
       pushNotice(`Added ${actor.name}`);
     },
-    [activeScene, commitScenes, pushNotice]
+    [activeScene, commitScenes, handleSetActiveTab, pushNotice]
   );
 
   const handleSpawnCustomSprite = useCallback(
@@ -928,10 +955,10 @@ export function App() {
         )
       );
       setSelection({ kind: 'actor', actorId: actor.id });
-      setActiveTab('action');
+      handleSetActiveTab('action');
       pushNotice(`Added custom ${actorType} "${name}"`);
     },
-    [activeScene, commitScenes, pushNotice]
+    [activeScene, commitScenes, handleSetActiveTab, pushNotice]
   );
 
   const handleSpawnAiCharacter = useCallback(
@@ -966,14 +993,14 @@ export function App() {
         )
       );
       setSelection({ kind: 'actor', actorId: actor.id });
-      setActiveTab('action');
+      handleSetActiveTab('action');
       pushNotice(
         created.customImageUrl
           ? `Created AI Sprite "${created.name}"`
           : `Created AI Character "${created.name}"`
       );
     },
-    [activeScene, commitScenes, pushNotice]
+    [activeScene, commitScenes, handleSetActiveTab, pushNotice]
   );
 
   // Direct stage drag / pinch updates (deterministic: keep start transforms & cues synced)
@@ -1190,40 +1217,40 @@ export function App() {
   const handleQuickOpenAction = useCallback((actorId: string) => {
     setSelection({ kind: 'actor', actorId });
     setWalkPathStep(null);
-    setActiveTab('action');
-  }, []);
+    handleSetActiveTab('action');
+  }, [handleSetActiveTab]);
 
   const handleSelectStageTarget = useCallback((target: SelectionTarget | null) => {
     setSelection(target);
     if (!target) return;
     if (target.kind === 'handItem') {
-      setActiveTab('action');
+      handleSetActiveTab('action');
     } else if (target.kind === 'walkPath') {
-      setActiveTab('walk');
+      handleSetActiveTab('walk');
     } else if (target.kind === 'speech') {
-      setActiveTab('voice');
+      handleSetActiveTab('voice');
     }
-  }, []);
+  }, [handleSetActiveTab]);
 
   const handleSelectTimelineTarget = useCallback((target: SelectionTarget) => {
     setSelection(target);
     setWalkPathStep(null);
     if (target.kind === 'actor' || target.kind === 'handItem') {
-      setActiveTab('action');
+      handleSetActiveTab('action');
     } else if (target.kind === 'walkPath') {
-      setActiveTab('walk');
+      handleSetActiveTab('walk');
     } else if (
       target.kind === 'speech' ||
       target.kind === 'bgm' ||
       target.kind === 'sceneAudio'
     ) {
-      setActiveTab('voice');
+      handleSetActiveTab('voice');
     } else if (target.kind === 'effect') {
-      setActiveTab('effects');
+      handleSetActiveTab('effects');
     } else if (target.kind === 'scene') {
-      setActiveTab('background');
+      handleSetActiveTab('background');
     }
-  }, []);
+  }, [handleSetActiveTab]);
 
   const handleUpdateActorTiming = useCallback(
     (actorId: string, startTime: number, endTime: number) => {
@@ -1881,6 +1908,11 @@ export function App() {
         }
 
         setActiveSceneId(nextScene.id);
+        setAiSelectedCharIds(
+          nextScene.actors
+            .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
+            .map((a) => a.kind)
+        );
         setSelection(
           nextScene.actors[0]?.id
             ? { kind: 'actor', actorId: nextScene.actors[0].id }
@@ -1939,8 +1971,8 @@ export function App() {
       setAiTargetSceneId(activeScene.id);
       setAiSelectedCharIds([]);
     }
-    setActiveTab('aiDirector');
-  }, [activeTab, activeScene]);
+    handleSetActiveTab('aiDirector');
+  }, [activeTab, activeScene, handleSetActiveTab]);
 
   const handleAddAiChar = useCallback((charKind: string) => {
     setAiSelectedCharIds((prev) =>
@@ -2021,14 +2053,115 @@ export function App() {
           : target.selectedCharacterIds || []
       );
       setActiveSceneId(target.id);
-      setActiveTab('aiDirector');
+      handleSetActiveTab('aiDirector');
     },
-    [scenes]
+    [scenes, handleSetActiveTab]
   );
 
   const showPostAiBar =
     Boolean(activeScene.aiPromptText?.trim()) &&
     dismissedPostAiBarSceneId !== activeScene.id;
+
+  const layoutMetrics = useMemo(() => {
+    const postAiH = showPostAiBar ? 36 : 0;
+    const chromeH = 48 + 64 + postAiH;
+    const availH = Math.max(280, appHeightPx - chromeH);
+    const hasDrawerOpen = activeTab !== null;
+    const minDrawerH = 96;
+    const minTimelineH = 92;
+
+    if (isCanvasMaximized) {
+      return {
+        timelineH: 46,
+        minTimelineH,
+        maxTimelineH: Math.max(minTimelineH, availH - 120),
+        drawerH: 180,
+        minDrawerH,
+        maxDrawerH: Math.max(minDrawerH, availH - 120),
+      };
+    }
+
+    const activeCollapsedBarH = hasDrawerOpen && isDrawerCollapsed ? 46 : 0;
+    const minProtectiveCanvasH =
+      hasDrawerOpen && !isDrawerCollapsed
+        ? Math.max(150, Math.round(availH * 0.36))
+        : Math.max(160, Math.round(availH * 0.42));
+    const minAbsoluteCanvasH = 110;
+
+    if (!hasDrawerOpen || isDrawerCollapsed) {
+      const maxTl = Math.max(
+        minTimelineH,
+        availH - minAbsoluteCanvasH - activeCollapsedBarH
+      );
+      const capDefaultTl = Math.max(
+        minTimelineH,
+        availH - minProtectiveCanvasH - activeCollapsedBarH
+      );
+      const effectiveTl = hasUserDraggedLayoutRef.current
+        ? Math.min(maxTl, Math.max(minTimelineH, timelineHeightPx))
+        : Math.min(capDefaultTl, timelineHeightPx);
+      return {
+        timelineH: effectiveTl,
+        minTimelineH,
+        maxTimelineH: maxTl,
+        drawerH: Math.min(
+          drawerHeightPx,
+          Math.max(minDrawerH, availH - minAbsoluteCanvasH - effectiveTl)
+        ),
+        minDrawerH,
+        maxDrawerH: Math.max(
+          minDrawerH,
+          availH - minAbsoluteCanvasH - effectiveTl
+        ),
+      };
+    }
+
+    const splitterChrome = 10;
+    const maxCombined = Math.max(
+      minTimelineH + minDrawerH,
+      availH - minAbsoluteCanvasH - splitterChrome
+    );
+    const protectiveCombined = Math.max(
+      minTimelineH + minDrawerH,
+      availH - minProtectiveCanvasH - splitterChrome
+    );
+    const budget = hasUserDraggedLayoutRef.current
+      ? maxCombined
+      : protectiveCombined;
+
+    let effTl = Math.max(minTimelineH, timelineHeightPx);
+    let effDr = Math.max(minDrawerH, drawerHeightPx);
+
+    if (effTl + effDr > budget) {
+      const overflow = effTl + effDr - budget;
+      const ratio = effTl / (effTl + effDr);
+      effTl = Math.max(minTimelineH, Math.round(effTl - overflow * ratio));
+      effDr = Math.max(minDrawerH, Math.round(budget - effTl));
+    }
+
+    return {
+      timelineH: effTl,
+      minTimelineH,
+      maxTimelineH: Math.max(
+        minTimelineH,
+        availH - minAbsoluteCanvasH - effDr - splitterChrome
+      ),
+      drawerH: effDr,
+      minDrawerH,
+      maxDrawerH: Math.max(
+        minDrawerH,
+        availH - minAbsoluteCanvasH - effTl - splitterChrome
+      ),
+    };
+  }, [
+    appHeightPx,
+    showPostAiBar,
+    activeTab,
+    isDrawerCollapsed,
+    isCanvasMaximized,
+    timelineHeightPx,
+    drawerHeightPx,
+  ]);
 
   const canDeleteSelected = Boolean(
     selection && (selection.kind !== 'scene' || scenes.length > 1)
@@ -2060,7 +2193,10 @@ export function App() {
   }, [selection, selectedActor?.actorType]);
 
   return (
-    <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-[#06080D] text-slate-100 select-none">
+    <div
+      ref={appShellRef}
+      className="h-[100dvh] w-full flex flex-col overflow-hidden bg-[#06080D] text-slate-100 select-none"
+    >
       {/* 1. Minimal Top Header */}
       <TopHeader
         projectName={projectName}
@@ -2078,8 +2214,8 @@ export function App() {
         onExportVideo={handleExportVideo}
       />
 
-      {/* 2. 100% Unobstructed 2D Stage Canvas */}
-      <main className="flex-1 min-h-0 relative overflow-hidden">
+      {/* 2. 100% Unobstructed & Protected 2D Stage Canvas */}
+      <main className="flex-1 min-h-[110px] relative overflow-hidden">
         <StageCanvas2D
           ref={stageRef}
           scene={activeScene}
@@ -2102,6 +2238,8 @@ export function App() {
           onQuickFlipActor={handleQuickFlipActor}
           onQuickOpenAction={handleQuickOpenAction}
           onQuickDeleteSelected={() => handleDeleteSelection()}
+          isCanvasMaximized={isCanvasMaximized}
+          onToggleMaximizeCanvas={() => setIsCanvasMaximized((v) => !v)}
         />
       </main>
 
@@ -2173,6 +2311,15 @@ export function App() {
         isFullscreen={isFullscreen}
         noticeText={noticeText}
         rebuildingSceneId={rebuildingSceneId}
+        heightPx={layoutMetrics.timelineH}
+        minHeightPx={layoutMetrics.minTimelineH}
+        maxHeightPx={layoutMetrics.maxTimelineH}
+        onChangeHeightPx={(nextH) => {
+          hasUserDraggedLayoutRef.current = true;
+          setTimelineHeightPx(nextH);
+        }}
+        isCanvasMaximized={isCanvasMaximized}
+        onToggleMaximizeCanvas={() => setIsCanvasMaximized((v) => !v)}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onToggleFullscreen={handleToggleFullscreen}
@@ -2193,7 +2340,7 @@ export function App() {
         onStopPlayback={stopPlayback}
       />
 
-      {/* 4. Docked 7-Button Beginner Toolbar & Tray */}
+      {/* 4. Docked 7-Button Beginner Toolbar & Resizable Tool Drawer */}
       <BottomDock
         activeTab={activeTab}
         scene={activeScene}
@@ -2230,6 +2377,22 @@ export function App() {
         onPreviewTTS={handlePreviewTTS}
         previewingTurnId={previewingTurnId}
         onPreviewDialogueTurn={handlePreviewDialogueTurn}
+        drawerHeightPx={layoutMetrics.drawerH}
+        minDrawerHeightPx={layoutMetrics.minDrawerH}
+        maxDrawerHeightPx={layoutMetrics.maxDrawerH}
+        onChangeDrawerHeightPx={(nextH) => {
+          hasUserDraggedLayoutRef.current = true;
+          setDrawerHeightPx(nextH);
+        }}
+        isDrawerCollapsed={isCanvasMaximized || isDrawerCollapsed}
+        onToggleDrawerCollapsed={() => {
+          if (isCanvasMaximized) {
+            setIsCanvasMaximized(false);
+            setIsDrawerCollapsed(false);
+          } else {
+            setIsDrawerCollapsed((v) => !v);
+          }
+        }}
       />
 
       {/* Background Chooser Modal triggered when '+' clicked on Timeline */}

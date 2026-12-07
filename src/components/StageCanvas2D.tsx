@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { ArrowLeftRight, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Expand, Shrink, Sparkles, Trash2 } from 'lucide-react';
 import {
   AspectRatioMode,
   BackgroundTransform2D,
@@ -68,6 +68,8 @@ interface StageCanvas2DProps {
   onQuickFlipActor: (actorId: string) => void;
   onQuickOpenAction: (actorId: string) => void;
   onQuickDeleteSelected: () => void;
+  isCanvasMaximized?: boolean;
+  onToggleMaximizeCanvas?: () => void;
 }
 
 function getRatioCssAspect(ratio: AspectRatioMode): number {
@@ -105,6 +107,8 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
       onQuickFlipActor,
       onQuickOpenAction,
       onQuickDeleteSelected,
+      isCanvasMaximized = false,
+      onToggleMaximizeCanvas,
     },
     ref
   ) {
@@ -847,8 +851,29 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
     return (
       <div
         ref={outerRef}
-        className="w-full h-full flex items-center justify-center bg-[#06080D] p-1 sm:p-2 overflow-hidden select-none"
+        className="w-full h-full relative flex items-center justify-center bg-[#06080D] p-1 sm:p-2 overflow-hidden select-none"
       >
+        {!isPlaying && onToggleMaximizeCanvas && (
+          <button
+            type="button"
+            onClick={onToggleMaximizeCanvas}
+            title={isCanvasMaximized ? 'Restore Timeline & Drawer' : 'Maximize Preview Canvas'}
+            aria-label={isCanvasMaximized ? 'Restore Canvas Layout' : 'Maximize Canvas'}
+            className={`absolute top-2 right-2 z-20 h-7 px-2.5 rounded-full border text-[11px] font-bold flex items-center gap-1 cursor-pointer backdrop-blur-sm transition-colors ${
+              isCanvasMaximized
+                ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-lg'
+                : 'bg-[#111622]/85 hover:bg-[#1C2538] text-slate-200 border-white/15'
+            }`}
+          >
+            {isCanvasMaximized ? (
+              <Shrink className="w-3.5 h-3.5" />
+            ) : (
+              <Expand className="w-3.5 h-3.5 text-amber-300" />
+            )}
+            <span>{isCanvasMaximized ? 'Restore Layout' : 'Maximize Canvas'}</span>
+          </button>
+        )}
+
         <div
           style={{ width: `${stageSize.w}px`, height: `${stageSize.h}px` }}
           className={`relative rounded-lg overflow-hidden shadow-[0_8px_36px_rgba(0,0,0,0.65)] ring-1 ${

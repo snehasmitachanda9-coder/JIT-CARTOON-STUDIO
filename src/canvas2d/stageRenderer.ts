@@ -187,38 +187,40 @@ export function computeActorRuntimeState(
       ? true
       : !isWalkingOrRunning;
 
-  const poseTime = localTime * speed;
+  const poseSpeed =
+    activity === 'Run'
+      ? Math.max(speed, 1.75)
+      : activity === 'Fight / Punch'
+        ? Math.max(speed, 1.3)
+        : speed;
+  const poseTime = localTime * poseSpeed;
 
   // Deterministic eye blinking (around every 3.4s for 140ms)
   const blinkCycle = (localTime + hashActorSeed(actor.id)) % 3.4;
   const blinkClosed = blinkCycle < 0.14;
 
-  // Lip-sync opening strictly respects speechTiming & active dialogue turn rules
-  let lipOpen = 0;
-  if ((inActiveWindow || isTurnSpeaker) && shouldShowDialogue) {
-    if (lipSyncAmplitude >= 0 && (isTurnSpeaker || isTtsSpeaking || dialogue.trim().length > 0 || activity === 'Talk (Lip-Sync)' || Boolean(actor.audio))) {
-      lipOpen = clamp(lipSyncAmplitude * 1.32, 0, 1);
-    } else if (
-      isTurnSpeaker ||
+  // Strict Lip-Sync: mouth moves ONLY when actively talking/speaking
+  const hasDialogueText = dialogue.trim().length > 0;
+  const isActivelySpeaking =
+    inActiveWindow &&
+    (activity === 'Talk (Lip-Sync)' ||
       isTtsSpeaking ||
-      activity === 'Talk (Lip-Sync)' ||
-      (dialogue.trim().length > 0 && Boolean(actor.audio))
+      (isTurnSpeaker && hasDialogueText));
+
+  let lipOpen = 0;
+  if (isActivelySpeaking) {
+    if (
+      lipSyncAmplitude >= 0 &&
+      (isTurnSpeaker || isTtsSpeaking || Boolean(actor.audio))
     ) {
+      lipOpen = clamp(lipSyncAmplitude * 1.32, 0, 1);
+    } else {
       lipOpen = Math.max(
-        0,
+        0.08,
         Math.sin(localTime * 13 * speed) * 0.45 +
           Math.cos(localTime * 21 * speed) * 0.35 +
-          0.25
+          0.32
       );
-    } else if (dialogue.trim().length > 0) {
-      // Gentle natural lip movement when showing text while standing / acting
-      lipOpen =
-        Math.max(
-          0,
-          Math.sin(localTime * 11 * speed) * 0.32 +
-            Math.cos(localTime * 18 * speed) * 0.24 +
-            0.16
-        );
     }
   }
 
@@ -259,7 +261,12 @@ export function computeSceneCamera(
   const hasTurnZoom = Boolean(
     activeDialogueTurn?.closeUpZoom && activeDialogueTurn.text.trim().length > 0
   );
-  if ((!cam && !hasTurnZoom) || !shouldApply) {
+  const hasActiveFight =
+    !options.isEditing &&
+    resolved.some(
+      (r) => r.state.inActiveWindow && r.state.activity === 'Fight / Punch'
+    );
+  if ((!cam && !hasTurnZoom && !hasActiveFight) || !shouldApply) {
     return { zoom: 1, cx: 0.5, cy: 0.5 };
   }
 
@@ -439,6 +446,17 @@ export function computeSceneCamera(
         cx = cx + (targetX - cx) * speakerWeight;
         cy = cy + (targetY - cy) * speakerWeight;
       }
+    }
+  }
+
+  // Subtle deterministic impact camera shake during Fight / Punch (Live Play & Export)
+  if (hasActiveFight) {
+    const impactPulse = Math.max(0, Math.sin(localTime * 15.7));
+    if (impactPulse > 0.25) {
+      const shakeAmp = 0.0085 * impactPulse;
+      cx += Math.sin(localTime * 71.3) * shakeAmp;
+      cy += Math.cos(localTime * 59.1) * shakeAmp * 0.78;
+      zoom = Math.max(zoom, 1.035);
     }
   }
 
@@ -642,8 +660,36 @@ export function renderSceneAtTime(
   let selectedSubBox: { x: number; y: number; w: number; h: number; color: string } | null =
     null;
 
+  const activeFighters = resolved.filter(
+    (r) =>
+      r.actor.actorType === 'character' &&
+      r.state.inActiveWindow &&
+      r.state.activity === 'Fight / Punch'
+  );
+
   for (const item of resolved) {
-    const { actor, state, cx, cy } = item;
+    const { actor, state } = item;
+    let drawCx = item.cx;
+    const drawCy = item.cy;
+
+    // Recoil jitter if actor is terrified/defending beside an active attacker
+    if (
+      !options.isEditing &&
+      state.inActiveWindow &&
+      (state.activity === 'Scared / Shiver' || state.activity === 'Fight / Punch')
+    ) {
+      const hasNearbyAttacker = activeFighters.some(
+        (f) => f.actor.id !== actor.id && Math.hypot(f.cx - drawCx, f.cy - drawCy) < width * 0.36
+      );
+      if (hasNearbyAttacker) {
+        const hitPulse = Math.max(0, Math.sin(localTime * 15.7));
+        if (hitPulse > 0.45 && state.activity === 'Scared / Shiver') {
+          const pushDir = activeFighters[0].cx <= drawCx ? 1 : -1;
+          drawCx += pushDir * hitPulse * width * 0.012;
+        }
+      }
+    }
+
     // Silent-Walk enforcement + Conversation turn showBubble toggle
     const showBubble =
       state.dialogue.trim().length > 0 &&
@@ -651,7 +697,7 @@ export function renderSceneAtTime(
       state.shouldShowDialogue &&
       (state.isTurnSpeaker || state.inActiveWindow || options.isEditing);
 
-    const worldBounds = drawActor2D(ctx, actor, cx, cy, width, height, state.flipX, {
+    const worldBounds = drawActor2D(ctx, actor, drawCx, drawCy, width, height, state.flipX, {
       activity: state.activity,
       expression: state.expression,
       poseTime: state.poseTime,
@@ -719,6 +765,81 @@ export function renderSceneAtTime(
       } else if (selKind !== 'walkPath') {
         selectedDrawBox = { bx0, by0, bx1, by1, corners: worldCorners, handleR };
       }
+    }
+  }
+
+  // 3b. Dynamic Stage Combat Clash Starburst & Kinetic Sparks between colliding actors
+  if (activeFighters.length > 0) {
+    const clashPairs: Array<{ mx: number; my: number; label: string; phase: number }> = [];
+    for (let i = 0; i < activeFighters.length; i++) {
+      const a = activeFighters[i];
+      for (const b of resolved) {
+        if (b.actor.id === a.actor.id || b.actor.actorType === 'prop') continue;
+        if (
+          b.state.activity === 'Fight / Punch' &&
+          b.actor.id < a.actor.id
+        ) {
+          continue; // deduplicate mutual fighter pair
+        }
+        const dist = Math.hypot(a.cx - b.cx, a.cy - b.cy);
+        if (dist < width * 0.36) {
+          const words = ['CLASH!', 'POW!', 'BAM!', 'CRACK!'];
+          const wordIdx = Math.floor((localTime * 3.2 + i) % words.length);
+          clashPairs.push({
+            mx: (a.cx + b.cx) * 0.5,
+            my: (a.cy + b.cy) * 0.5 - height * 0.16,
+            label: words[wordIdx],
+            phase: localTime * 15.7 + i * 1.1,
+          });
+        }
+      }
+    }
+
+    for (const clash of clashPairs) {
+      const pulse = Math.max(0, Math.sin(clash.phase));
+      if (pulse <= 0.18) continue;
+      const rOuter = Math.max(18, Math.min(44, width * 0.042)) * (0.75 + pulse * 0.42);
+      const rInner = rOuter * 0.48;
+      ctx.save();
+      ctx.translate(clash.mx, clash.my);
+      ctx.rotate(Math.sin(clash.phase * 0.5) * 0.25);
+
+      // Kinetic speed sparks radiating outward
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = Math.max(2, width * 0.0028);
+      ctx.lineCap = 'round';
+      for (let s = 0; s < 8; s++) {
+        const ang = (s * Math.PI) / 4 + 0.2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * rOuter * 0.9, Math.sin(ang) * rOuter * 0.9);
+        ctx.lineTo(Math.cos(ang) * rOuter * 1.45, Math.sin(ang) * rOuter * 1.45);
+        ctx.stroke();
+      }
+
+      // Comic jagged impact starburst
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = '#DC2626';
+      ctx.lineWidth = Math.max(2, width * 0.003);
+      ctx.beginPath();
+      const spikes = 10;
+      for (let k = 0; k < spikes * 2; k++) {
+        const ang = (k * Math.PI) / spikes;
+        const rad = k % 2 === 0 ? rOuter : rInner;
+        const px = Math.cos(ang) * rad;
+        const py = Math.sin(ang) * rad;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#991B1B';
+      ctx.font = `900 ${Math.max(10, Math.round(rOuter * 0.36))}px "Outfit", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(clash.label, 0, 1);
+      ctx.restore();
     }
   }
 

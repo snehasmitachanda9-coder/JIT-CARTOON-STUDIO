@@ -244,7 +244,7 @@ export function ConversationBuilder({
                     </span>
 
                     <span className="h-6 px-2 rounded-md bg-[#141D2F] border border-white/10 font-mono-tabular text-[10px] text-emerald-300 font-semibold flex items-center">
-                      {turn.startTime.toFixed(1)}s–{turn.endTime.toFixed(1)}s
+                      {turn.startTime.toFixed(1)}s → {turn.endTime.toFixed(1)}s
                     </span>
 
                     <select
@@ -316,7 +316,7 @@ export function ConversationBuilder({
                       ) : (
                         <Volume2 className="w-3.5 h-3.5" />
                       )}
-                      <span>{isPreviewing ? 'Speaking...' : 'Preview 🔊'}</span>
+                      <span>{isPreviewing ? 'Speaking...' : 'Test Voice'}</span>
                     </button>
 
                     <button

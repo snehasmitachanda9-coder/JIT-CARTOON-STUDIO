@@ -107,6 +107,7 @@ export interface ActorBounds {
 }
 
 interface HumanPose2D {
+  hipX?: number;
   hipY: number;
   wholeBodyRot: number;
   torsoLean: number;
@@ -387,18 +388,24 @@ function computeHumanPose(
       break;
     }
     case 'Fight / Punch': {
-      const punch = Math.max(0, Math.sin(t * 7.5));
-      const kick = Math.max(0, -Math.sin(t * 7.5)) * 0.85;
-      pose.hipY = -kick * 0.04;
-      pose.torsoLean = 0.18 * punch - 0.12 * kick;
-      pose.leftHip = 0.28 + kick * 0.15;
-      pose.rightHip = -0.32 - kick * 0.95;
-      pose.leftKnee = 0.18;
-      pose.rightKnee = 0.25 + kick * 0.2;
-      pose.rightShoulder = -1.45 * punch - 0.65 * (1 - punch);
-      pose.rightElbow = -0.08 * punch - 1.25 * (1 - punch);
-      pose.leftShoulder = -0.82 - punch * 0.35;
-      pose.leftElbow = -1.35 + punch * 0.45;
+      const cycle = t * 15.7; // rapid ~0.4s combat strike cadence
+      const punchR = Math.max(0, Math.sin(cycle));
+      const punchL = Math.max(0, Math.sin(cycle + Math.PI * 0.85));
+      const kick = Math.max(0, -Math.sin(cycle * 0.5)) * 0.92;
+      pose.hipX =
+        Math.max(punchR, punchL * 0.8) * 0.085 -
+        Math.max(0, -Math.sin(cycle * 0.5)) * 0.02;
+      pose.hipY = -kick * 0.055 - punchR * 0.015;
+      pose.torsoLean = 0.25 * punchR + 0.14 * punchL - 0.14 * kick;
+      pose.headTilt = -0.08 * punchR;
+      pose.leftHip = 0.32 + kick * 0.18;
+      pose.rightHip = -0.36 - kick * 1.05;
+      pose.leftKnee = 0.22;
+      pose.rightKnee = 0.24 + kick * 0.25;
+      pose.rightShoulder = -1.62 * punchR - 0.72 * (1 - punchR);
+      pose.rightElbow = -0.06 * punchR - 1.32 * (1 - punchR);
+      pose.leftShoulder = -1.48 * punchL - 0.78 * (1 - punchL);
+      pose.leftElbow = -0.1 * punchL - 1.38 * (1 - punchL);
       break;
     }
     case 'Fall Down': {
@@ -1227,7 +1234,13 @@ function drawCartoonFace2D(
       ? 'Cry'
       : activity === 'Laugh'
         ? 'Laughing'
-        : expression;
+        : activity === 'Fight / Punch' &&
+            expression !== 'Scared' &&
+            expression !== 'Cry'
+          ? 'Angry'
+          : activity === 'Scared / Shiver' && expression === 'Happy'
+            ? 'Scared'
+            : expression;
   const eyeY = -headR * 0.05;
   const eyeSpacing = headR * 0.36;
   const eyeRx = headR * 0.148;
@@ -2066,12 +2079,16 @@ function drawHuman2D(
 
   // Ground Shadow
   const jumpScale = Math.max(0.55, 1 + pose.hipY * 1.5);
+  const lungeOffsetX = (pose.hipX || 0) * H;
   ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
   ctx.beginPath();
-  ctx.ellipse(0, 0, torsoW * 0.85 * jumpScale, H * 0.042 * jumpScale, 0, 0, Math.PI * 2);
+  ctx.ellipse(lungeOffsetX * 0.7, 0, torsoW * 0.85 * jumpScale, H * 0.042 * jumpScale, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.save();
+  if (lungeOffsetX !== 0) {
+    ctx.translate(lungeOffsetX, 0);
+  }
   if (pose.wholeBodyRot !== 0) {
     ctx.translate(0, -H * 0.22);
     ctx.rotate(pose.wholeBodyRot);
@@ -2548,22 +2565,33 @@ function drawHuman2D(
     ctx.strokeRect(-torsoW * 0.14, -torsoW * 0.22, torsoW * 0.28, torsoW * 0.32);
     ctx.restore();
   } else if (options.activity === 'Fight / Punch') {
-    const punchPeak = Math.sin(options.poseTime * 7.5);
-    if (punchPeak > 0.25) {
+    const punchPeak = Math.sin(options.poseTime * 15.7);
+    if (punchPeak > 0.22) {
       ctx.save();
       ctx.rotate(pose.rightShoulder);
       ctx.translate(0, upperArmLen);
       ctx.rotate(pose.rightElbow);
-      ctx.translate(0, foreArmLen + torsoW * 0.35);
-      // Comic impact starburst + POW!
+      ctx.translate(0, foreArmLen + torsoW * 0.38);
+
+      // Motion punch speed streaks
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
+      ctx.lineWidth = Math.max(1.5, outlineW * 0.9);
+      for (const sy of [-torsoW * 0.25, 0, torsoW * 0.25]) {
+        ctx.beginPath();
+        ctx.moveTo(-torsoW * 0.85, sy);
+        ctx.lineTo(-torsoW * 0.35, sy);
+        ctx.stroke();
+      }
+
+      // Comic impact starburst + alternating POW! / BAM! / WHAM!
       ctx.fillStyle = '#FACC15';
       ctx.strokeStyle = '#EF4444';
       ctx.lineWidth = Math.max(1.5, outlineW);
       ctx.beginPath();
-      const spikes = 8;
+      const spikes = 9;
       for (let i = 0; i < spikes * 2; i++) {
         const ang = (i * Math.PI) / spikes;
-        const rad = i % 2 === 0 ? torsoW * 0.72 : torsoW * 0.34;
+        const rad = i % 2 === 0 ? torsoW * 0.78 : torsoW * 0.36;
         const sx = Math.cos(ang) * rad;
         const sy = Math.sin(ang) * rad;
         if (i === 0) ctx.moveTo(sx, sy);
@@ -2572,11 +2600,13 @@ function drawHuman2D(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      const words = ['POW!', 'BAM!', 'WHAM!'];
+      const word = words[Math.floor((options.poseTime * 2.5) % words.length)];
       ctx.fillStyle = '#B91C1C';
-      ctx.font = `900 ${Math.max(8, Math.round(torsoW * 0.34))}px "Outfit", sans-serif`;
+      ctx.font = `900 ${Math.max(8, Math.round(torsoW * 0.32))}px "Outfit", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('POW!', 0, 0);
+      ctx.fillText(word, 0, 0);
       ctx.restore();
     }
   } else if (options.activity === 'Hug') {
@@ -2636,6 +2666,7 @@ function drawCustomSprite2D(
   t: number,
   onReady?: () => void
 ): { w: number; h: number } {
+  let dx = 0;
   let dy = 0;
   let rot = 0;
   let scaleY = 1;
@@ -2647,6 +2678,11 @@ function drawCustomSprite2D(
   } else if (activity === 'Run') {
     dy = -Math.abs(Math.sin(t * 10)) * H * 0.09;
     rot = 0.1 + Math.sin(t * 10) * 0.08;
+  } else if (activity === 'Fight / Punch') {
+    const strike = Math.max(0, Math.sin(t * 15.7));
+    dx = strike * H * 0.09;
+    dy = -strike * H * 0.05;
+    rot = 0.14 * strike;
   } else if (activity === 'Jump') {
     dy = -Math.sin(((t * 2.2) % 1) * Math.PI) * H * 0.25;
   } else if (activity === 'Dance' || activity === 'Exercise' || activity === 'Clap') {
@@ -2675,10 +2711,10 @@ function drawCustomSprite2D(
   ctx.save();
   ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
   ctx.beginPath();
-  ctx.ellipse(0, 0, H * 0.36, H * 0.045, 0, 0, Math.PI * 2);
+  ctx.ellipse(dx * 0.7, 0, H * 0.36, H * 0.045, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.translate(0, dy);
+  ctx.translate(dx, dy);
   ctx.rotate(rot);
   ctx.scale(scaleX, scaleY);
 

@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Expand,
   Maximize2,
   Mic,
   Minimize2,
@@ -14,6 +15,7 @@ import {
   Plus,
   Redo2,
   RefreshCw,
+  Shrink,
   SkipBack,
   Sparkles,
   Trash2,
@@ -35,7 +37,7 @@ import { MAX_SCENE_DURATION } from '../utils/sceneDuration';
 
 const SHORT_STEP_ACT: Partial<Record<Animation2DState, string>> = {
   'Talk (Lip-Sync)': 'Talk',
-  'Fight / Punch': 'Fight',
+  'Fight / Punch': 'Attack',
   'Scared / Shiver': 'Scared',
   'Fall Down': 'Fall',
   'Pray / Namaste': 'Pray',
@@ -98,6 +100,12 @@ interface TimelineBarProps {
   ) => void;
   onTogglePlayStory: () => void;
   onStopPlayback: () => void;
+  heightPx?: number;
+  minHeightPx?: number;
+  maxHeightPx?: number;
+  onChangeHeightPx?: (nextH: number) => void;
+  isCanvasMaximized?: boolean;
+  onToggleMaximizeCanvas?: () => void;
 }
 
 const PIXELS_PER_SEC = 58;
@@ -333,12 +341,23 @@ export function TimelineBar({
   onUpdateDialogueTurnTiming,
   onTogglePlayStory,
   onStopPlayback,
+  heightPx,
+  minHeightPx = 92,
+  maxHeightPx = 460,
+  onChangeHeightPx,
+  isCanvasMaximized = false,
+  onToggleMaximizeCanvas,
 }: TimelineBarProps) {
   const scrollBoxRef = useRef<HTMLDivElement>(null);
   const isProgrammaticScrollRef = useRef(false);
   const isUserDraggingRef = useRef(false);
   const [halfViewportPx, setHalfViewportPx] = useState(180);
-  const [panelHeightPx, setPanelHeightPx] = useState(202);
+  const [internalHeightPx, setInternalHeightPx] = useState(184);
+  const panelHeightPx = heightPx ?? internalHeightPx;
+  const setPanelHeightPx = (next: number) => {
+    setInternalHeightPx(next);
+    onChangeHeightPx?.(next);
+  };
   const [resizingSceneInfo, setResizingSceneInfo] = useState<{
     sceneId: string;
     duration: number;
@@ -497,7 +516,8 @@ export function TimelineBar({
   const handleVerticalSplitterDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     const startY = e.clientY;
-    const startH = panelHeightPx;
+    const startH = isCanvasMaximized ? minHeightPx : panelHeightPx;
+    let exitedMax = false;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -505,7 +525,13 @@ export function TimelineBar({
     }
     const onMove = (ev: PointerEvent) => {
       const dy = startY - ev.clientY;
-      setPanelHeightPx(Math.max(150, Math.min(420, Math.round(startH + dy))));
+      if (isCanvasMaximized && !exitedMax && dy > 10 && onToggleMaximizeCanvas) {
+        exitedMax = true;
+        onToggleMaximizeCanvas();
+      }
+      setPanelHeightPx(
+        Math.max(minHeightPx, Math.min(maxHeightPx, Math.round(startH + dy)))
+      );
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
@@ -566,21 +592,23 @@ export function TimelineBar({
     }
   };
 
+  const effectiveHeight = isCanvasMaximized ? 46 : panelHeightPx;
+
   return (
     <section
       aria-label="Playback and center-playhead timeline"
-      style={{ height: `${panelHeightPx}px` }}
-      className="min-h-[150px] max-h-[65dvh] shrink-0 flex flex-col bg-[#0E131D] border-t border-white/10 z-20"
+      style={{ height: `${effectiveHeight}px` }}
+      className="shrink-0 flex flex-col bg-[#0E131D] border-t border-white/10 z-20 transition-[height] duration-150"
     >
-      {/* Top Vertical Splitter Handle */}
+      {/* Top Vertical Splitter Handle (Between Canvas & Timeline) */}
       <div
         onPointerDown={handleVerticalSplitterDrag}
         role="separator"
         aria-orientation="horizontal"
-        title="Drag up or down to resize timeline height"
-        className="h-2 shrink-0 bg-[#141B29] hover:bg-amber-500/35 border-b border-white/10 cursor-ns-resize flex items-center justify-center touch-none transition-colors"
+        title="Drag ═ up or down to resize Preview Canvas & Timeline"
+        className="h-2.5 shrink-0 bg-[#151D2E] hover:bg-amber-500/35 border-b border-white/10 cursor-ns-resize flex items-center justify-center touch-none transition-colors"
       >
-        <span className="w-10 h-1 rounded-full bg-slate-500/75" />
+        <span className="w-12 h-1 rounded-full bg-slate-400/80" />
       </div>
 
       {/* Slim Playback Control Strip */}
@@ -652,6 +680,29 @@ export function TimelineBar({
             <Redo2 className="w-3.5 h-3.5" />
           </button>
 
+          {onToggleMaximizeCanvas && (
+            <button
+              type="button"
+              onClick={onToggleMaximizeCanvas}
+              title={isCanvasMaximized ? 'Restore Timeline & Drawer' : 'Maximize Preview Canvas'}
+              aria-label={isCanvasMaximized ? 'Restore Canvas Layout' : 'Maximize Canvas'}
+              className={`h-7 px-2 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                isCanvasMaximized
+                  ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                  : 'bg-[#1A2130] hover:bg-[#242E42] text-amber-300 border border-amber-400/30'
+              }`}
+            >
+              {isCanvasMaximized ? (
+                <Shrink className="w-3.5 h-3.5" />
+              ) : (
+                <Expand className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {isCanvasMaximized ? 'Restore' : 'Max Canvas'}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleFullscreen}
@@ -673,6 +724,7 @@ export function TimelineBar({
       </div>
 
       {/* Center-Playhead Scrolling Timeline Area */}
+      {!isCanvasMaximized && (
       <div className="relative flex-1 min-h-0 bg-[#0A0D14] overflow-hidden">
         {/* Fixed Center Vertical Red Playhead Line */}
         <div
@@ -1380,6 +1432,7 @@ export function TimelineBar({
           </div>
         </div>
       </div>
+      )}
     </section>
   );
 }

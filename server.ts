@@ -548,14 +548,18 @@ Strict allowed values:
 - optional camera object: { preset: "wide"|"closeup"|"panLeftToRight"|"panRightToLeft"|"zoomIn"|"zoomOut", zoom: 1.0..2.0, focusX: 0.1..0.9, focusY: 0.2..0.8, autoFocusSpeaker: boolean }
 - optional cameraShots array: [{ startTime, endTime, preset, zoom, focusX, focusY }] for cinematic multi-shot pacing (e.g. wide shot during walk, closer shot during conversation or climax).
 - Stage coordinate space: x in [0.12, 0.88], y in [0.68, 0.89] (ground level ~0.82-0.86; flying bird/parrot uses y ~0.34, swimming fish/duck uses y ~0.80), scale in [0.82, 1.25], flipX false = facing right, true = facing left.
+- CRITICAL ACTION & ATTACK / FIGHT CHOREOGRAPHY RULES:
+  * NEVER downgrade an action/attack/fight prompt (e.g. "attack each other", "lion go and attack the boy", "fight", "battle", "আক্রমণ", "মারামারি") into "Talk (Lip-Sync)" or slow "Walk"!
+  * MUTUAL ATTACK ("attack each other", "fight", "battle", "মারামারি"): Both combatants start on opposite sides (x=0.18 facing right, x=0.82 facing left), Step 1 (0.0s-2.0s) activity="Run" toward center (toX=0.44 & 0.56, expression="Angry", dialogue=""), Step 2 (2.0s-10.0s) activity="Fight / Punch" at center (expression="Angry", battle roar like "ROAR! 🦁" or "Take this! 💥"). Duration MUST be >= 10s!
+  * ONE-SIDED ATTACK ("lion attack boy", "tiger chase deer"): Attacker runs from left (0.16->0.44, 0.0-1.8s, "Run", "Angry") then attacks (1.8-10.0s, "Fight / Punch", "Angry", "ROAR! 🦁"); Target reacts with "Scared / Shiver" (0.0-5.8s, "Help! বাঁচাও!") then "Fall Down" (5.8-10.0s). Duration MUST be >= 10s!
 - CRITICAL DIRECTION & ANIMAL GAIT RULES:
   * If prompt says "from left" / "বাম দিক থেকে" / "বাম থেকে", start that actor near x=0.14 with flipX=false and move rightward toward center (toX ~ 0.44-0.55).
   * If prompt says "from right" / "ডান দিক থেকে" / "ডান থেকে", start that actor near x=0.86 with flipX=true and move leftward toward center (toX ~ 0.45-0.56).
-  * Use species-authentic gaits: bird/parrot="Fly", fish/duck="Swim", lion/tiger roaring/attacking="Talk (Lip-Sync)"/"Fight / Punch"/"Run".
+  * Use species-authentic gaits: bird/parrot="Fly", fish/duck="Swim", lion/tiger attacking/fighting="Run" then "Fight / Punch" (with roar dialogue).
 - CRITICAL SEQUENTIAL TIMELINE RULES ("steps" array on EVERY actor):
   * ALWAYS populate "steps" as ordered chronological keyframes spanning [0, duration] with NO gaps and NO teleporting (step[i].fromX = step[i-1].toX)!
   * During "Walk" or "Run" steps, keep dialogue empty ("") unless prompt asks to talk while walking. Once standing/acting ("Talk (Lip-Sync)", "Sit", "Fight / Punch", "Hug", "Cry", etc.), deliver expressive prompt-specific dialogue!
-  * Strictly match EVERY action in order (e.g. walk -> sit -> talk, or walk -> argue/fight -> hug -> clap, or chase -> fall -> cry).`,
+  * Strictly match EVERY action in order (e.g. walk -> sit -> talk, or walk -> argue/fight -> hug -> clap, or run -> Fight / Punch).`,
         config: {
           systemInstruction:
             'You are the AI Cartoon Director for JIT 2D Cartoon Studio. Output crisp, deterministically sequenced 2D cartoon staging JSON matching the prompt 100%, with zero markdown.',

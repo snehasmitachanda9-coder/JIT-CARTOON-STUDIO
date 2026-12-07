@@ -1,6 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Footprints,
   Image as ImageIcon,
   Loader2,
@@ -119,6 +121,12 @@ interface BottomDockProps {
   onPreviewTTS: (text: string) => void;
   previewingTurnId: string | null;
   onPreviewDialogueTurn: (turn: DialogueTurn2D) => void;
+  drawerHeightPx?: number;
+  minDrawerHeightPx?: number;
+  maxDrawerHeightPx?: number;
+  onChangeDrawerHeightPx?: (nextH: number) => void;
+  isDrawerCollapsed?: boolean;
+  onToggleDrawerCollapsed?: () => void;
 }
 
 const ALL_BACKGROUNDS = Object.keys(BACKGROUND_META) as BackgroundId[];
@@ -294,7 +302,30 @@ export function BottomDock({
   previewingTurnId,
   onPreviewDialogueTurn,
   onSpawnAiCharacter,
+  drawerHeightPx,
+  minDrawerHeightPx = 96,
+  maxDrawerHeightPx = 460,
+  onChangeDrawerHeightPx,
+  isDrawerCollapsed,
+  onToggleDrawerCollapsed,
 }: BottomDockProps) {
+  const [internalDrawerH, setInternalDrawerH] = useState<number>(208);
+  const [internalCollapsed, setInternalCollapsed] = useState<boolean>(false);
+  const effectiveDrawerH = drawerHeightPx ?? internalDrawerH;
+  const effectiveCollapsed = isDrawerCollapsed ?? internalCollapsed;
+
+  const setEffectiveDrawerH = (next: number) => {
+    setInternalDrawerH(next);
+    onChangeDrawerHeightPx?.(next);
+  };
+  const toggleCollapsed = () => {
+    if (onToggleDrawerCollapsed) {
+      onToggleDrawerCollapsed();
+    } else {
+      setInternalCollapsed((v) => !v);
+    }
+  };
+
   const [libraryFilter, setLibraryFilter] = useState<'characters' | 'props' | 'aiMaker'>(
     'characters'
   );
@@ -344,7 +375,47 @@ export function BottomDock({
     if (tab !== 'walk' && walkPathStep) {
       onCancelWalkPath();
     }
+    if (activeTab === tab && effectiveCollapsed) {
+      toggleCollapsed();
+      return;
+    }
+    if (activeTab !== tab && !onToggleDrawerCollapsed) {
+      setInternalCollapsed(false);
+    }
     onSetActiveTab(activeTab === tab ? null : tab);
+  };
+
+  const handleDrawerSplitterDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const startY = e.clientY;
+    const startH = effectiveCollapsed ? minDrawerHeightPx : effectiveDrawerH;
+    let expanded = !effectiveCollapsed;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    const onMove = (ev: PointerEvent) => {
+      const dy = startY - ev.clientY;
+      if (!expanded && dy > 10) {
+        expanded = true;
+        toggleCollapsed();
+      }
+      setEffectiveDrawerH(
+        Math.max(
+          minDrawerHeightPx,
+          Math.min(maxDrawerHeightPx, Math.round(startH + dy))
+        )
+      );
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   const handleUploadCustomBg = async (file: File) => {
@@ -730,13 +801,27 @@ export function BottomDock({
 
   return (
     <footer className="shrink-0 bg-[#111622] border-t border-white/12 z-30 flex flex-col">
-      {/* Docked Drawer */}
+      {/* Docked Resizable Tool Drawer */}
       {activeTab !== null && (
         <div
-          className={`${
-            activeTab === 'aiDirector' ? 'max-h-[42dvh]' : 'max-h-[34dvh]'
-          } min-h-[144px] border-b border-white/10 bg-[#0D121C] flex flex-col overflow-hidden`}
+          style={
+            effectiveCollapsed
+              ? { height: '46px' }
+              : { height: `${effectiveDrawerH}px` }
+          }
+          className="border-b border-white/10 bg-[#0D121C] flex flex-col overflow-hidden transition-[height] duration-150"
         >
+          {/* Draggable Horizontal Splitter Bar (Between Timeline & Bottom Drawer) */}
+          <div
+            onPointerDown={handleDrawerSplitterDrag}
+            role="separator"
+            aria-orientation="horizontal"
+            title="Drag ═ up or down to resize Tool Drawer"
+            className="h-2.5 shrink-0 bg-[#151D2E] hover:bg-amber-500/35 border-b border-white/10 cursor-ns-resize flex items-center justify-center touch-none transition-colors"
+          >
+            <span className="w-12 h-1 rounded-full bg-slate-400/80" />
+          </div>
+
           <div className="h-9 px-3 border-b border-white/8 bg-[#121928] flex items-center justify-between gap-2 shrink-0">
             <span className="text-xs font-bold text-amber-300 truncate">
               {activeTab === 'library' && 'Characters, Props & Custom Image Upload'}
@@ -752,7 +837,7 @@ export function BottomDock({
                   : 'AI Director ✨ — Prompt to Animated Scene (Bangla / English)')}
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
-              {canDeleteSelected && activeTab !== 'aiDirector' && (
+              {canDeleteSelected && activeTab !== 'aiDirector' && !effectiveCollapsed && (
                 <button
                   type="button"
                   onClick={onDeleteSelected}
@@ -762,6 +847,24 @@ export function BottomDock({
                   <span>{deleteSelectedLabel || 'Delete Selected'}</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={toggleCollapsed}
+                title={effectiveCollapsed ? 'Expand Drawer (▲)' : 'Collapse / Minimize Drawer (▼)'}
+                aria-label={effectiveCollapsed ? 'Expand Drawer' : 'Collapse Drawer'}
+                className="h-7 px-2 rounded-lg bg-[#1A2438] hover:bg-[#253350] border border-white/15 text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+              >
+                {effectiveCollapsed ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-amber-300" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-amber-300" />
+                )}
+                <span className="hidden sm:inline">
+                  {effectiveCollapsed ? 'Expand' : 'Minimize'}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -776,9 +879,10 @@ export function BottomDock({
             </div>
           </div>
 
+          {!effectiveCollapsed && (
           <div
             className={`p-2.5 sm:p-3 overflow-y-auto studio-scroll flex-1 space-y-2.5 ${
-              activeTab === 'aiDirector' ? 'pb-24 max-h-[42vh]' : ''
+              activeTab === 'aiDirector' ? 'pb-16' : ''
             }`}
           >
             {/* 1. + CHARACTER & PROPS + PROMINENT AI MODEL MAKER BANNER + CUSTOM SPRITE UPLOAD */}
@@ -2750,6 +2854,7 @@ export function BottomDock({
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 

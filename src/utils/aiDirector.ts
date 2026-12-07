@@ -39,6 +39,51 @@ const VALID_EXPRESSIONS = new Set<string>(EXPRESSIONS_2D);
 const VALID_EFFECTS = new Set<string>(EFFECTS_2D_META.map((e) => e.id));
 const VALID_HAND_ITEMS = new Set<string>(HAND_ITEMS_META.map((h) => h.id));
 
+export function normalizeAiActivity(
+  rawAct: unknown,
+  fallback: Animation2DState = 'Idle'
+): Animation2DState {
+  const str = String(rawAct || '').trim();
+  if (!str) return fallback;
+  if (VALID_ACTIVITIES.has(str)) return str as Animation2DState;
+  const low = str.toLowerCase();
+  if (/\b(attack|fight|punch|pounce|brawl|combat|clash|battle|hit|kick|claw|bite|strike|maul)\b/.test(low)) {
+    return 'Fight / Punch';
+  }
+  if (/\b(run|sprint|charge|chase|dash|rush)\b/.test(low)) return 'Run';
+  if (/\b(walk|stroll|step|march|approach)\b/.test(low)) return 'Walk';
+  if (/\b(talk|speak|chat|roar|bark|meow|dialogue|say)\b/.test(low)) {
+    return 'Talk (Lip-Sync)';
+  }
+  if (/\b(scared|fear|shiver|afraid|terrified|tremble|flee)\b/.test(low)) {
+    return 'Scared / Shiver';
+  }
+  if (/\b(fall|collapse|knocked|trip|slip)\b/.test(low)) return 'Fall Down';
+  if (/\b(pray|namaste|bow|greet)\b/.test(low)) return 'Pray / Namaste';
+  if (/\b(read|book|study)\b/.test(low)) return 'Read Book';
+  if (/\b(phone|call|mobile)\b/.test(low)) return 'Phone Call';
+  if (/\b(dance|groove)\b/.test(low)) return 'Dance';
+  if (/\b(jump|hop|leap)\b/.test(low)) return 'Jump';
+  if (/\b(hug|embrace|cuddle)\b/.test(low)) return 'Hug';
+  if (/\b(push|shove)\b/.test(low)) return 'Push';
+  if (/\b(clap|applaud|cheer)\b/.test(low)) return 'Clap';
+  if (/\b(cry|weep|sob)\b/.test(low)) return 'Cry';
+  if (/\b(laugh|giggle|chuckle)\b/.test(low)) return 'Laugh';
+  if (/\b(swim|paddle|dive)\b/.test(low)) return 'Swim';
+  if (/\b(fly|soar|hover)\b/.test(low)) return 'Fly';
+  if (/\b(sit|seat)\b/.test(low)) return 'Sit';
+  if (/\b(sleep|nap|snooze)\b/.test(low)) return 'Sleep';
+  if (/\b(eat|dine|bite)\b/.test(low)) return 'Eat';
+  if (/\b(drink|sip)\b/.test(low)) return 'Drink';
+  if (/\b(wave|beckon)\b/.test(low)) return 'Wave';
+  if (/\b(point)\b/.test(low)) return 'Point';
+  if (/\b(think|wonder|ponder)\b/.test(low)) return 'Think';
+  if (/\b(write|draw)\b/.test(low)) return 'Write';
+  if (/\b(drive|ride|steer)\b/.test(low)) return 'Drive';
+  if (/\b(exercise|workout|stretch)\b/.test(low)) return 'Exercise';
+  return fallback;
+}
+
 function parseAiHandItem(rawItem: unknown): ActorHandItem2D | null {
   if (!rawItem || typeof rawItem !== 'object') return null;
   const obj = rawItem as Record<string, unknown>;
@@ -175,7 +220,7 @@ function detectStepTagsInClause(clause: string): StoryStepTag[] {
     },
     {
       tag: 'fight',
-      re: /\b(fights?|fighting|fought|punch(?:es|ing)?|hits?|brawl|quarrels?|argues?|slaps?|kicks?|beats?)\b|মারামারি|লড়াই|লড়াই|ঝগড়া|ঝগড়া|ঘুষি|মার/,
+      re: /\b(attacks?|attacking|attacked|fights?|fighting|fought|punch(?:es|ing)?|hits?|hitting|brawls?|quarrels?|argues?|slaps?|kicks?|beats?|beating|pounc(?:e|es|ing|ed)|battles?|clash(?:es|ing|ed)?|combats?|bites?|biting|claws?|clawing|strik(?:e|es|ing)|mauls?|duels?)\b|আক্রমণ|হামলা|মারামারি|লড়াই|লড়াই|ঝগড়া|ঝগড়া|ঘুষি|কামড়|নখ|যুদ্ধ|মার/,
     },
     {
       tag: 'push',
@@ -211,7 +256,7 @@ function detectStepTagsInClause(clause: string): StoryStepTag[] {
     },
     {
       tag: 'chase',
-      re: /\b(chas(?:e|es|ing|ed)|runs?|running|ran)\b|তাড়া|তাড়া|দৌড়|দৌড়/,
+      re: /\b(chas(?:e|es|ing|ed)|runs?|running|ran|charg(?:e|es|ing)|rush(?:es|ing)?|sprint(?:s|ing)?)\b|তাড়া|তাড়া|দৌড়|দৌড়|ছুট/,
     },
     {
       tag: 'jump',
@@ -513,9 +558,13 @@ function detectDuplicateRoleCount(prompt: string): Character2DKind[] {
   return [];
 }
 
-function resolveCastKindsFromPrompt(prompt: string): Character2DKind[] {
+function resolveExplicitPromptRoleHits(
+  prompt: string
+): Array<{ kind: Character2DKind; idx: number }> {
   const dupes = detectDuplicateRoleCount(prompt);
-  if (dupes.length > 0) return dupes;
+  if (dupes.length > 0) {
+    return dupes.map((kind, i) => ({ kind, idx: i }));
+  }
 
   const s = prompt.toLowerCase();
   const hits: Array<{ kind: Character2DKind; idx: number }> = [];
@@ -540,25 +589,25 @@ function resolveCastKindsFromPrompt(prompt: string): Character2DKind[] {
     { kind: 'superhero', re: /\bsuperhero|hero\b/ },
     { kind: 'princess', re: /\bprincess|queen\b|রাজকন্যা/ },
     { kind: 'monster', re: /\bmonster\b|দৈত্য/ },
-    { kind: 'lion', re: /\blion\b|সিংহ/ },
-    { kind: 'tiger', re: /\btiger\b|বাঘ/ },
-    { kind: 'elephant', re: /\belephant\b|হাতি|হাতী/ },
-    { kind: 'horse', re: /\b(horse|pony|stallion)\b|ঘোড়া|ঘোড়া/ },
-    { kind: 'monkey', re: /\b(monkey|chimp|ape)\b|বানর|বাঁদর/ },
-    { kind: 'rabbit', re: /\b(rabbit|bunny|hare)\b|খরগোশ/ },
-    { kind: 'goat', re: /\bgoat\b|ছাগল/ },
-    { kind: 'bear', re: /\b(bear|grizzly|panda)\b|ভালুক|ভাল্লুক/ },
-    { kind: 'deer', re: /\b(deer|fawn|stag)\b|হরিণ/ },
-    { kind: 'crocodile', re: /\b(crocodile|alligator|croc)\b|কুমির/ },
-    { kind: 'snake', re: /\b(snake|cobra|python|viper)\b|সাপ|নাগ/ },
-    { kind: 'peacock', re: /\bpeacock\b|ময়ূর|ময়ূর/ },
-    { kind: 'parrot', re: /\bparrot\b|টিয়া|টিয়া|তোতা/ },
-    { kind: 'duck', re: /\bduck\b|হাঁস/ },
-    { kind: 'fish', re: /\b(fish|goldfish|shark)\b|মাছ/ },
-    { kind: 'dog', re: /\bdog|puppy\b|কুকুর/ },
-    { kind: 'cat', re: /\bcat|kitten\b|বিড়াল|বিড়াল/ },
-    { kind: 'cow', re: /\bcow\b|গরু/ },
-    { kind: 'bird', re: /\bbird|crow|sparrow|eagle|pigeon\b|পাখি|কাক/ },
+    { kind: 'lion', re: /\blions?\b|সিংহ/ },
+    { kind: 'tiger', re: /\btigers?\b|বাঘ/ },
+    { kind: 'elephant', re: /\belephants?\b|হাতি|হাতী/ },
+    { kind: 'horse', re: /\b(horses?|pon(?:y|ies)|stallion)\b|ঘোড়া|ঘোড়া/ },
+    { kind: 'monkey', re: /\b(monkeys?|chimps?|apes?)\b|বানর|বাঁদর/ },
+    { kind: 'rabbit', re: /\b(rabbits?|bunn(?:y|ies)|hares?)\b|খরগোশ/ },
+    { kind: 'goat', re: /\bgoats?\b|ছাগল/ },
+    { kind: 'bear', re: /\b(bears?|grizzl(?:y|ies)|pandas?)\b|ভালুক|ভাল্লুক/ },
+    { kind: 'deer', re: /\b(deers?|fawns?|stags?)\b|হরিণ/ },
+    { kind: 'crocodile', re: /\b(crocodiles?|alligators?|crocs?)\b|কুমির/ },
+    { kind: 'snake', re: /\b(snakes?|cobras?|pythons?|vipers?)\b|সাপ|নাগ/ },
+    { kind: 'peacock', re: /\bpeacocks?\b|ময়ূর|ময়ূর/ },
+    { kind: 'parrot', re: /\bparrots?\b|টিয়া|টিয়া|তোতা/ },
+    { kind: 'duck', re: /\bducks?\b|হাঁস/ },
+    { kind: 'fish', re: /\b(fish(?:es)?|goldfish|sharks?)\b|মাছ/ },
+    { kind: 'dog', re: /\bdogs?|pupp(?:y|ies)\b|কুকুর/ },
+    { kind: 'cat', re: /\bcats?|kittens?\b|বিড়াল|বিড়াল/ },
+    { kind: 'cow', re: /\bcows?\b|গরু/ },
+    { kind: 'bird', re: /\bbirds?|crows?|sparrows?|eagles?|pigeons?\b|পাখি|কাক/ },
     { kind: 'girl', re: /\bgirls?\b|মিনা|মেয়ে|মেয়ে/ },
     { kind: 'boy', re: /\bboys?\b|রাজু|ছেলে/ },
   ];
@@ -570,10 +619,16 @@ function resolveCastKindsFromPrompt(prompt: string): Character2DKind[] {
     }
   }
   hits.sort((a, b) => a.idx - b.idx);
+  return hits;
+}
+
+function resolveCastKindsFromPrompt(prompt: string): Character2DKind[] {
+  const hits = resolveExplicitPromptRoleHits(prompt);
   const picked = hits.map((h) => h.kind);
+  const s = prompt.toLowerCase();
 
   const impliesTwo =
-    /\b(both|each other|they|friends|fight|hug|rescue|push|chase|approach|meet)\b|দুজন|দুটি|একে অপর|তারা|মারামারি|জড়িয়ে|জড়িয়ে|কাছাকাছি|দুজনে/.test(
+    /\b(both|each other|one another|they|friends|fight|attack|battle|clash|hug|rescue|push|chase|approach|meet)\b|দুজন|দুটি|একে অপর|তারা|মারামারি|লড়াই|লড়াই|আক্রমণ|জড়িয়ে|জড়িয়ে|কাছাকাছি|দুজনে/.test(
       s
     );
 
@@ -581,12 +636,83 @@ function resolveCastKindsFromPrompt(prompt: string): Character2DKind[] {
     return impliesTwo ? ['villagerMan', 'villagerWoman'] : ['boy'];
   }
   if (picked.length === 1 && impliesTwo) {
-    if (/\bgirls\b|\bboys\b|\bkids\b|\bboth\b|\bwomen\b|\bmen\b|দুজন|দুটি/.test(s)) {
+    if (/\bgirls\b|\bboys\b|\bkids\b|\bboth\b|\bwomen\b|\bmen\b|\blions\b|\btigers\b|দুজন|দুটি/.test(s)) {
       return [picked[0], picked[0]];
     }
     return [picked[0], picked[0] === 'girl' ? 'boy' : picked[0] === 'villagerWoman' ? 'shopkeeper' : 'girl'];
   }
   return picked.slice(0, 4);
+}
+
+/**
+ * Determines whether the prompt names roles that already exist on stage (so existing custom stage
+ * cast should be preserved) vs. explicitly requesting new characters (e.g. "lion and boy" while
+ * stage currently holds Village Walk's Boy + Girl + Dog).
+ */
+export function shouldPreserveStageCastForPrompt(
+  prompt: string,
+  existingStageActors?: SceneActor2D[],
+  selectedCharacterIds: string[] = []
+): boolean {
+  if (!existingStageActors || existingStageActors.length === 0) return false;
+  const stageCharKinds = existingStageActors
+    .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
+    .map((a) => String(a.kind));
+  const validSelected = selectedCharacterIds.filter((id) => VALID_CHARS.has(id));
+
+  // User explicitly edited the AI Director cast chips to differ from stage
+  if (
+    validSelected.length > 0 &&
+    (validSelected.length !== stageCharKinds.length ||
+      validSelected.some((k, i) => k !== stageCharKinds[i]))
+  ) {
+    return false;
+  }
+
+  // If the prompt explicitly names characters, check whether every requested role is already on stage
+  const explicitHits = resolveExplicitPromptRoleHits(prompt).map((h) => h.kind);
+  if (explicitHits.length === 0) {
+    // Generic pronouns ("they fight", "both dance") -> preserve existing stage cast!
+    return true;
+  }
+
+  // Count frequencies so duplicate asks ("both girls") also match stage ([girl, girl])
+  const stageCounts = new Map<string, number>();
+  for (const k of stageCharKinds) {
+    stageCounts.set(k, (stageCounts.get(k) || 0) + 1);
+  }
+  const reqCounts = new Map<string, number>();
+  for (const k of explicitHits) {
+    reqCounts.set(k, (reqCounts.get(k) || 0) + 1);
+  }
+
+  for (const [k, needed] of reqCounts.entries()) {
+    if ((stageCounts.get(k) || 0) < needed) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function chipsConflictWithExplicitPrompt(
+  prompt: string,
+  validSelected: string[]
+): boolean {
+  const explicitHits = resolveExplicitPromptRoleHits(prompt).map((h) => h.kind);
+  if (explicitHits.length === 0) return false;
+  const chipCounts = new Map<string, number>();
+  for (const c of validSelected) {
+    chipCounts.set(c, (chipCounts.get(c) || 0) + 1);
+  }
+  for (const reqKind of explicitHits) {
+    const avail = chipCounts.get(reqKind) || 0;
+    if (avail <= 0) return true;
+    chipCounts.set(reqKind, avail - 1);
+  }
+  if (explicitHits.length >= 2 && validSelected.length > explicitHits.length) {
+    return true;
+  }
+  return false;
 }
 
 interface ResolvedCastMember {
@@ -623,41 +749,69 @@ function resolveCastMembers(
     VALID_CHARS.has(id)
   ) as Character2DKind[];
 
-  // 1. Strict preservation of existing stage actors when present & matching selection
-  if (existingStageActors && existingStageActors.length > 0) {
-    const stageCharKinds = existingStageActors
-      .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
-      .map((a) => String(a.kind));
+  const preserveStage = shouldPreserveStageCastForPrompt(
+    prompt,
+    existingStageActors,
+    selectedCharacterIds
+  );
 
-    const selectedMatchesStage =
-      validSelected.length === 0 ||
-      (validSelected.length === stageCharKinds.length &&
-        validSelected.every((k, i) => k === stageCharKinds[i]));
+  // 1. Strict preservation of existing stage actors when prompt uses stage cast or generic pronouns
+  if (preserveStage && existingStageActors && existingStageActors.length > 0) {
+    const explicitHits = resolveExplicitPromptRoleHits(prompt).map((h) => h.kind);
+    // If stage has extra unrelated actors (e.g. Boy, Girl, Dog) while prompt only named [Boy, Lion] and both existed,
+    // keep matching stage actors first; otherwise keep the full custom stage cast.
+    const pool =
+      explicitHits.length >= 2 && existingStageActors.length > explicitHits.length
+        ? (() => {
+            const picked: SceneActor2D[] = [];
+            const usedIds = new Set<string>();
+            for (const reqKind of explicitHits) {
+              const match = existingStageActors.find(
+                (a) => a.kind === reqKind && !usedIds.has(a.id)
+              );
+              if (match) {
+                picked.push(match);
+                usedIds.add(match.id);
+              }
+            }
+            return picked.length > 0 ? picked : existingStageActors;
+          })()
+        : existingStageActors;
 
-    if (selectedMatchesStage) {
-      const stageMembers: ResolvedCastMember[] = existingStageActors.map((a) => ({
-        sourceActor: a,
-        actorType: a.actorType,
-        kind:
-          a.actorType === 'character' && VALID_CHARS.has(a.kind)
-            ? (a.kind as Character2DKind)
-            : 'girl',
-        propKind:
-          a.actorType === 'prop' && VALID_PROPS.has(a.kind)
-            ? (a.kind as Prop2DKind)
-            : undefined,
-        name: a.name,
-      }));
-      return assignNumberedNames(stageMembers);
-    }
+    const stageMembers: ResolvedCastMember[] = pool.map((a) => ({
+      sourceActor: a,
+      actorType: a.actorType,
+      kind:
+        a.actorType === 'character' && VALID_CHARS.has(a.kind)
+          ? (a.kind as Character2DKind)
+          : 'girl',
+      propKind:
+        a.actorType === 'prop' && VALID_PROPS.has(a.kind)
+          ? (a.kind as Prop2DKind)
+          : undefined,
+      name: a.name,
+    }));
+    return assignNumberedNames(stageMembers);
   }
 
-  // 2. Explicit user-selected cast list (preserving duplicates such as ['girl', 'girl'])
-  if (validSelected.length > 0) {
+  // 2. Explicit user-selected cast chips (only when not auto-mirrored defaults or conflicting with explicit prompt roles)
+  const stageCharKinds = (existingStageActors || [])
+    .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
+    .map((a) => String(a.kind));
+  const chipsAutoMirroredStage =
+    existingStageActors &&
+    existingStageActors.length > 0 &&
+    validSelected.length === stageCharKinds.length &&
+    validSelected.every((k, i) => k === stageCharKinds[i]);
+  const chipsConflict =
+    chipsAutoMirroredStage ||
+    chipsConflictWithExplicitPrompt(prompt, validSelected);
+
+  if (validSelected.length > 0 && !chipsConflict) {
     let finalKinds = [...validSelected];
     if (finalKinds.length === 1) {
       const needsPartner =
-        /\b(each other|both|they|friends?|fight|hug|rescue|push|approach)\b|একে অপর|তারা|দুজন|দুটি|মারামারি|জড়িয়ে|জড়িয়ে|কাছাকাছি/.test(
+        /\b(each other|one another|both|they|friends?|fight|attack|battle|hug|rescue|push|approach)\b|একে অপর|তারা|দুজন|দুটি|মারামারি|লড়াই|লড়াই|আক্রমণ|জড়িয়ে|জড়িয়ে|কাছাকাছি/.test(
           prompt.toLowerCase()
         );
       if (needsPartner) {
@@ -672,8 +826,8 @@ function resolveCastMembers(
       }
     }
     return assignNumberedNames(
-      finalKinds.slice(0, 4).map((kind, idx) => ({
-        sourceActor: existingStageActors?.[idx],
+      finalKinds.slice(0, 4).map((kind) => ({
+        sourceActor: existingStageActors?.find((a) => a.kind === kind),
         actorType: 'character',
         kind,
         name: CHARACTER_2D_META[kind]?.label || 'Character',
@@ -681,14 +835,22 @@ function resolveCastMembers(
     );
   }
 
-  // 3. Auto-detect cast strictly from prompt
+  // 3. Auto-detect cast strictly from prompt (reusing matching existing actor styling when present)
   const detected = resolveCastKindsFromPrompt(prompt);
+  const usedStageIds = new Set<string>();
   return assignNumberedNames(
-    detected.map((kind) => ({
-      actorType: 'character',
-      kind,
-      name: CHARACTER_2D_META[kind]?.label || 'Character',
-    }))
+    detected.map((kind) => {
+      const matchedStage = existingStageActors?.find(
+        (a) => a.actorType === 'character' && a.kind === kind && !usedStageIds.has(a.id)
+      );
+      if (matchedStage) usedStageIds.add(matchedStage.id);
+      return {
+        sourceActor: matchedStage,
+        actorType: 'character',
+        kind,
+        name: matchedStage?.name || CHARACTER_2D_META[kind]?.label || 'Character',
+      };
+    })
   );
 }
 
@@ -1002,8 +1164,8 @@ function getStepDialogue(
       ['I will sit right beside you!', 'Feels good to rest!'],
     ],
     talk: [
-      ['Hey there! Great to see you!', 'What a lovely day!'],
-      ['So glad we met up!', 'Look at what is happening!'],
+      ['Look closely at what is happening here!', 'Tell me what happens next!'],
+      ['I am listening — go right ahead!', 'Let us take a closer look!'],
     ],
   };
   const [e0, e1] = enMap[tag];
@@ -1239,6 +1401,131 @@ function buildActorStepsFromTags(
   return built;
 }
 
+const ANIMAL_ROAR_KINDS = new Set<string>([
+  'lion',
+  'tiger',
+  'bear',
+  'crocodile',
+  'monster',
+  'dog',
+  'cat',
+  'elephant',
+  'snake',
+]);
+
+interface CombatAnalysis {
+  isCombat: boolean;
+  mode: 'mutual' | 'one-sided';
+  attackerMemberIdx: number;
+  targetMemberIdx: number;
+}
+
+function analyzeCombatPrompt(
+  prompt: string,
+  castMembers: ResolvedCastMember[]
+): CombatAnalysis {
+  const s = prompt.toLowerCase();
+  const fightVerbRe =
+    /\b(attacks?|attacking|attacked|fights?|fighting|fought|punch(?:es|ing)?|hits?|hitting|brawls?|battles?|clash(?:es|ing|ed)?|combats?|pounc(?:e|es|ing|ed)|bites?|biting|claws?|clawing|strik(?:e|es|ing)|mauls?|duels?)\b|আক্রমণ|হামলা|মারামারি|লড়াই|লড়াই|ঘুষি|কামড়|যুদ্ধ/;
+  const chaseVerbRe =
+    /\b(chas(?:e|es|ing|ed)|pursues?|hunts?)\b|তাড়া|তাড়া/;
+
+  const fightMatch = fightVerbRe.exec(s);
+  const chaseMatch = chaseVerbRe.exec(s);
+  if (!fightMatch && !chaseMatch) {
+    return {
+      isCombat: false,
+      mode: 'mutual',
+      attackerMemberIdx: 0,
+      targetMemberIdx: Math.min(1, castMembers.length - 1),
+    };
+  }
+
+  const explicitMutual =
+    /\b(each\s+other|one\s+another|mutual|both\s+(?:of\s+them\s+)?(?:attack|fight|battle|clash)|fight\s+with\s+each\s+other|duel)\b|একে\s*অপর|পরস্পর|মারামারি|লড়াই|লড়াই/.test(
+      s
+    );
+
+  if (explicitMutual || castMembers.length < 2) {
+    return {
+      isCombat: true,
+      mode: 'mutual',
+      attackerMemberIdx: 0,
+      targetMemberIdx: Math.min(1, castMembers.length - 1),
+    };
+  }
+
+  const roleHits = resolveExplicitPromptRoleHits(prompt);
+  const primaryVerb = fightMatch || chaseMatch;
+
+  if (roleHits.length >= 2 && primaryVerb) {
+    const firstHit = roleHits[0];
+    const secondHit = roleHits[1];
+    // Passive phrasing: "boy is attacked by lion" -> second role is attacker
+    const isPassive =
+      firstHit.idx < primaryVerb.index &&
+      secondHit.idx > primaryVerb.index &&
+      /\b(?:attacked|chased|bitten|hit|struck|clawed|mauled|fought)\s+by\b/.test(
+        s.slice(primaryVerb.index, secondHit.idx + 10)
+      );
+
+    if (firstHit.idx < primaryVerb.index && secondHit.idx > primaryVerb.index) {
+      const attackerKind = isPassive ? secondHit.kind : firstHit.kind;
+      const targetKind = isPassive ? firstHit.kind : secondHit.kind;
+      const attackerIdx = castMembers.findIndex((m) => m.kind === attackerKind);
+      const targetIdx = castMembers.findIndex(
+        (m, i) => m.kind === targetKind && i !== attackerIdx
+      );
+      if (attackerIdx >= 0 && targetIdx >= 0) {
+        return {
+          isCombat: true,
+          mode: 'one-sided',
+          attackerMemberIdx: attackerIdx,
+          targetMemberIdx: targetIdx,
+        };
+      }
+    }
+  }
+
+  // "X and Y attack" / "X and Y fight" -> mutual combat
+  return {
+    isCombat: true,
+    mode: 'mutual',
+    attackerMemberIdx: 0,
+    targetMemberIdx: 1,
+  };
+}
+
+function getCombatBattleCry(
+  kind: string,
+  role: 'attacker' | 'target',
+  isBangla: boolean,
+  variationSeed: number,
+  idx: number
+): string {
+  const isFierceAnimal = ANIMAL_ROAR_KINDS.has(kind);
+  if (role === 'target') {
+    if (isBangla) {
+      return idx % 2 === 0 ? 'বাঁচাও! ওরে বাবা! 😱' : 'সাহায্য করো! বাঁচাও!';
+    }
+    return variationSeed % 2 === 0 ? 'Help! বাঁচাও!' : 'Help! Watch out!';
+  }
+  if (isFierceAnimal) {
+    if (isBangla) {
+      return kind === 'lion' || kind === 'tiger' ? 'হালুম! গর্জন! 🦁' : 'গর্জন! আক্রমণ! 💥';
+    }
+    if (kind === 'lion' || kind === 'tiger') {
+      return variationSeed % 2 === 0 ? 'ROAR! 🦁' : 'GRRR! ROAR! 💥';
+    }
+    if (kind === 'dog') return 'WOOF! GRRR! 💥';
+    return 'GRRR! 💥';
+  }
+  if (isBangla) {
+    return (idx + variationSeed) % 2 === 0 ? 'এই নে! 💥' : 'সাবধান! আক্রমণ! 💥';
+  }
+  return (idx + variationSeed) % 2 === 0 ? 'Take this! 💥' : 'Watch out! 💥';
+}
+
 export function generateLocalSmartStoryScene(
   req: DirectSceneRequest
 ): Record<string, unknown> {
@@ -1258,7 +1545,318 @@ export function generateLocalSmartStoryScene(
   );
   const groundY = BACKGROUND_META[bg]?.groundY ?? 0.84;
   const { explicitSeconds, lengthHint } = parsePromptDurationSeconds(prompt);
+  const swapSides = req.variationSeed % 2 === 1;
+  const jitterX =
+    req.variationSeed === 0 ? 0 : ((req.variationSeed % 3) - 1) * 0.03;
+  const detectedHandItem = detectHandItemFromPrompt(prompt);
+  const pLow = prompt.toLowerCase();
+  const wantsCloseup = /\b(close-?up|zoom|focus)\b|কাছ থেকে|ক্লোজ/.test(pLow);
 
+  // ------------------------------------------------------------------
+  // Deterministic Combat / Attack Choreography Compiler (10s+ minimum)
+  // ------------------------------------------------------------------
+  const combat = analyzeCombatPrompt(prompt, castMembers);
+  if (combat.isCombat) {
+    const followUpTags = parsedSteps.filter(
+      (st) => st.tag !== 'walk' && st.tag !== 'chase' && st.tag !== 'fight'
+    );
+    const hasFollowUp = followUpTags.length > 0;
+    const requestedExplicit = req.targetDuration ?? explicitSeconds;
+    const baseCombatDur = hasFollowUp ? 8.5 : 10.0;
+    const followUpEst = followUpTags.reduce((sum, st) => sum + st.duration, 0);
+    let totalDur: number;
+    if (requestedExplicit !== null && requestedExplicit !== undefined) {
+      totalDur = clampSceneDuration(requestedExplicit);
+    } else if (lengthHint === 'epic') {
+      totalDur = clampSceneDuration(Math.max(22, baseCombatDur + followUpEst));
+    } else if (lengthHint === 'long') {
+      totalDur = clampSceneDuration(Math.max(15, baseCombatDur + followUpEst));
+    } else {
+      totalDur = clampSceneDuration(Math.max(10, baseCombatDur + followUpEst));
+    }
+
+    const combatEnd = hasFollowUp
+      ? Number(Math.max(6.0, totalDur - followUpEst).toFixed(2))
+      : totalDur;
+    const chargeEnd = Number(
+      Math.min(2.2, Math.max(1.6, combatEnd * 0.2)).toFixed(2)
+    );
+    const fallStart = Number(
+      (chargeEnd + (combatEnd - chargeEnd) * 0.54).toFixed(2)
+    );
+
+    const actors = castMembers.map((member, actorIdx) => {
+      const existingActor = member.sourceActor;
+      const isLeft =
+        combat.mode === 'one-sided'
+          ? swapSides
+            ? actorIdx !== combat.attackerMemberIdx
+            : actorIdx === combat.attackerMemberIdx
+          : swapSides
+            ? actorIdx % 2 === 1
+            : actorIdx % 2 === 0;
+      const sideSign = isLeft ? -1 : 1;
+      const spread = castMembers.length > 2 ? 0.05 * Math.floor(actorIdx / 2) : 0;
+
+      const steps: ActorStep2D[] = [];
+
+      if (combat.mode === 'one-sided') {
+        const isAttacker = actorIdx === combat.attackerMemberIdx;
+        const isTarget = actorIdx === combat.targetMemberIdx;
+
+        if (isAttacker) {
+          const startX = clamp(isLeft ? 0.16 : 0.84, 0.12, 0.88);
+          const clashX = clamp(0.5 + sideSign * 0.06, 0.2, 0.8);
+          const faceLeft = !isLeft;
+          const battleLine = getCombatBattleCry(
+            member.kind,
+            'attacker',
+            isBangla,
+            req.variationSeed,
+            actorIdx
+          );
+          steps.push(
+            {
+              startTime: 0,
+              endTime: chargeEnd,
+              fromX: Number(startX.toFixed(3)),
+              fromY: groundY,
+              toX: Number(clashX.toFixed(3)),
+              toY: groundY,
+              flipX: clashX < startX,
+              activity: 'Run',
+              expression: 'Angry',
+              handItem: actorIdx === 0 ? detectedHandItem : existingActor?.handItem ?? null,
+              dialogue: '',
+            },
+            {
+              startTime: chargeEnd,
+              endTime: combatEnd,
+              fromX: Number(clashX.toFixed(3)),
+              fromY: groundY,
+              toX: Number(clashX.toFixed(3)),
+              toY: groundY,
+              flipX: faceLeft,
+              activity: 'Fight / Punch',
+              expression: 'Angry',
+              handItem: actorIdx === 0 ? detectedHandItem : existingActor?.handItem ?? null,
+              dialogue: battleLine,
+            }
+          );
+        } else if (isTarget) {
+          const baseTargetX = clamp(isLeft ? 0.34 : 0.64, 0.18, 0.82);
+          const recoilX = clamp(baseTargetX + (isLeft ? -0.05 : 0.05), 0.14, 0.86);
+          const faceAttackerLeft = !isLeft;
+          const helpLine = getCombatBattleCry(
+            member.kind,
+            'target',
+            isBangla,
+            req.variationSeed,
+            actorIdx
+          );
+          steps.push(
+            {
+              startTime: 0,
+              endTime: fallStart,
+              fromX: Number(baseTargetX.toFixed(3)),
+              fromY: groundY,
+              toX: Number(recoilX.toFixed(3)),
+              toY: groundY,
+              flipX: faceAttackerLeft,
+              activity: 'Scared / Shiver',
+              expression: 'Scared',
+              handItem: existingActor?.handItem ?? null,
+              dialogue: helpLine,
+            },
+            {
+              startTime: fallStart,
+              endTime: combatEnd,
+              fromX: Number(recoilX.toFixed(3)),
+              fromY: groundY,
+              toX: Number(recoilX.toFixed(3)),
+              toY: groundY,
+              flipX: faceAttackerLeft,
+              activity: 'Fall Down',
+              expression: 'Scared',
+              handItem: existingActor?.handItem ?? null,
+              dialogue: helpLine,
+            }
+          );
+        } else {
+          // Bystander reacts with shock
+          const bx = clamp(0.5 + sideSign * (0.28 + spread), 0.14, 0.86);
+          steps.push({
+            startTime: 0,
+            endTime: combatEnd,
+            fromX: Number(bx.toFixed(3)),
+            fromY: groundY,
+            toX: Number(bx.toFixed(3)),
+            toY: groundY,
+            flipX: !isLeft,
+            activity: 'Scared / Shiver',
+            expression: 'Surprised',
+            handItem: existingActor?.handItem ?? null,
+            dialogue: isBangla ? 'হায় হায়! থামাও!' : 'Whoa! Watch out!',
+          });
+        }
+      } else {
+        // Mutual Attack / Fight: BOTH charge from opposite edges -> clash at center!
+        const startX = clamp(0.5 + sideSign * (0.32 + spread) + jitterX * 0.4, 0.14, 0.86);
+        const clashX = clamp(0.5 + sideSign * (0.06 + spread * 0.4), 0.2, 0.8);
+        const battleLine = getCombatBattleCry(
+          member.kind,
+          'attacker',
+          isBangla,
+          req.variationSeed,
+          actorIdx
+        );
+        steps.push(
+          {
+            startTime: 0,
+            endTime: chargeEnd,
+            fromX: Number(startX.toFixed(3)),
+            fromY: groundY,
+            toX: Number(clashX.toFixed(3)),
+            toY: groundY,
+            flipX: clashX < startX,
+            activity: 'Run',
+            expression: 'Angry',
+            handItem: actorIdx === 0 ? detectedHandItem : existingActor?.handItem ?? null,
+            dialogue: '',
+          },
+          {
+            startTime: chargeEnd,
+            endTime: combatEnd,
+            fromX: Number(clashX.toFixed(3)),
+            fromY: groundY,
+            toX: Number(clashX.toFixed(3)),
+            toY: groundY,
+            flipX: !isLeft,
+            activity: 'Fight / Punch',
+            expression: 'Angry',
+            handItem: actorIdx === 0 ? detectedHandItem : existingActor?.handItem ?? null,
+            dialogue: battleLine,
+          }
+        );
+      }
+
+      // Append any follow-up phases (e.g., "...then hug and clap")
+      if (hasFollowUp) {
+        let fCursor = combatEnd;
+        const followSpan = Math.max(1.5, totalDur - combatEnd);
+        const fUnit = followSpan / followUpTags.length;
+        const lastStep = steps[steps.length - 1];
+        let lx = lastStep.toX;
+        let ly = lastStep.toY;
+        for (let fi = 0; fi < followUpTags.length; fi++) {
+          const ft = followUpTags[fi];
+          const sT = Number(fCursor.toFixed(2));
+          const eT =
+            fi === followUpTags.length - 1
+              ? totalDur
+              : Number((fCursor + fUnit).toFixed(2));
+          fCursor = eT;
+          const tailSteps = buildActorStepsFromTags(
+            [{ tag: ft.tag, startTime: sT, endTime: eT }],
+            actorIdx,
+            groundY,
+            castMembers.length,
+            swapSides,
+            jitterX,
+            detectedHandItem,
+            isBangla,
+            req.variationSeed + fi + 1,
+            existingActor,
+            allowWalkTalk,
+            prompt
+          );
+          if (tailSteps[0]) {
+            steps.push({ ...tailSteps[0], fromX: lx, fromY: ly });
+            lx = tailSteps[0].toX;
+            ly = tailSteps[0].toY;
+          }
+        }
+      }
+
+      const first = steps[0];
+      const firstMoves =
+        Math.abs(first.toX - first.fromX) > 0.015 ||
+        Math.abs(first.toY - first.fromY) > 0.015;
+
+      return {
+        id: existingActor?.id,
+        actorType: member.actorType,
+        kind: member.propKind ?? member.kind,
+        name: member.name,
+        customImageUrl: existingActor?.customImageUrl,
+        appearance: existingActor?.appearance,
+        accentColor:
+          existingActor?.accentColor ||
+          (member.actorType === 'prop' && member.propKind
+            ? PROP_2D_META[member.propKind]?.defaultColor
+            : CHARACTER_2D_META[member.kind]?.defaultColor),
+        scale: existingActor?.scale ?? 1,
+        x: first.fromX,
+        y: first.fromY,
+        flipX: Boolean(first.flipX),
+        activity: first.activity,
+        expression: first.expression || 'Angry',
+        speed: 2,
+        dialogue: first.dialogue || '',
+        speechTiming: 'whileAction',
+        hasMotionPath: firstMoves,
+        moveToX: first.toX,
+        moveToY: first.toY,
+        handItem: first.handItem ?? null,
+        startTime: 0,
+        endTime: totalDur,
+        steps,
+      };
+    });
+
+    const cleanTitle =
+      prompt.length > 26 ? `${prompt.slice(0, 24).trim()}…` : prompt;
+
+    const cameraShots: CameraShot2D[] = [
+      {
+        startTime: 0,
+        endTime: chargeEnd,
+        preset: 'wide',
+        zoom: 1,
+        focusX: 0.5,
+        focusY: 0.54,
+      },
+      {
+        startTime: chargeEnd,
+        endTime: totalDur,
+        preset: wantsCloseup ? 'closeup' : 'zoomIn',
+        zoom: wantsCloseup ? 1.48 : 1.24,
+        focusX: 0.5,
+        focusY: 0.62,
+      },
+    ];
+
+    return {
+      title: cleanTitle || (isBangla ? 'আক্রমণ দৃশ্য' : 'Action Battle'),
+      backgroundId: bg,
+      duration: totalDur,
+      effects,
+      effectIntensity: 0.9,
+      camera: {
+        preset: wantsCloseup ? 'closeup' : 'wide',
+        zoom: wantsCloseup ? 1.45 : 1,
+        focusX: 0.5,
+        focusY: 0.6,
+        autoFocusSpeaker: false,
+      },
+      cameraShots,
+      actors,
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // General Sequential Story Compiler (Walk/Dance/Swim/Hug/Dialogue/etc.)
+  // ------------------------------------------------------------------
   // Measure real reading time + movement pacing for each sequential phase
   const stepMinDurs = parsedSteps.map((st, sIdx) => {
     let minD = st.duration;
@@ -1302,10 +1900,6 @@ export function generateLocalSmartStoryScene(
 
   const scaleDur = targetDur / Math.max(0.5, rawTotal);
 
-  const swapSides = req.variationSeed % 2 === 1;
-  const jitterX =
-    req.variationSeed === 0 ? 0 : ((req.variationSeed % 3) - 1) * 0.03;
-
   let cursor = 0;
   const timedSteps = parsedSteps.map((st, idx) => {
     const segDur = stepMinDurs[idx] * scaleDur;
@@ -1317,8 +1911,6 @@ export function generateLocalSmartStoryScene(
     cursor = endTime;
     return { tag: st.tag, startTime, endTime };
   });
-
-  const detectedHandItem = detectHandItemFromPrompt(prompt);
 
   const actors = castMembers.map((member, actorIdx) => {
     const existingActor = member.sourceActor;
@@ -1355,6 +1947,7 @@ export function generateLocalSmartStoryScene(
       flipX: Boolean(first.flipX),
       activity: first.activity,
       expression: first.expression || 'Happy',
+      speed: parsedSteps.some((s) => s.tag === 'chase') ? 2 : existingActor?.speed ?? 1,
       dialogue: first.dialogue || '',
       speechTiming: allowWalkTalk
         ? 'whileWalking'
@@ -1374,8 +1967,6 @@ export function generateLocalSmartStoryScene(
   const cleanTitle =
     prompt.length > 26 ? `${prompt.slice(0, 24).trim()}…` : prompt;
 
-  const pLow = prompt.toLowerCase();
-  const wantsCloseup = /\b(close-?up|zoom|focus)\b|কাছ থেকে|ক্লোজ/.test(pLow);
   const autoFocus =
     wantsCloseup ||
     parsedSteps.some((st) => st.tag === 'talk' || st.tag === 'phone' || st.tag === 'sit');
@@ -1436,24 +2027,132 @@ export function generateLocalSmartStoryScene(
   };
 }
 
+/**
+ * Validates that an external AI scene actually honors the prompt's requested actions, cast,
+ * and dynamic duration — never allowing silent degradation to generic "Talk" / "Walk" / 4s.
+ */
+export function verifyAiSceneMatchesPrompt(
+  aiScene: Record<string, unknown>,
+  req: DirectSceneRequest
+): Record<string, unknown> {
+  const rawActors = Array.isArray(aiScene.actors)
+    ? (aiScene.actors as Array<Record<string, unknown>>)
+    : [];
+  if (rawActors.length === 0) {
+    return generateLocalSmartStoryScene(req);
+  }
+
+  // Normalize activity names so aliases like "Attack" -> "Fight / Punch" work seamlessly
+  const normalizedActors: Array<Record<string, unknown>> = rawActors.map((a) => {
+    const topAct = normalizeAiActivity(a.activity, 'Idle');
+    const steps = Array.isArray(a.steps)
+      ? (a.steps as Array<Record<string, unknown>>).map((s) => ({
+          ...s,
+          activity: normalizeAiActivity(s.activity, topAct),
+        }))
+      : a.steps;
+    return { ...a, activity: topAct, steps };
+  });
+
+  const allActivities = new Set<Animation2DState>();
+  for (const a of normalizedActors) {
+    allActivities.add(a.activity as Animation2DState);
+    if (Array.isArray(a.steps)) {
+      for (const s of a.steps as Array<Record<string, unknown>>) {
+        allActivities.add(s.activity as Animation2DState);
+      }
+    }
+  }
+
+  const promptSteps = parseSequentialStorySteps(req.prompt);
+  const needsFight = promptSteps.some((st) => st.tag === 'fight');
+  const needsDance = promptSteps.some((st) => st.tag === 'dance');
+  const needsSwim = promptSteps.some((st) => st.tag === 'swim');
+  const needsHug = promptSteps.some((st) => st.tag === 'hug');
+  const needsCry = promptSteps.some((st) => st.tag === 'cry');
+  const needsLaugh = promptSteps.some((st) => st.tag === 'laugh');
+  const needsJump = promptSteps.some((st) => st.tag === 'jump');
+
+  const rawDur =
+    typeof aiScene.duration === 'number' && Number.isFinite(aiScene.duration)
+      ? aiScene.duration
+      : 0;
+
+  // Reject any Gemini result that omitted the core prompt action or capped attack/fight under 10s
+  if (needsFight && (!allActivities.has('Fight / Punch') || (req.targetDuration == null && rawDur < 9.5))) {
+    return generateLocalSmartStoryScene(req);
+  }
+  if (needsDance && !allActivities.has('Dance')) {
+    return generateLocalSmartStoryScene(req);
+  }
+  if (needsSwim && !allActivities.has('Swim')) {
+    return generateLocalSmartStoryScene(req);
+  }
+  if (needsHug && !allActivities.has('Hug')) {
+    return generateLocalSmartStoryScene(req);
+  }
+  if (needsCry && !allActivities.has('Cry')) {
+    return generateLocalSmartStoryScene(req);
+  }
+  if (needsLaugh && !allActivities.has('Laugh')) {
+    return generateLocalSmartStoryScene(req);
+  }
+  if (needsJump && !allActivities.has('Jump')) {
+    return generateLocalSmartStoryScene(req);
+  }
+
+  // Ensure explicit prompt roles (e.g. "lion and boy") were not replaced by stale cast
+  const explicitRoles = resolveExplicitPromptRoleHits(req.prompt).map((h) => h.kind);
+  if (explicitRoles.length > 0) {
+    const aiKinds = new Set(normalizedActors.map((a) => String(a.kind || '')));
+    const missingRole = explicitRoles.some((rk) => !aiKinds.has(rk));
+    if (missingRole) {
+      return generateLocalSmartStoryScene(req);
+    }
+  }
+
+  return { ...aiScene, actors: normalizedActors };
+}
+
 // ---------------------------------------------------------------------------
-// Primary Request (Server Gemini API + Zero-Error Local Multi-Step Fallback)
+// Primary Request (Server Gemini API + Zero-Error Deterministic Prompt Compiler)
 // ---------------------------------------------------------------------------
 
 export async function requestAiDirectedScene(
   req: DirectSceneRequest
 ): Promise<Record<string, unknown>> {
+  const preserveCast = shouldPreserveStageCastForPrompt(
+    req.prompt,
+    req.existingStageActors,
+    req.selectedCharacterIds
+  );
+
+  // Only forward existingStageActors / auto-mirrored selectedCharacterIds to server when cast should be preserved
+  const existingCastPayload = preserveCast
+    ? (req.existingStageActors || []).map((a) => ({
+        name: a.name,
+        actorType: a.actorType,
+        kind: a.kind,
+        appearanceNote: a.appearance
+          ? `${a.appearance.outfitStyle} (${a.appearance.primaryColor}), hair=${a.appearance.hairStyle}, eyewear=${a.appearance.eyewear}`
+          : undefined,
+      }))
+    : [];
+
+  const forwardedSelectedIds = preserveCast
+    ? req.selectedCharacterIds
+    : (() => {
+        const stageKinds = (req.existingStageActors || [])
+          .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
+          .map((a) => String(a.kind));
+        const sameAsStage =
+          req.selectedCharacterIds.length === stageKinds.length &&
+          req.selectedCharacterIds.every((k, i) => k === stageKinds[i]);
+        return sameAsStage ? [] : req.selectedCharacterIds;
+      })();
+
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 12000);
-
-  const existingCastPayload = (req.existingStageActors || []).map((a) => ({
-    name: a.name,
-    actorType: a.actorType,
-    kind: a.kind,
-    appearanceNote: a.appearance
-      ? `${a.appearance.outfitStyle} (${a.appearance.primaryColor}), hair=${a.appearance.hairStyle}, eyewear=${a.appearance.eyewear}`
-      : undefined,
-  }));
 
   try {
     const res = await fetch('/api/ai/direct-scene', {
@@ -1462,7 +2161,7 @@ export async function requestAiDirectedScene(
       signal: controller.signal,
       body: JSON.stringify({
         prompt: req.prompt,
-        selectedCharacterIds: req.selectedCharacterIds,
+        selectedCharacterIds: forwardedSelectedIds,
         existingCast: existingCastPayload,
         variationSeed: req.variationSeed,
         targetDuration: req.targetDuration,
@@ -1479,11 +2178,11 @@ export async function requestAiDirectedScene(
         Array.isArray(data.scene.actors) &&
         data.scene.actors.length > 0
       ) {
-        return data.scene;
+        return verifyAiSceneMatchesPrompt(data.scene, req);
       }
     }
   } catch {
-    // Offline, static Vercel, missing key, 404, 429, or 503 -> seamless Local Smart Story Engine
+    // Offline, static Vercel, missing key, 404, 429, or 503 -> Deterministic Prompt Compiler
   } finally {
     window.clearTimeout(timeoutId);
   }
@@ -1575,9 +2274,7 @@ function normalizeStepsArray(
       toX,
       toY,
       flipX: typeof c.flipX === 'boolean' ? c.flipX : undefined,
-      activity: VALID_ACTIVITIES.has(String(c.activity))
-        ? (String(c.activity) as Animation2DState)
-        : fallbackActivity,
+      activity: normalizeAiActivity(c.activity, fallbackActivity),
       expression: VALID_EXPRESSIONS.has(String(c.expression))
         ? (String(c.expression) as Expression2D)
         : fallbackExpression,
@@ -1634,7 +2331,7 @@ export function buildScene2DFromAiResult(
   const rawDur =
     typeof raw.duration === 'number' && Number.isFinite(raw.duration)
       ? clamp(Number(raw.duration.toFixed(1)), 3, MAX_SCENE_DURATION)
-      : 6;
+      : 10;
   const hintFloor =
     lengthHint === 'epic' ? 20 : lengthHint === 'long' ? 14 : 3;
   const duration =
@@ -1658,27 +2355,40 @@ export function buildScene2DFromAiResult(
 
   const groundY = BACKGROUND_META[backgroundId]?.groundY ?? 0.84;
 
-  // Enforce strict cast preservation: check if stagePool should lock actor identities & sprites
+  // Preserve stage cast ONLY when prompt agrees with stage actors or uses generic pronouns
   const validSelected = options.selectedCharacterIds.filter((id) =>
     VALID_CHARS.has(id)
   ) as Character2DKind[];
+
+  const preserveStageCast = shouldPreserveStageCastForPrompt(
+    options.promptText || '',
+    stagePool,
+    options.selectedCharacterIds
+  );
 
   const stageCharKinds = stagePool
     .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
     .map((a) => String(a.kind));
 
-  const lockToStagePool =
+  const chipsAutoMirroredStage =
     stagePool.length > 0 &&
-    (validSelected.length === 0 ||
-      (validSelected.length === stageCharKinds.length &&
-        validSelected.every((k, i) => k === stageCharKinds[i])));
+    validSelected.length === stageCharKinds.length &&
+    validSelected.every((k, i) => k === stageCharKinds[i]);
+  const ignoreChipsOverride =
+    chipsAutoMirroredStage ||
+    chipsConflictWithExplicitPrompt(options.promptText || '', validSelected);
 
   const rawActors = Array.isArray(raw.actors) ? raw.actors : [];
   const usedStageIds = new Set<string>();
 
-  const targetCount = lockToStagePool
-    ? stagePool.length
-    : Math.max(rawActors.length, validSelected.length > 0 ? validSelected.length : 0);
+  const targetCount = preserveStageCast
+    ? rawActors.length > 0 && rawActors.length < stagePool.length
+      ? rawActors.length
+      : stagePool.length
+    : Math.max(
+        rawActors.length,
+        validSelected.length > 0 && !ignoreChipsOverride ? validSelected.length : 0
+      );
 
   const builtActors: SceneActor2D[] = [];
 
@@ -1689,8 +2399,21 @@ export function buildScene2DFromAiResult(
       unknown
     >);
 
-    const lockedActor = lockToStagePool ? stagePool[idx] : undefined;
-    if (lockedActor) usedStageIds.add(lockedActor.id);
+    const rawKindStr = String(a.kind || '');
+    // Match stage actor by kind first when preserving cast, or reuse matching stage styling
+    const matchedStageActor = preserveStageCast
+      ? stagePool.find(
+          (sa) => sa.kind === rawKindStr && !usedStageIds.has(sa.id)
+        ) || stagePool[idx]
+      : stagePool.find(
+          (sa) =>
+            sa.actorType === 'character' &&
+            sa.kind === rawKindStr &&
+            !usedStageIds.has(sa.id)
+        );
+    const lockedActor = preserveStageCast ? matchedStageActor : undefined;
+    const styledStageActor = matchedStageActor;
+    if (matchedStageActor) usedStageIds.add(matchedStageActor.id);
 
     let actorType: 'character' | 'prop';
     let kind: Character2DKind | Prop2DKind;
@@ -1698,24 +2421,27 @@ export function buildScene2DFromAiResult(
     if (lockedActor) {
       actorType = lockedActor.actorType;
       kind = lockedActor.kind;
-    } else if (validSelected[idx]) {
+    } else if (
+      validSelected.length > 0 &&
+      !ignoreChipsOverride &&
+      validSelected[idx]
+    ) {
       actorType = 'character';
       kind = validSelected[idx];
-    } else if (a.actorType === 'prop' && VALID_PROPS.has(String(a.kind))) {
+    } else if (a.actorType === 'prop' && VALID_PROPS.has(rawKindStr)) {
       actorType = 'prop';
-      kind = String(a.kind) as Prop2DKind;
+      kind = rawKindStr as Prop2DKind;
     } else {
-      const cand = String(a.kind || '');
       actorType = 'character';
-      kind = VALID_CHARS.has(cand)
-        ? (cand as Character2DKind)
+      kind = VALID_CHARS.has(rawKindStr)
+        ? (rawKindStr as Character2DKind)
         : idx % 2 === 0
           ? 'girl'
           : 'boy';
     }
 
     const defaultColor =
-      lockedActor?.accentColor ||
+      styledStageActor?.accentColor ||
       (kind === 'customSprite'
         ? '#38BDF8'
         : actorType === 'character'
@@ -1723,7 +2449,7 @@ export function buildScene2DFromAiResult(
           : PROP_2D_META[kind as Prop2DKind].defaultColor);
 
     const fallbackLabel =
-      lockedActor?.name ||
+      styledStageActor?.name ||
       (kind === 'customSprite'
         ? 'Custom'
         : actorType === 'character'
@@ -1739,17 +2465,19 @@ export function buildScene2DFromAiResult(
         ? clamp(Number(a.y.toFixed(3)), 0.22, 0.94)
         : lockedActor?.y ?? groundY;
     const scale =
-      lockedActor?.scale ??
+      styledStageActor?.scale ??
       (typeof a.scale === 'number' && Number.isFinite(a.scale)
         ? clamp(Number(a.scale.toFixed(2)), 0.65, 1.45)
         : 1);
 
-    const activity: Animation2DState = VALID_ACTIVITIES.has(String(a.activity))
-      ? (String(a.activity) as Animation2DState)
-      : 'Idle';
+    const activity: Animation2DState = normalizeAiActivity(a.activity, 'Idle');
     const expression: Expression2D = VALID_EXPRESSIONS.has(String(a.expression))
       ? (String(a.expression) as Expression2D)
-      : 'Happy';
+      : activity === 'Fight / Punch'
+        ? 'Angry'
+        : activity === 'Scared / Shiver'
+          ? 'Scared'
+          : 'Happy';
 
     const startTime =
       typeof a.startTime === 'number' && Number.isFinite(a.startTime)
@@ -1761,7 +2489,7 @@ export function buildScene2DFromAiResult(
         : duration;
 
     const topHandItem =
-      parseAiHandItem(a.handItem) ?? lockedActor?.handItem ?? null;
+      parseAiHandItem(a.handItem) ?? styledStageActor?.handItem ?? null;
 
     const rawStepsInput = Array.isArray(a.steps)
       ? a.steps
@@ -1813,17 +2541,22 @@ export function buildScene2DFromAiResult(
       Math.abs(first.toX - first.fromX) > 0.015 ||
       Math.abs(first.toY - first.fromY) > 0.015;
 
+    const speedVal =
+      typeof a.speed === 'number' && Number.isFinite(a.speed)
+        ? clamp(a.speed, 0.5, 3)
+        : styledStageActor?.speed ?? 1;
+
     builtActors.push({
-      id: lockedActor?.id || uid('actor2d'),
+      id: styledStageActor?.id || uid('actor2d'),
       actorType,
       kind,
       name:
-        lockedActor?.name ||
+        styledStageActor?.name ||
         (typeof a.name === 'string' && a.name.trim()
           ? a.name.trim().slice(0, 26)
           : fallbackLabel),
-      customImageUrl: lockedActor?.customImageUrl,
-      appearance: lockedActor?.appearance,
+      customImageUrl: styledStageActor?.customImageUrl,
+      appearance: styledStageActor?.appearance,
       x: first.fromX,
       y: first.fromY,
       scale,
@@ -1831,7 +2564,7 @@ export function buildScene2DFromAiResult(
         typeof first.flipX === 'boolean' ? first.flipX : Boolean(a.flipX),
       expression: first.expression || expression,
       activity: first.activity || activity,
-      speed: lockedActor?.speed ?? 1,
+      speed: speedVal,
       hasMotionPath: firstMoves,
       moveToX: firstMoves ? first.toX : undefined,
       moveToY: firstMoves ? first.toY : undefined,
@@ -1845,10 +2578,10 @@ export function buildScene2DFromAiResult(
       speechTiming:
         a.speechTiming === 'whileWalking' || a.speechTiming === 'whileAction'
           ? a.speechTiming
-          : lockedActor?.speechTiming ?? 'standingStill',
-      textStyle: lockedActor?.textStyle,
+          : styledStageActor?.speechTiming ?? 'standingStill',
+      textStyle: styledStageActor?.textStyle,
       accentColor: defaultColor,
-      audio: lockedActor?.audio ?? null,
+      audio: styledStageActor?.audio ?? null,
       startTime: 0,
       endTime: duration,
       steps,
@@ -1962,7 +2695,7 @@ export function buildScene2DFromAiResult(
     effectIntensity,
     aiPromptText: options.promptText.trim(),
     selectedCharacterIds:
-      options.selectedCharacterIds.length > 0
+      options.selectedCharacterIds.length > 0 && !chipsAutoMirroredStage
         ? [...options.selectedCharacterIds]
         : finalActors
             .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')

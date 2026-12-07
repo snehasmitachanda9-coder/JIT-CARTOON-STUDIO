@@ -57,6 +57,7 @@ export interface AnimalDrawOptions {
 
 export interface AnimalGaitPose {
   jumpY: number;
+  lungeX: number;
   bodyTilt: number;
   headPitch: number;
   headYawRoll: number;
@@ -68,6 +69,7 @@ export interface AnimalGaitPose {
   wingFlap: number;
   sitOffset: number;
   roarOpen: number;
+  clawSlash: number;
 }
 
 // ------------------------------------------------------------------
@@ -162,6 +164,7 @@ export function computeAnimalGait(
 ): AnimalGaitPose {
   const base: AnimalGaitPose = {
     jumpY: 0,
+    lungeX: 0,
     bodyTilt: Math.sin(t * 2.3) * 0.02,
     headPitch: Math.sin(t * 2.0) * 0.04,
     headYawRoll: Math.sin(t * 1.4) * 0.05,
@@ -173,6 +176,7 @@ export function computeAnimalGait(
     wingFlap: Math.sin(t * 7.5) * 0.24,
     sitOffset: 0,
     roarOpen: 0,
+    clawSlash: 0,
   };
 
   switch (activity) {
@@ -256,13 +260,19 @@ export function computeAnimalGait(
       break;
     }
     case 'Fight / Punch': {
-      const strike = Math.sin(t * 10.5);
-      base.bodyTilt = -0.18 + Math.max(0, strike) * 0.16;
-      base.legFR = -1.15 + Math.max(0, strike) * 0.55;
-      base.legFL = -0.45;
-      base.headPitch = -0.16;
-      base.roarOpen = 0.85;
-      base.tailWag = Math.sin(t * 13) * 0.5;
+      const pounce = Math.max(0, Math.sin(t * 15.7));
+      const swipeAlt = Math.max(0, -Math.sin(t * 15.7));
+      base.lungeX = pounce * 0.16 - 0.03;
+      base.jumpY = -pounce * 0.14;
+      base.bodyTilt = -0.24 + pounce * 0.34;
+      base.legFR = -1.25 - pounce * 0.45;
+      base.legFL = -0.35 - swipeAlt * 1.15;
+      base.legBL = 0.35;
+      base.legBR = 0.28;
+      base.headPitch = -0.22 + pounce * 0.12;
+      base.roarOpen = 0.95;
+      base.clawSlash = Math.max(pounce, swipeAlt * 0.85);
+      base.tailWag = Math.sin(t * 18) * 0.72;
       break;
     }
     case 'Talk (Lip-Sync)':
@@ -279,7 +289,7 @@ export function computeAnimalGait(
       base.tailWag = Math.sin(t * 11) * 0.55;
       base.wingFlap =
         activity === 'Wave' ? Math.sin(t * 11) * 0.55 : Math.sin(t * 6) * 0.28;
-      base.roarOpen = activity === 'Talk (Lip-Sync)' ? 0.45 : 0.15;
+      base.roarOpen = activity === 'Talk (Lip-Sync)' ? 0.45 : 0;
       break;
     }
     case 'Swim': {
@@ -1108,11 +1118,11 @@ export function drawDetailedAnimal2D(
       : undefined;
 
   ctx.save();
-  ctx.translate(0, (pose.jumpY + pose.sitOffset) * H);
+  ctx.translate(pose.lungeX * H, (pose.jumpY + pose.sitOffset) * H);
 
   // Soft ground shadow
   ctx.save();
-  ctx.translate(0, -(pose.jumpY + pose.sitOffset) * H);
+  ctx.translate(-pose.lungeX * H * 0.3, -(pose.jumpY + pose.sitOffset) * H);
   ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
   ctx.beginPath();
   ctx.ellipse(0, 0, bodyW * 0.56, H * 0.055, 0, 0, Math.PI * 2);
@@ -1769,6 +1779,32 @@ export function drawDetailedAnimal2D(
   // Front-side legs (brighter 2.5D shading)
   drawLegPill(ctx, -bodyW * 0.18, -legLen, pose.legBR, legW, legLen, furMain, outlineW, hoofColor);
   drawLegPill(ctx, bodyW * 0.36, -legLen, pose.legFR, legW, legLen, furMain, outlineW, hoofColor);
+
+  // Fierce claw swipe arcs + roar shock rays when animal attacks
+  if (isFierce && pose.clawSlash > 0.3) {
+    ctx.save();
+    ctx.translate(bodyW * 0.72, -legLen - bodyH * 0.36);
+    ctx.strokeStyle = '#FEF08A';
+    ctx.lineWidth = Math.max(2, H * 0.024);
+    ctx.lineCap = 'round';
+    for (let c = -1; c <= 1; c++) {
+      const cyOff = c * H * 0.11;
+      ctx.beginPath();
+      ctx.moveTo(-H * 0.06, cyOff - H * 0.08);
+      ctx.quadraticCurveTo(H * 0.14, cyOff - H * 0.04, H * 0.24, cyOff + H * 0.12);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#EF4444';
+    ctx.lineWidth = Math.max(1.2, H * 0.012);
+    for (let c = -1; c <= 1; c++) {
+      const cyOff = c * H * 0.11;
+      ctx.beginPath();
+      ctx.moveTo(-H * 0.02, cyOff - H * 0.07);
+      ctx.quadraticCurveTo(H * 0.15, cyOff - H * 0.03, H * 0.23, cyOff + H * 0.11);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   ctx.restore();
 
