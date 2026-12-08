@@ -780,10 +780,11 @@ export function TimelineBar({
                 const hasAudio =
                   Boolean(scene.audio) ||
                   Boolean(scene.bgm) ||
-                  scene.actors.some((a) => Boolean(a.audio));
+                  (Array.isArray(scene.actors) &&
+                    scene.actors.some((a) => Boolean(a.audio)));
                 const bgLabel = scene.customBackground
                   ? scene.customBackground.name
-                  : BACKGROUND_META[scene.backgroundId].label;
+                  : BACKGROUND_META[scene.backgroundId]?.label || 'Scene';
 
                 return (
                   <div

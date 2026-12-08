@@ -73,6 +73,7 @@ import {
 } from './utils/projectStorage';
 import {
   auth,
+  isFirebaseConfigured,
   signInWithGooglePopup,
   signOutFirebase,
   subscribeFirebaseAuth,
@@ -289,7 +290,7 @@ export function App() {
 
   const bootRecord = useMemo<SavedProjectRecord2D>(() => {
     const restored = resolveInitialProject2D();
-    if (restored) {
+    if (restored && Array.isArray(restored.scenes) && restored.scenes.length > 0) {
       setActiveProjectId2D(restored.id);
       return restored;
     }
@@ -314,9 +315,11 @@ export function App() {
   const [projectName, setProjectName] = useState<string>(bootRecord.projectName);
   const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>(bootRecord.aspectRatio);
   const [scenes, setScenes] = useState<Scene2D[]>(bootRecord.scenes);
-  const [activeSceneId, setActiveSceneId] = useState<string>(bootRecord.scenes[0].id);
+  const [activeSceneId, setActiveSceneId] = useState<string>(
+    bootRecord.scenes[0]?.id || uid('sc')
+  );
   const [selection, setSelection] = useState<SelectionTarget | null>(() =>
-    bootRecord.scenes[0]?.actors[0]?.id
+    bootRecord.scenes[0]?.actors?.[0]?.id
       ? { kind: 'actor', actorId: bootRecord.scenes[0].actors[0].id }
       : null
   );
@@ -435,7 +438,7 @@ export function App() {
       setAutoDraft(record);
       const { saved, quotaTrimmed } = saveProject2DToStorage(record);
       setSavedProjects(saved);
-      if (pushToCloud && auth.currentUser?.emailVerified) {
+      if (pushToCloud && auth?.currentUser?.emailVerified) {
         void saveProject2DToFirestore(record).catch(() => {
           // Local copy already succeeded safely
         });
@@ -497,6 +500,10 @@ export function App() {
   }, []);
 
   const handleSignInCloud = useCallback(async () => {
+    if (!isFirebaseConfigured) {
+      pushNotice('Local storage save is active — Cloud Sync is not configured.');
+      return;
+    }
     try {
       setIsCloudSyncing(true);
       await signInWithGooglePopup();
@@ -909,7 +916,7 @@ export function App() {
         `Added ${newScene.title} (${
           customBackground
             ? customBackground.name
-            : BACKGROUND_META[backgroundId].label
+            : BACKGROUND_META[backgroundId]?.label ?? 'Scene'
         })`
       );
     },
@@ -1608,7 +1615,7 @@ export function App() {
     pushNotice(
       quotaTrimmed
         ? 'Project saved (large images trimmed)'
-        : auth.currentUser?.emailVerified
+        : auth?.currentUser?.emailVerified
           ? `Saved "${projectName}" to device & cloud!`
           : `Saved "${projectName}"!`
     );
@@ -1722,7 +1729,7 @@ export function App() {
   const handleDeleteSavedProject = useCallback((id: string) => {
     const next = deleteSavedProject2DFromStorage(id);
     setSavedProjects(next);
-    if (auth.currentUser?.emailVerified) {
+    if (auth?.currentUser?.emailVerified) {
       void deleteProject2DFromFirestore(id).catch(() => {
         // ignore offline cloud delete error
       });

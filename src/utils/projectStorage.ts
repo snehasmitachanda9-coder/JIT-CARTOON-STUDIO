@@ -2,8 +2,12 @@ import {
   AspectRatioMode,
   BackgroundId,
   BACKGROUND_META,
+  CHARACTER_2D_META,
+  Character2DKind,
   Effect2DId,
   EFFECTS_2D_META,
+  PROP_2D_META,
+  Prop2DKind,
   SavedProjectRecord2D,
   Scene2D,
   SceneActor2D,
@@ -124,110 +128,159 @@ export function sanitizeScenes2DForStorage(
   });
 }
 
+export function clearLocalStudioCache2D(): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.removeItem(SAVED_PROJECTS_2D_KEY);
+    window.localStorage.removeItem(AUTO_DRAFT_2D_KEY);
+    window.localStorage.removeItem(ACTIVE_PROJECT_ID_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const obj = raw as Record<string, unknown>;
-  if (!Array.isArray(obj.scenes) || obj.scenes.length === 0) return null;
+  try {
+    if (!raw || typeof raw !== 'object') return null;
+    const obj = raw as Record<string, unknown>;
+    if (!Array.isArray(obj.scenes) || obj.scenes.length === 0) return null;
 
-  const validBgs = Object.keys(BACKGROUND_META) as BackgroundId[];
-  const validEffects = new Set<string>(EFFECTS_2D_META.map((e) => e.id));
-  const ratio: AspectRatioMode =
-    obj.aspectRatio === '9:16' || obj.aspectRatio === '1:1'
-      ? obj.aspectRatio
-      : '16:9';
+    const validBgs = Object.keys(BACKGROUND_META) as BackgroundId[];
+    const validCharKinds = new Set<string>([
+      ...Object.keys(CHARACTER_2D_META),
+      'customSprite',
+    ]);
+    const validPropKinds = new Set<string>([
+      ...Object.keys(PROP_2D_META),
+      'customSprite',
+    ]);
+    const validEffects = new Set<string>(EFFECTS_2D_META.map((e) => e.id));
+    const ratio: AspectRatioMode =
+      obj.aspectRatio === '9:16' || obj.aspectRatio === '1:1'
+        ? obj.aspectRatio
+        : '16:9';
 
-  const normalizedScenes: Scene2D[] = obj.scenes.map((rawSc, idx) => {
-    const s = (rawSc || {}) as Partial<Scene2D>;
-    const bgId: BackgroundId =
-      s.backgroundId && validBgs.includes(s.backgroundId)
-        ? s.backgroundId
-        : 'village';
-    const dur =
-      typeof s.duration === 'number' && Number.isFinite(s.duration)
-        ? Math.max(1, Math.min(180, s.duration))
-        : 6;
+    const normalizedScenes: Scene2D[] = obj.scenes.map((rawSc, idx) => {
+      const s = (
+        rawSc && typeof rawSc === 'object' ? rawSc : {}
+      ) as Partial<Scene2D>;
+      const bgId: BackgroundId =
+        s.backgroundId && validBgs.includes(s.backgroundId)
+          ? s.backgroundId
+          : 'village';
+      const dur =
+        typeof s.duration === 'number' && Number.isFinite(s.duration)
+          ? Math.max(1, Math.min(180, s.duration))
+          : 6;
 
-    const actors: SceneActor2D[] = Array.isArray(s.actors)
-      ? s.actors.map((rawActor, aIdx) => {
-          const a = (rawActor || {}) as Partial<SceneActor2D> & {
-            actionCues?: Array<Record<string, unknown>>;
-          };
-          const ax = typeof a.x === 'number' && Number.isFinite(a.x) ? a.x : 0.5;
-          const ay = typeof a.y === 'number' && Number.isFinite(a.y) ? a.y : 0.83;
-          const rawSteps = Array.isArray(a.steps)
-            ? a.steps
-            : Array.isArray(a.actionCues)
-              ? a.actionCues
-              : null;
+      const actors: SceneActor2D[] = Array.isArray(s.actors)
+        ? s.actors
+            .filter((rawActor) => Boolean(rawActor && typeof rawActor === 'object'))
+            .map((rawActor, aIdx) => {
+              const a = rawActor as Partial<SceneActor2D> & {
+                actionCues?: Array<Record<string, unknown>>;
+              };
+              const actorType: 'character' | 'prop' =
+                a.actorType === 'prop' ? 'prop' : 'character';
+              const rawKindStr = typeof a.kind === 'string' ? a.kind : '';
+              const safeKind: Character2DKind | Prop2DKind =
+                actorType === 'prop'
+                  ? validPropKinds.has(rawKindStr)
+                    ? (rawKindStr as Prop2DKind)
+                    : 'tree'
+                  : validCharKinds.has(rawKindStr)
+                    ? (rawKindStr as Character2DKind)
+                    : 'boy';
 
-          const normalizedSteps = rawSteps
-            ? rawSteps
-                .filter((st) => st && typeof st === 'object')
-                .map((st) => {
-                  const stObj = st as unknown as Record<string, unknown>;
-                  const fx =
-                    typeof stObj.fromX === 'number'
-                      ? stObj.fromX
-                      : typeof stObj.x === 'number'
-                        ? stObj.x
-                        : ax;
-                  const fy =
-                    typeof stObj.fromY === 'number'
-                      ? stObj.fromY
-                      : typeof stObj.y === 'number'
-                        ? stObj.y
-                        : ay;
-                  const tx =
-                    typeof stObj.toX === 'number'
-                      ? stObj.toX
-                      : typeof stObj.moveToX === 'number'
-                        ? stObj.moveToX
-                        : fx;
-                  const ty =
-                    typeof stObj.toY === 'number'
-                      ? stObj.toY
-                      : typeof stObj.moveToY === 'number'
-                        ? stObj.moveToY
-                        : fy;
-                  return {
-                    startTime: typeof stObj.startTime === 'number' ? stObj.startTime : 0,
-                    endTime: typeof stObj.endTime === 'number' ? stObj.endTime : dur,
-                    fromX: fx,
-                    fromY: fy,
-                    toX: tx,
-                    toY: ty,
-                    flipX: typeof stObj.flipX === 'boolean' ? stObj.flipX : undefined,
-                    activity: (stObj.activity as SceneActor2D['activity']) || 'Idle',
-                    expression: stObj.expression as SceneActor2D['expression'],
-                    handItem:
-                      stObj.handItem !== undefined
-                        ? (stObj.handItem as SceneActor2D['handItem'])
-                        : undefined,
-                    dialogue:
-                      typeof stObj.dialogue === 'string' ? stObj.dialogue : undefined,
-                  };
-                })
-            : undefined;
+              const ax = typeof a.x === 'number' && Number.isFinite(a.x) ? a.x : 0.5;
+              const ay = typeof a.y === 'number' && Number.isFinite(a.y) ? a.y : 0.83;
+              const rawSteps = Array.isArray(a.steps)
+                ? a.steps
+                : Array.isArray(a.actionCues)
+                  ? a.actionCues
+                  : null;
 
-          return {
-            id: typeof a.id === 'string' && a.id ? a.id : `actor-${Date.now()}-${aIdx}`,
-            actorType: a.actorType === 'prop' ? 'prop' : 'character',
-            kind: a.kind || 'boy',
-            name: typeof a.name === 'string' && a.name ? a.name : 'Character',
-            customImageUrl:
-              typeof a.customImageUrl === 'string' && a.customImageUrl
-                ? a.customImageUrl
-                : undefined,
-            appearance:
-              a.appearance && typeof a.appearance === 'object'
-                ? a.appearance
-                : undefined,
-            x: ax,
-            y: ay,
-            scale: typeof a.scale === 'number' && Number.isFinite(a.scale) ? a.scale : 1,
-            flipX: Boolean(a.flipX),
-            expression: a.expression || 'Happy',
-            activity: a.activity || 'Idle',
+              const normalizedSteps = rawSteps
+                ? rawSteps
+                    .filter((st) => st && typeof st === 'object')
+                    .map((st) => {
+                      const stObj = st as unknown as Record<string, unknown>;
+                      const fx =
+                        typeof stObj.fromX === 'number'
+                          ? stObj.fromX
+                          : typeof stObj.x === 'number'
+                            ? stObj.x
+                            : ax;
+                      const fy =
+                        typeof stObj.fromY === 'number'
+                          ? stObj.fromY
+                          : typeof stObj.y === 'number'
+                            ? stObj.y
+                            : ay;
+                      const tx =
+                        typeof stObj.toX === 'number'
+                          ? stObj.toX
+                          : typeof stObj.moveToX === 'number'
+                            ? stObj.moveToX
+                            : fx;
+                      const ty =
+                        typeof stObj.toY === 'number'
+                          ? stObj.toY
+                          : typeof stObj.moveToY === 'number'
+                            ? stObj.moveToY
+                            : fy;
+                      return {
+                        startTime:
+                          typeof stObj.startTime === 'number' ? stObj.startTime : 0,
+                        endTime:
+                          typeof stObj.endTime === 'number' ? stObj.endTime : dur,
+                        fromX: fx,
+                        fromY: fy,
+                        toX: tx,
+                        toY: ty,
+                        flipX:
+                          typeof stObj.flipX === 'boolean' ? stObj.flipX : undefined,
+                        activity:
+                          (stObj.activity as SceneActor2D['activity']) || 'Idle',
+                        expression: stObj.expression as SceneActor2D['expression'],
+                        handItem:
+                          stObj.handItem !== undefined
+                            ? (stObj.handItem as SceneActor2D['handItem'])
+                            : undefined,
+                        dialogue:
+                          typeof stObj.dialogue === 'string'
+                            ? stObj.dialogue
+                            : undefined,
+                      };
+                    })
+                : undefined;
+
+              return {
+                id:
+                  typeof a.id === 'string' && a.id
+                    ? a.id
+                    : `actor-${Date.now()}-${aIdx}`,
+                actorType,
+                kind: safeKind,
+                name:
+                  typeof a.name === 'string' && a.name ? a.name : 'Character',
+                customImageUrl:
+                  typeof a.customImageUrl === 'string' && a.customImageUrl
+                    ? a.customImageUrl
+                    : undefined,
+                appearance:
+                  a.appearance && typeof a.appearance === 'object'
+                    ? a.appearance
+                    : undefined,
+                x: ax,
+                y: ay,
+                scale:
+                  typeof a.scale === 'number' && Number.isFinite(a.scale)
+                    ? a.scale
+                    : 1,
+                flipX: Boolean(a.flipX),
+                expression: a.expression || 'Happy',
+                activity: a.activity || 'Idle',
             speed: typeof a.speed === 'number' && Number.isFinite(a.speed) ? a.speed : 1,
             hasMotionPath: Boolean(a.hasMotionPath),
             moveToX: typeof a.moveToX === 'number' ? a.moveToX : undefined,
@@ -430,21 +483,24 @@ export function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | n
         ? obj.updatedAt
         : Date.now();
 
-  return {
-    id:
-      typeof obj.id === 'string' && obj.id
-        ? obj.id
-        : `proj2d-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    projectName:
-      typeof obj.projectName === 'string' && obj.projectName.trim()
-        ? obj.projectName.trim().slice(0, 48)
-        : 'My 2D Cartoon',
-    aspectRatio: ratio,
-    scenes: normalizedScenes,
-    updatedAt: rawUpdated,
-    thumbnailDataUrl:
-      typeof obj.thumbnailDataUrl === 'string' ? obj.thumbnailDataUrl : undefined,
-  };
+    return {
+      id:
+        typeof obj.id === 'string' && obj.id
+          ? obj.id
+          : `proj2d-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      projectName:
+        typeof obj.projectName === 'string' && obj.projectName.trim()
+          ? obj.projectName.trim().slice(0, 48)
+          : 'My 2D Cartoon',
+      aspectRatio: ratio,
+      scenes: normalizedScenes,
+      updatedAt: rawUpdated,
+      thumbnailDataUrl:
+        typeof obj.thumbnailDataUrl === 'string' ? obj.thumbnailDataUrl : undefined,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function getActiveProjectId2D(): string | null {
@@ -601,6 +657,7 @@ export function saveAutoDraft2D(record: SavedProjectRecord2D): void {
 export async function saveProject2DToFirestore(
   record: SavedProjectRecord2D
 ): Promise<boolean> {
+  if (!auth || !db) return false;
   const user = auth.currentUser;
   if (!user || !user.emailVerified) return false;
 
@@ -657,6 +714,7 @@ export async function saveProject2DToFirestore(
 }
 
 export async function loadProjects2DFromFirestore(): Promise<SavedProjectRecord2D[]> {
+  if (!auth || !db) return [];
   const user = auth.currentUser;
   if (!user) return [];
   const path = 'projects';
@@ -677,6 +735,7 @@ export async function loadProjects2DFromFirestore(): Promise<SavedProjectRecord2
 }
 
 export async function deleteProject2DFromFirestore(projectId: string): Promise<void> {
+  if (!auth || !db) return;
   const user = auth.currentUser;
   if (!user || !user.emailVerified) return;
   const safeId = projectId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128);
