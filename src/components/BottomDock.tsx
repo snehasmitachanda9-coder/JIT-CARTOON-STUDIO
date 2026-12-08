@@ -68,6 +68,7 @@ import {
   requestAiCreatedCharacter,
 } from '../utils/aiCharacterMaker';
 import { ConversationBuilder } from './ConversationBuilder';
+import { SpellCheckField } from './SpellCheckField';
 import { WalkPathStep } from './StageCanvas2D';
 
 export type DockTab =
@@ -168,6 +169,7 @@ const ACTIVITY_SHORT_LABEL: Partial<Record<Animation2DState, string>> = {
   'Scared / Shiver': 'Shiver',
   'Fight / Punch': 'Punch',
   'Pray / Namaste': 'Namaste',
+  Hug: 'Hug / Kiss',
 };
 
 const EXPRESSION_META: Record<Expression2D, { label: string; emoji: string }> = {
@@ -2743,13 +2745,16 @@ export function BottomDock({
                   )}
                 </div>
 
-                <textarea
+                <SpellCheckField
+                  multiline
                   rows={3}
                   value={aiPromptDraft}
-                  onChange={(e) => onChangeAiPrompt(e.target.value)}
+                  onChange={onChangeAiPrompt}
                   maxLength={1500}
-                  placeholder="Describe your scene in Bangla or English (e.g. 'As both the girls approach each other make them fight' or 'দুটি মেয়ে কাছাকাছি এসে মারামারি করছে')"
-                  className="w-full px-3 py-2 rounded-xl bg-[#070A11] border border-violet-400/35 focus:border-violet-400 text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none resize-none"
+                  surfaceClassName="bg-[#070A11]"
+                  placeholder="Describe your scene in Bangla or English (e.g. 'both are kissing each other boy and girl' or 'দুটি মেয়ে কাছাকাছি এসে মারামারি করছে')"
+                  ariaLabel="AI Director Scene Prompt"
+                  className="rounded-xl border border-violet-400/35 focus:border-violet-400 text-slate-100 placeholder:text-slate-500 focus:outline-none"
                 />
 
                 {/* Multi-Instance Cast Selection + Stage Cast Preservation */}

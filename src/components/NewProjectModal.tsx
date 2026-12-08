@@ -227,7 +227,23 @@ export function NewProjectModal({
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCreateProject({
+                      projectName: 'New Blank Project',
+                      aspectRatio,
+                      templateId: 'blank',
+                      blankBackgroundId,
+                      customBackground: null,
+                    });
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-[11px] font-semibold text-sky-100 flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3 text-sky-300" />
+                  <span>Create New Blank Project</span>
+                </button>
                 <input
                   ref={projectFileInputRef}
                   type="file"

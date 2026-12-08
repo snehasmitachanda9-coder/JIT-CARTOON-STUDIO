@@ -1,0 +1,75 @@
+{
+  "entities": {
+    "Project": {
+      "title": "Project",
+      "description": "Saved 2D/3D animated cartoon studio project with all scenes, character tracks, expressions, hand props, and turn-by-turn dialogue.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique project identifier.",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the project creator.",
+          "maxLength": 128
+        },
+        "projectName": {
+          "type": "string",
+          "description": "Display name of the cartoon project.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "aspectRatio": {
+          "type": "string",
+          "description": "Canvas aspect ratio.",
+          "enum": ["16:9", "9:16", "1:1"]
+        },
+        "scenes": {
+          "type": "array",
+          "description": "Ordered array of serialized Scene2D objects stored as native maps and lists."
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds of last save for local/cloud merge ordering."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial project creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of most recent project update."
+        },
+        "thumbnailDataUrl": {
+          "type": "string",
+          "description": "Optional compact preview thumbnail data URL.",
+          "maxLength": 240000
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "projectName",
+        "aspectRatio",
+        "scenes",
+        "updatedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/projects/{projectId}": {
+      "schema": {
+        "$ref": "#/entities/Project"
+      },
+      "description": "User-owned cartoon studio projects persisted as native Firestore maps and lists."
+    }
+  }
+}

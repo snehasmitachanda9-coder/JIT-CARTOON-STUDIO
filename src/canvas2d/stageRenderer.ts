@@ -199,13 +199,13 @@ export function computeActorRuntimeState(
   const blinkCycle = (localTime + hashActorSeed(actor.id)) % 3.4;
   const blinkClosed = blinkCycle < 0.14;
 
-  // Strict Lip-Sync: mouth moves ONLY when actively talking/speaking
+  // Strict Lip-Sync: mouth moves ONLY when actively Talk (Lip-Sync) or speaking an active DialogueTurn2D
   const hasDialogueText = dialogue.trim().length > 0;
   const isActivelySpeaking =
     inActiveWindow &&
     (activity === 'Talk (Lip-Sync)' ||
-      isTtsSpeaking ||
-      (isTurnSpeaker && hasDialogueText));
+      (isTurnSpeaker && hasDialogueText) ||
+      (isTtsSpeaking && sceneHasTurnScript));
 
   let lipOpen = 0;
   if (isActivelySpeaking) {
@@ -667,6 +667,53 @@ export function renderSceneAtTime(
       r.state.activity === 'Fight / Punch'
   );
 
+  const activeHuggers = resolved.filter(
+    (r) =>
+      r.actor.actorType === 'character' &&
+      r.state.inActiveWindow &&
+      r.state.activity === 'Hug'
+  );
+
+  // Pair up nearby embracing/kissing characters for warm golden-pink glow & localized heart burst
+  const romancePairs: Array<{ mx: number; my: number; span: number; idx: number }> = [];
+  for (let i = 0; i < activeHuggers.length; i++) {
+    for (let j = i + 1; j < activeHuggers.length; j++) {
+      const a = activeHuggers[i];
+      const b = activeHuggers[j];
+      const dist = Math.hypot(a.cx - b.cx, a.cy - b.cy);
+      if (dist < width * 0.24) {
+        romancePairs.push({
+          mx: (a.cx + b.cx) * 0.5,
+          my: (a.cy + b.cy) * 0.5 - height * 0.16,
+          span: Math.max(height * 0.18, width * 0.12),
+          idx: romancePairs.length,
+        });
+      }
+    }
+  }
+
+  for (const rp of romancePairs) {
+    ctx.save();
+    if (typeof ctx.createRadialGradient === 'function') {
+      const pulse = 0.92 + Math.sin(localTime * 3.2 + rp.idx) * 0.08;
+      const rad = rp.span * 1.15 * pulse;
+      const glow = ctx.createRadialGradient(rp.mx, rp.my, rad * 0.08, rp.mx, rp.my, rad);
+      glow.addColorStop(0, 'rgba(251, 113, 133, 0.34)');
+      glow.addColorStop(0.55, 'rgba(251, 191, 36, 0.16)');
+      glow.addColorStop(1, 'rgba(251, 113, 133, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(rp.mx, rp.my, rad, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(251, 113, 133, 0.18)';
+      ctx.beginPath();
+      ctx.arc(rp.mx, rp.my, rp.span, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   for (const item of resolved) {
     const { actor, state } = item;
     let drawCx = item.cx;
@@ -840,6 +887,29 @@ export function renderSceneAtTime(
       ctx.textBaseline = 'middle';
       ctx.fillText(clash.label, 0, 1);
       ctx.restore();
+    }
+  }
+
+  // 3c. Localized rising ❤️ hearts between embracing / kissing characters
+  if (romancePairs.length > 0) {
+    for (const rp of romancePairs) {
+      for (let h = 0; h < 5; h++) {
+        const phase = (localTime * 0.55 + h * 0.2 + rp.idx * 0.17) % 1;
+        const hx = rp.mx + Math.sin(localTime * 2.8 + h * 1.6) * rp.span * 0.32;
+        const hy = rp.my - height * 0.05 - phase * height * 0.18;
+        const hs = Math.max(7, Math.min(16, width * 0.015)) * (0.75 + Math.sin(phase * Math.PI) * 0.4);
+        const alpha = Math.sin(phase * Math.PI) * 0.92;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = h % 2 === 0 ? '#F43F5E' : '#FB7185';
+        ctx.translate(hx, hy);
+        ctx.beginPath();
+        ctx.moveTo(0, hs * 0.38);
+        ctx.bezierCurveTo(-hs * 0.85, -hs * 0.25, -hs * 0.65, -hs * 0.95, 0, -hs * 0.35);
+        ctx.bezierCurveTo(hs * 0.65, -hs * 0.95, hs * 0.85, -hs * 0.25, 0, hs * 0.38);
+        ctx.fill();
+        ctx.restore();
+      }
     }
   }
 

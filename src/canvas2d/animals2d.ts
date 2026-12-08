@@ -270,7 +270,7 @@ export function computeAnimalGait(
       base.legBL = 0.35;
       base.legBR = 0.28;
       base.headPitch = -0.22 + pounce * 0.12;
-      base.roarOpen = 0.95;
+      base.roarOpen = 0;
       base.clawSlash = Math.max(pounce, swipeAlt * 0.85);
       base.tailWag = Math.sin(t * 18) * 0.72;
       break;
@@ -289,7 +289,7 @@ export function computeAnimalGait(
       base.tailWag = Math.sin(t * 11) * 0.55;
       base.wingFlap =
         activity === 'Wave' ? Math.sin(t * 11) * 0.55 : Math.sin(t * 6) * 0.28;
-      base.roarOpen = activity === 'Talk (Lip-Sync)' ? 0.45 : 0;
+      base.roarOpen = 0;
       break;
     }
     case 'Swim': {
@@ -312,7 +312,7 @@ export function computeAnimalGait(
       base.jumpY = -lp * 0.075;
       base.headPitch = -0.18 - lp * 0.09;
       base.tailWag = Math.sin(t * 14) * 0.68;
-      base.roarOpen = 0.65;
+      base.roarOpen = 0;
       break;
     }
     default:
@@ -441,7 +441,10 @@ export function drawDetailedAnimal2D(
   const t = options.poseTime;
   const pose = computeAnimalGait(options.activity, t);
   const outlineW = Math.max(1.5, H * 0.02);
-  const mouthOpen = Math.max(options.lipOpen, pose.roarOpen * 0.75);
+  const mouthOpen =
+    options.activity === 'Eat' || options.activity === 'Drink'
+      ? Math.max(options.lipOpen, pose.roarOpen * 0.75)
+      : options.lipOpen;
   const isFierce = options.activity === 'Fight / Punch';
 
   // ------------------------------------------------------------------

@@ -2,7 +2,10 @@ import React, { useState } from 'react';
 import {
   ArrowUpFromLine,
   ChevronLeft,
+  Cloud,
+  CloudOff,
   HelpCircle,
+  Loader2,
   Monitor,
   Save,
   Smartphone,
@@ -18,6 +21,11 @@ interface TopHeaderProps {
   hasCreatedProject: boolean;
   isExporting: boolean;
   isAiDirectorOpen?: boolean;
+  cloudUserEmail?: string | null;
+  cloudUserName?: string | null;
+  isCloudSyncing?: boolean;
+  onSignInCloud?: () => void;
+  onSignOutCloud?: () => void;
   onOpenAiDirector: () => void;
   onChangeAspectRatio: (ratio: AspectRatioMode) => void;
   onNewProject: () => void;
@@ -31,6 +39,11 @@ export function TopHeader({
   hasCreatedProject,
   isExporting,
   isAiDirectorOpen,
+  cloudUserEmail,
+  cloudUserName,
+  isCloudSyncing,
+  onSignInCloud,
+  onSignOutCloud,
   onOpenAiDirector,
   onChangeAspectRatio,
   onNewProject,
@@ -73,7 +86,7 @@ export function TopHeader({
           </div>
         </div>
 
-        {/* Right: AI Director, Aspect Ratio Toggle, Save, Help (?), and Export HD (↑) */}
+        {/* Right: AI Director, Cloud Sync, Aspect Ratio Toggle, Save, Help (?), and Export HD (↑) */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
@@ -90,6 +103,36 @@ export function TopHeader({
             <span className="sm:hidden">AI</span>
             <span className="hidden sm:inline">AI Director</span>
           </button>
+
+          {(onSignInCloud || onSignOutCloud) && (
+            <button
+              type="button"
+              onClick={cloudUserEmail ? onSignOutCloud : onSignInCloud}
+              disabled={isCloudSyncing}
+              title={
+                cloudUserEmail
+                  ? `Cloud Sync Active (${cloudUserName || cloudUserEmail}) — Click to Sign Out`
+                  : 'Sign in with Google to Sync Projects Across Devices'
+              }
+              aria-label={cloudUserEmail ? 'Cloud Sync Active' : 'Sign in for Cloud Sync'}
+              className={`h-8 px-2 rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors border ${
+                cloudUserEmail
+                  ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border-emerald-400/40'
+                  : 'bg-[#1A2233] hover:bg-[#232D42] text-slate-300 border-white/10'
+              }`}
+            >
+              {isCloudSyncing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-300" />
+              ) : cloudUserEmail ? (
+                <Cloud className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <CloudOff className="w-3.5 h-3.5 text-slate-400" />
+              )}
+              <span className="hidden lg:inline">
+                {cloudUserEmail ? 'Synced' : 'Cloud Sync'}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"

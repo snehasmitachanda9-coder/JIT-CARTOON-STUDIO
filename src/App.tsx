@@ -56,14 +56,27 @@ import {
   parsePromptDurationSeconds,
 } from './utils/sceneDuration';
 import {
+  deleteProject2DFromFirestore,
   deleteSavedProject2DFromStorage,
   downloadProject2DAsJson,
+  getActiveProjectId2D,
   loadAutoDraft2D,
+  loadProjects2DFromFirestore,
   loadSavedProjects2D,
+  mergeProjectRecords,
   parseImportedProject2DFile,
+  resolveInitialProject2D,
   saveAutoDraft2D,
+  saveProject2DToFirestore,
   saveProject2DToStorage,
+  setActiveProjectId2D,
 } from './utils/projectStorage';
+import {
+  auth,
+  signInWithGooglePopup,
+  signOutFirebase,
+  subscribeFirebaseAuth,
+} from './firebase';
 
 function uid(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -274,25 +287,37 @@ export function App() {
     audioManagerRef.current = new StudioAudioManager();
   }
 
-  const initialScenes = useMemo(
-    () =>
-      buildTemplateScenes({
-        projectName: 'Village Morning',
-        aspectRatio: '16:9',
-        templateId: 'village',
-        blankBackgroundId: 'village',
-      }),
-    []
-  );
+  const bootRecord = useMemo<SavedProjectRecord2D>(() => {
+    const restored = resolveInitialProject2D();
+    if (restored) {
+      setActiveProjectId2D(restored.id);
+      return restored;
+    }
+    const starterScenes = buildTemplateScenes({
+      projectName: 'Village Morning',
+      aspectRatio: '16:9',
+      templateId: 'village',
+      blankBackgroundId: 'village',
+    });
+    const freshId = uid('proj2d');
+    setActiveProjectId2D(freshId);
+    return {
+      id: freshId,
+      projectName: 'Village Morning',
+      aspectRatio: '16:9',
+      scenes: starterScenes,
+      updatedAt: Date.now(),
+    };
+  }, []);
 
-  const [projectId, setProjectId] = useState<string>(() => uid('proj2d'));
-  const [projectName, setProjectName] = useState<string>('Village Morning');
-  const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('16:9');
-  const [scenes, setScenes] = useState<Scene2D[]>(initialScenes);
-  const [activeSceneId, setActiveSceneId] = useState<string>(initialScenes[0].id);
+  const [projectId, setProjectId] = useState<string>(bootRecord.id);
+  const [projectName, setProjectName] = useState<string>(bootRecord.projectName);
+  const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>(bootRecord.aspectRatio);
+  const [scenes, setScenes] = useState<Scene2D[]>(bootRecord.scenes);
+  const [activeSceneId, setActiveSceneId] = useState<string>(bootRecord.scenes[0].id);
   const [selection, setSelection] = useState<SelectionTarget | null>(() =>
-    initialScenes[0].actors[0]?.id
-      ? { kind: 'actor', actorId: initialScenes[0].actors[0].id }
+    bootRecord.scenes[0]?.actors[0]?.id
+      ? { kind: 'actor', actorId: bootRecord.scenes[0].actors[0].id }
       : null
   );
   const selectedActorId = useMemo(() => {
@@ -395,6 +420,103 @@ export function App() {
     return () => ro.disconnect();
   }, []);
 
+  const [cloudUser, setCloudUser] = useState<{
+    uid: string;
+    email: string | null;
+    displayName: string | null;
+    emailVerified: boolean;
+  } | null>(null);
+  const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
+
+  const persistProjectNow = useCallback(
+    (record: SavedProjectRecord2D, pushToCloud = true) => {
+      setActiveProjectId2D(record.id);
+      saveAutoDraft2D(record);
+      setAutoDraft(record);
+      const { saved, quotaTrimmed } = saveProject2DToStorage(record);
+      setSavedProjects(saved);
+      if (pushToCloud && auth.currentUser?.emailVerified) {
+        void saveProject2DToFirestore(record).catch(() => {
+          // Local copy already succeeded safely
+        });
+      }
+      return { saved, quotaTrimmed };
+    },
+    []
+  );
+
+  // Sync saved projects with Firebase Firestore whenever signed-in Google user connects
+  useEffect(() => {
+    const unsub = subscribeFirebaseAuth((user) => {
+      if (!user) {
+        setCloudUser(null);
+        return;
+      }
+      setCloudUser({
+        uid: user.uid,
+        email: user.email,
+        displayName: user.displayName,
+        emailVerified: user.emailVerified,
+      });
+      if (!user.emailVerified) return;
+
+      setIsCloudSyncing(true);
+      void loadProjects2DFromFirestore()
+        .then((cloudList) => {
+          const localList = loadSavedProjects2D();
+          const merged = mergeProjectRecords(localList, cloudList);
+          setSavedProjects(merged);
+
+          const targetId = getActiveProjectId2D();
+          const cloudMatch = targetId
+            ? cloudList.find((c) => c.id === targetId)
+            : cloudList[0];
+          const localMatch = targetId
+            ? localList.find((l) => l.id === targetId)
+            : localList[0];
+
+          if (cloudMatch && (!localMatch || cloudMatch.updatedAt > localMatch.updatedAt)) {
+            setProjectId(cloudMatch.id);
+            setProjectName(cloudMatch.projectName);
+            setAspectRatio(cloudMatch.aspectRatio);
+            setScenes(cloudMatch.scenes);
+            if (cloudMatch.scenes[0]) {
+              setActiveSceneId(cloudMatch.scenes[0].id);
+            }
+            setActiveProjectId2D(cloudMatch.id);
+          }
+        })
+        .catch(() => {
+          // Stay cleanly on local persistence if offline
+        })
+        .finally(() => {
+          setIsCloudSyncing(false);
+        });
+    });
+    return () => unsub();
+  }, []);
+
+  const handleSignInCloud = useCallback(async () => {
+    try {
+      setIsCloudSyncing(true);
+      await signInWithGooglePopup();
+      pushNotice('Signed in — Cloud Sync active!');
+    } catch {
+      pushNotice('Cloud Sign-In cancelled');
+    } finally {
+      setIsCloudSyncing(false);
+    }
+  }, [pushNotice]);
+
+  const handleSignOutCloud = useCallback(async () => {
+    try {
+      await signOutFirebase();
+      pushNotice('Signed out of Cloud Sync');
+    } catch {
+      // ignore
+    }
+  }, [pushNotice]);
+
   // Clean up audio manager on unmount
   useEffect(() => {
     return () => {
@@ -414,7 +536,7 @@ export function App() {
       };
       saveAutoDraft2D(record);
       setAutoDraft(record);
-    }, 1200);
+    }, 1000);
     return () => window.clearTimeout(timer);
   }, [projectId, projectName, aspectRatio, scenes]);
 
@@ -661,7 +783,8 @@ export function App() {
                 scLocalT,
                 seg.scene.duration
               );
-              if (!rt.shouldShowDialogue) continue;
+              // Strict Lip-Sync lock: only trigger speech TTS/mouth animation when explicitly Talk (Lip-Sync)
+              if (!rt.shouldShowDialogue || rt.activity !== 'Talk (Lip-Sync)') continue;
 
               if (actor.audio?.url) {
                 const actKey = `actor-voice:${seg.id}:${actor.id}`;
@@ -1481,14 +1604,15 @@ export function App() {
       updatedAt: Date.now(),
       thumbnailDataUrl: thumb,
     };
-    const { saved, quotaTrimmed } = saveProject2DToStorage(record);
-    setSavedProjects(saved);
+    const { quotaTrimmed } = persistProjectNow(record, true);
     pushNotice(
       quotaTrimmed
         ? 'Project saved (large images trimmed)'
-        : `Saved "${projectName}"!`
+        : auth.currentUser?.emailVerified
+          ? `Saved "${projectName}" to device & cloud!`
+          : `Saved "${projectName}"!`
     );
-  }, [projectId, projectName, aspectRatio, scenes, pushNotice]);
+  }, [projectId, projectName, aspectRatio, scenes, persistProjectNow, pushNotice]);
 
   // Keyboard shortcuts: Space Play/Pause, Ctrl+Z/Y, Ctrl+S, Delete/Backspace
   useEffect(() => {
@@ -1532,28 +1656,42 @@ export function App() {
     handleDeleteSelection,
   ]);
 
-  const handleCreateProject = useCallback((config: NewProjectConfig2D) => {
-    const nextScenes = buildTemplateScenes(config);
-    setIsPlaying(false);
-    setTtsSpeakingActorId(null);
-    cuedRef.current.clear();
-    audioManagerRef.current?.stop();
-    setProjectId(uid('proj2d'));
-    setProjectName(config.projectName);
-    setAspectRatio(config.aspectRatio);
-    setScenes(nextScenes);
-    setActiveSceneId(nextScenes[0].id);
-    setSelection(
-      nextScenes[0].actors[0]?.id
-        ? { kind: 'actor', actorId: nextScenes[0].actors[0].id }
-        : null
-    );
-    setStoryElapsed(0);
-    setUndoStack([]);
-    setRedoStack([]);
-    setActiveTab(null);
-    setShowNewProjectModal(false);
-  }, []);
+  const handleCreateProject = useCallback(
+    (config: NewProjectConfig2D) => {
+      const nextScenes = buildTemplateScenes(config);
+      const nextId = uid('proj2d');
+      setIsPlaying(false);
+      setTtsSpeakingActorId(null);
+      cuedRef.current.clear();
+      audioManagerRef.current?.stop();
+      setProjectId(nextId);
+      setProjectName(config.projectName);
+      setAspectRatio(config.aspectRatio);
+      setScenes(nextScenes);
+      setActiveSceneId(nextScenes[0].id);
+      setSelection(
+        nextScenes[0].actors[0]?.id
+          ? { kind: 'actor', actorId: nextScenes[0].actors[0].id }
+          : null
+      );
+      setStoryElapsed(0);
+      setUndoStack([]);
+      setRedoStack([]);
+      setActiveTab(null);
+      setShowNewProjectModal(false);
+      persistProjectNow(
+        {
+          id: nextId,
+          projectName: config.projectName,
+          aspectRatio: config.aspectRatio,
+          scenes: nextScenes,
+          updatedAt: Date.now(),
+        },
+        true
+      );
+    },
+    [persistProjectNow]
+  );
 
   const handleResumeProject = useCallback(
     (record: SavedProjectRecord2D) => {
@@ -1561,6 +1699,7 @@ export function App() {
       setTtsSpeakingActorId(null);
       cuedRef.current.clear();
       audioManagerRef.current?.stop();
+      setActiveProjectId2D(record.id);
       setProjectId(record.id);
       setProjectName(record.projectName);
       setAspectRatio(record.aspectRatio);
@@ -1583,6 +1722,11 @@ export function App() {
   const handleDeleteSavedProject = useCallback((id: string) => {
     const next = deleteSavedProject2DFromStorage(id);
     setSavedProjects(next);
+    if (auth.currentUser?.emailVerified) {
+      void deleteProject2DFromFirestore(id).catch(() => {
+        // ignore offline cloud delete error
+      });
+    }
   }, []);
 
   const handleDownloadJson = useCallback(
@@ -1895,17 +2039,34 @@ export function App() {
         });
 
         let targetStartTime = totalDuration;
+        let nextScenesList: Scene2D[];
         if (existing) {
           const idx = scenes.findIndex((s) => s.id === existing.id);
           targetStartTime = scenes
             .slice(0, Math.max(0, idx))
             .reduce((acc, s) => acc + Math.max(1, s.duration), 0);
+          nextScenesList = scenes.map((sc) =>
+            sc.id === existing.id ? nextScene : sc
+          );
           commitScenes((prev) =>
             prev.map((sc) => (sc.id === existing.id ? nextScene : sc))
           );
         } else {
+          nextScenesList = [...scenes, nextScene];
           commitScenes((prev) => [...prev, nextScene]);
         }
+
+        // Immediately persist generated / rebuilt scene to localStorage + Firestore
+        persistProjectNow(
+          {
+            id: projectId,
+            projectName,
+            aspectRatio,
+            scenes: nextScenesList,
+            updatedAt: Date.now(),
+          },
+          true
+        );
 
         setActiveSceneId(nextScene.id);
         setAiSelectedCharIds(
@@ -1941,7 +2102,16 @@ export function App() {
         setRebuildingSceneId(null);
       }
     },
-    [scenes, totalDuration, commitScenes, pushNotice]
+    [
+      scenes,
+      totalDuration,
+      projectId,
+      projectName,
+      aspectRatio,
+      commitScenes,
+      persistProjectNow,
+      pushNotice,
+    ]
   );
 
   const handleOpenAiDirector = useCallback(() => {
@@ -2204,6 +2374,11 @@ export function App() {
         hasCreatedProject={true}
         isExporting={exportState.active}
         isAiDirectorOpen={activeTab === 'aiDirector'}
+        cloudUserEmail={cloudUser?.email ?? null}
+        cloudUserName={cloudUser?.displayName ?? null}
+        isCloudSyncing={isCloudSyncing}
+        onSignInCloud={handleSignInCloud}
+        onSignOutCloud={handleSignOutCloud}
         onOpenAiDirector={handleOpenAiDirector}
         onChangeAspectRatio={(ratio) => {
           setAspectRatio(ratio);

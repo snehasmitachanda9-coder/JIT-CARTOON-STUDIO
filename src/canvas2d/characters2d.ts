@@ -466,16 +466,16 @@ function computeHumanPose(
       break;
     }
     case 'Hug': {
-      const hugPulse = Math.sin(t * 4.5) * 0.08;
-      pose.hipY = 0.02;
-      pose.torsoLean = 0.14;
-      pose.headTilt = 0.14 + hugPulse * 0.25;
-      pose.leftShoulder = -1.25 + hugPulse;
-      pose.leftElbow = -0.55;
-      pose.rightShoulder = -1.35 - hugPulse;
-      pose.rightElbow = -0.62;
-      pose.leftHip = 0.06;
-      pose.rightHip = -0.06;
+      const hugPulse = Math.sin(t * 4.2) * 0.06;
+      pose.hipY = 0.025;
+      pose.torsoLean = 0.21;
+      pose.headTilt = 0.19 + hugPulse * 0.22;
+      pose.leftShoulder = -1.34 + hugPulse;
+      pose.leftElbow = -0.58;
+      pose.rightShoulder = -1.44 - hugPulse;
+      pose.rightElbow = -0.64;
+      pose.leftHip = 0.07;
+      pose.rightHip = -0.07;
       break;
     }
     case 'Push': {
@@ -1559,6 +1559,17 @@ function drawCartoonFace2D(
     ctx.moveTo(mx - headR * 0.18, my + headR * 0.06);
     ctx.quadraticCurveTo(mx, my - headR * 0.07, mx + headR * 0.18, my + headR * 0.05);
     ctx.stroke();
+  } else if (effectiveExpr === 'Love Eyes') {
+    // Sweet closed rosy smile / tender affection curve (mouth stays closed unless speaking)
+    ctx.strokeStyle = '#BE123C';
+    ctx.lineWidth = Math.max(1.5, headR * 0.062);
+    ctx.beginPath();
+    ctx.arc(mx, my - headR * 0.02, headR * 0.16, 0.22 * Math.PI, 0.78 * Math.PI);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(251, 113, 133, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(mx + headR * 0.04, my + headR * 0.06, headR * 0.08, headR * 0.04, 0, 0, Math.PI * 2);
+    ctx.fill();
   } else {
     ctx.beginPath();
     ctx.arc(mx, my - headR * 0.04, headR * 0.2, 0.15 * Math.PI, 0.85 * Math.PI);

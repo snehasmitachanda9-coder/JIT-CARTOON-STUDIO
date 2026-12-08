@@ -8,9 +8,27 @@ import {
   Scene2D,
   SceneActor2D,
 } from '../types/studio2d';
+import {
+  auth,
+  collection,
+  db,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  handleFirestoreError,
+  limit,
+  OperationType,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from '../firebase';
 
 export const SAVED_PROJECTS_2D_KEY = 'jit_2d_saved_projects_v1';
 export const AUTO_DRAFT_2D_KEY = 'jit_2d_auto_draft_v1';
+export const ACTIVE_PROJECT_ID_KEY = 'jit_2d_active_project_id_v1';
 
 const MAX_SAVED_PROJECTS = 24;
 
@@ -22,6 +40,22 @@ function isOversizedDataUrl(url?: string | null, maxBytes = 420_000): boolean {
   return typeof url === 'string' && url.startsWith('data:') && url.length > maxBytes;
 }
 
+function stripUndefinedDeep<T>(val: T): T {
+  if (Array.isArray(val)) {
+    return val.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (val && typeof val === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return val;
+}
+
 export function sanitizeScenes2DForStorage(
   scenes: Scene2D[],
   stripHeavyMedia = false
@@ -31,7 +65,7 @@ export function sanitizeScenes2DForStorage(
     if (cleanCustomBg) {
       if (
         isEphemeralBlobUrl(cleanCustomBg.url) ||
-        (stripHeavyMedia && isOversizedDataUrl(cleanCustomBg.url, 250_000))
+        (stripHeavyMedia && isOversizedDataUrl(cleanCustomBg.url, 180_000))
       ) {
         cleanCustomBg = null;
       }
@@ -40,7 +74,7 @@ export function sanitizeScenes2DForStorage(
     const cleanAudio = (track: Scene2D['audio']) =>
       track &&
       !isEphemeralBlobUrl(track.url) &&
-      !(stripHeavyMedia && isOversizedDataUrl(track.url, 240_000))
+      !(stripHeavyMedia && isOversizedDataUrl(track.url, 120_000))
         ? track
         : null;
 
@@ -49,7 +83,7 @@ export function sanitizeScenes2DForStorage(
       if (cleanHandItem?.customImageUrl) {
         if (
           isEphemeralBlobUrl(cleanHandItem.customImageUrl) ||
-          (stripHeavyMedia && isOversizedDataUrl(cleanHandItem.customImageUrl, 240_000))
+          (stripHeavyMedia && isOversizedDataUrl(cleanHandItem.customImageUrl, 160_000))
         ) {
           cleanHandItem = null;
         }
@@ -59,7 +93,7 @@ export function sanitizeScenes2DForStorage(
         customImageUrl:
           actor.customImageUrl &&
           !isEphemeralBlobUrl(actor.customImageUrl) &&
-          !(stripHeavyMedia && isOversizedDataUrl(actor.customImageUrl, 360_000))
+          !(stripHeavyMedia && isOversizedDataUrl(actor.customImageUrl, 180_000))
             ? actor.customImageUrl
             : undefined,
         handItem: cleanHandItem,
@@ -73,7 +107,7 @@ export function sanitizeScenes2DForStorage(
           audioUrl:
             t.audioUrl &&
             !isEphemeralBlobUrl(t.audioUrl) &&
-            !(stripHeavyMedia && isOversizedDataUrl(t.audioUrl, 120_000))
+            !(stripHeavyMedia && isOversizedDataUrl(t.audioUrl, 80_000))
               ? t.audioUrl
               : null,
         }))
@@ -90,7 +124,7 @@ export function sanitizeScenes2DForStorage(
   });
 }
 
-function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
+export function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   if (!Array.isArray(obj.scenes) || obj.scenes.length === 0) return null;
@@ -130,47 +164,47 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
             ? rawSteps
                 .filter((st) => st && typeof st === 'object')
                 .map((st) => {
-                  const obj = st as unknown as Record<string, unknown>;
+                  const stObj = st as unknown as Record<string, unknown>;
                   const fx =
-                    typeof obj.fromX === 'number'
-                      ? obj.fromX
-                      : typeof obj.x === 'number'
-                        ? obj.x
+                    typeof stObj.fromX === 'number'
+                      ? stObj.fromX
+                      : typeof stObj.x === 'number'
+                        ? stObj.x
                         : ax;
                   const fy =
-                    typeof obj.fromY === 'number'
-                      ? obj.fromY
-                      : typeof obj.y === 'number'
-                        ? obj.y
+                    typeof stObj.fromY === 'number'
+                      ? stObj.fromY
+                      : typeof stObj.y === 'number'
+                        ? stObj.y
                         : ay;
                   const tx =
-                    typeof obj.toX === 'number'
-                      ? obj.toX
-                      : typeof obj.moveToX === 'number'
-                        ? obj.moveToX
+                    typeof stObj.toX === 'number'
+                      ? stObj.toX
+                      : typeof stObj.moveToX === 'number'
+                        ? stObj.moveToX
                         : fx;
                   const ty =
-                    typeof obj.toY === 'number'
-                      ? obj.toY
-                      : typeof obj.moveToY === 'number'
-                        ? obj.moveToY
+                    typeof stObj.toY === 'number'
+                      ? stObj.toY
+                      : typeof stObj.moveToY === 'number'
+                        ? stObj.moveToY
                         : fy;
                   return {
-                    startTime: typeof obj.startTime === 'number' ? obj.startTime : 0,
-                    endTime: typeof obj.endTime === 'number' ? obj.endTime : dur,
+                    startTime: typeof stObj.startTime === 'number' ? stObj.startTime : 0,
+                    endTime: typeof stObj.endTime === 'number' ? stObj.endTime : dur,
                     fromX: fx,
                     fromY: fy,
                     toX: tx,
                     toY: ty,
-                    flipX: typeof obj.flipX === 'boolean' ? obj.flipX : undefined,
-                    activity: (obj.activity as SceneActor2D['activity']) || 'Idle',
-                    expression: obj.expression as SceneActor2D['expression'],
+                    flipX: typeof stObj.flipX === 'boolean' ? stObj.flipX : undefined,
+                    activity: (stObj.activity as SceneActor2D['activity']) || 'Idle',
+                    expression: stObj.expression as SceneActor2D['expression'],
                     handItem:
-                      obj.handItem !== undefined
-                        ? (obj.handItem as SceneActor2D['handItem'])
+                      stObj.handItem !== undefined
+                        ? (stObj.handItem as SceneActor2D['handItem'])
                         : undefined,
                     dialogue:
-                      typeof obj.dialogue === 'string' ? obj.dialogue : undefined,
+                      typeof stObj.dialogue === 'string' ? stObj.dialogue : undefined,
                   };
                 })
             : undefined;
@@ -389,6 +423,13 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
     };
   });
 
+  const rawUpdated =
+    typeof obj.updatedAtMs === 'number' && Number.isFinite(obj.updatedAtMs)
+      ? obj.updatedAtMs
+      : typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+        ? obj.updatedAt
+        : Date.now();
+
   return {
     id:
       typeof obj.id === 'string' && obj.id
@@ -400,13 +441,39 @@ function normalizeProjectRecord2D(raw: unknown): SavedProjectRecord2D | null {
         : 'My 2D Cartoon',
     aspectRatio: ratio,
     scenes: normalizedScenes,
-    updatedAt:
-      typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
-        ? obj.updatedAt
-        : Date.now(),
+    updatedAt: rawUpdated,
     thumbnailDataUrl:
       typeof obj.thumbnailDataUrl === 'string' ? obj.thumbnailDataUrl : undefined,
   };
+}
+
+export function getActiveProjectId2D(): string | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('project');
+    if (fromUrl && /^[a-zA-Z0-9_-]{3,128}$/.test(fromUrl)) {
+      return fromUrl;
+    }
+    const stored = window.localStorage?.getItem(ACTIVE_PROJECT_ID_KEY);
+    return stored && /^[a-zA-Z0-9_-]{3,128}$/.test(stored) ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setActiveProjectId2D(projectId: string): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage?.setItem(ACTIVE_PROJECT_ID_KEY, projectId);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('project') !== projectId) {
+      url.searchParams.set('project', projectId);
+      window.history.replaceState(null, '', url.toString());
+    }
+  } catch {
+    // ignore history/storage errors in restricted frames
+  }
 }
 
 export function loadSavedProjects2D(): SavedProjectRecord2D[] {
@@ -425,6 +492,29 @@ export function loadSavedProjects2D(): SavedProjectRecord2D[] {
   }
 }
 
+export function resolveInitialProject2D(): SavedProjectRecord2D | null {
+  const savedList = loadSavedProjects2D();
+  const draft = loadAutoDraft2D();
+  const activeId = getActiveProjectId2D();
+
+  if (activeId) {
+    const savedHit = savedList.find((p) => p.id === activeId);
+    if (savedHit && draft && draft.id === activeId && draft.updatedAt > savedHit.updatedAt) {
+      return draft;
+    }
+    if (savedHit) return savedHit;
+    if (draft && draft.id === activeId) return draft;
+  }
+
+  if (draft && savedList.length > 0) {
+    const latestSaved = savedList[0];
+    return draft.updatedAt >= latestSaved.updatedAt ? draft : latestSaved;
+  }
+  if (draft) return draft;
+  if (savedList.length > 0) return savedList[0];
+  return null;
+}
+
 export function saveProject2DToStorage(record: SavedProjectRecord2D): {
   saved: SavedProjectRecord2D[];
   quotaTrimmed: boolean;
@@ -435,6 +525,8 @@ export function saveProject2DToStorage(record: SavedProjectRecord2D): {
     scenes: sanitizeScenes2DForStorage(record.scenes, false),
     updatedAt: record.updatedAt || Date.now(),
   };
+
+  setActiveProjectId2D(cleanFull.id);
 
   const mergedFull = [
     cleanFull,
@@ -494,6 +586,7 @@ export function loadAutoDraft2D(): SavedProjectRecord2D | null {
 export function saveAutoDraft2D(record: SavedProjectRecord2D): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
+    setActiveProjectId2D(record.id);
     const clean: SavedProjectRecord2D = {
       ...record,
       thumbnailDataUrl: undefined,
@@ -503,6 +596,112 @@ export function saveAutoDraft2D(record: SavedProjectRecord2D): void {
   } catch {
     // ignore
   }
+}
+
+export async function saveProject2DToFirestore(
+  record: SavedProjectRecord2D
+): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return false;
+
+  const safeId = record.id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128);
+  const path = `projects/${safeId}`;
+  const ref = doc(db, 'projects', safeId);
+
+  const sanitizedScenes = stripUndefinedDeep(
+    sanitizeScenes2DForStorage(record.scenes, true).slice(0, 40)
+  );
+  const safeThumb =
+    typeof record.thumbnailDataUrl === 'string' &&
+    record.thumbnailDataUrl.length <= 220_000
+      ? record.thumbnailDataUrl
+      : undefined;
+
+  const updatedAtMs = record.updatedAt || Date.now();
+  const safeName = (record.projectName || 'My 2D Cartoon').trim().slice(0, 64) || 'My 2D Cartoon';
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      const patch: Record<string, unknown> = {
+        projectName: safeName,
+        aspectRatio: record.aspectRatio,
+        scenes: sanitizedScenes,
+        updatedAtMs,
+        updatedAt: serverTimestamp(),
+      };
+      if (safeThumb) {
+        patch.thumbnailDataUrl = safeThumb;
+      }
+      await updateDoc(ref, patch);
+    } else {
+      const payload: Record<string, unknown> = {
+        id: safeId,
+        ownerId: user.uid,
+        projectName: safeName,
+        aspectRatio: record.aspectRatio,
+        scenes: sanitizedScenes,
+        updatedAtMs,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (safeThumb) {
+        payload.thumbnailDataUrl = safeThumb;
+      }
+      await setDoc(ref, payload);
+    }
+    return true;
+  } catch (err: unknown) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function loadProjects2DFromFirestore(): Promise<SavedProjectRecord2D[]> {
+  const user = auth.currentUser;
+  if (!user) return [];
+  const path = 'projects';
+  try {
+    const q = query(
+      collection(db, path),
+      where('ownerId', '==', user.uid),
+      limit(MAX_SAVED_PROJECTS)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => normalizeProjectRecord2D({ id: d.id, ...d.data() }))
+      .filter((item): item is SavedProjectRecord2D => Boolean(item))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch (err: unknown) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function deleteProject2DFromFirestore(projectId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const safeId = projectId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128);
+  const path = `projects/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'projects', safeId));
+  } catch (err: unknown) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export function mergeProjectRecords(
+  localList: SavedProjectRecord2D[],
+  cloudList: SavedProjectRecord2D[]
+): SavedProjectRecord2D[] {
+  const byId = new Map<string, SavedProjectRecord2D>();
+  for (const item of [...localList, ...cloudList]) {
+    const prev = byId.get(item.id);
+    if (!prev || item.updatedAt > prev.updatedAt) {
+      byId.set(item.id, item);
+    }
+  }
+  return Array.from(byId.values())
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, MAX_SAVED_PROJECTS);
 }
 
 export function downloadProject2DAsJson(record: SavedProjectRecord2D): void {

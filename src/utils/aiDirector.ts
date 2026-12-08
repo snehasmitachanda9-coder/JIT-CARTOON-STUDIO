@@ -30,6 +30,7 @@ import {
   MAX_SCENE_DURATION,
   parsePromptDurationSeconds,
 } from './sceneDuration';
+import { fuzzyNormalizePromptForCompiler } from './spellCheck';
 
 const VALID_BGS = new Set<string>(Object.keys(BACKGROUND_META));
 const VALID_CHARS = new Set<string>(CHARACTER_KINDS_LIST);
@@ -64,7 +65,7 @@ export function normalizeAiActivity(
   if (/\b(phone|call|mobile)\b/.test(low)) return 'Phone Call';
   if (/\b(dance|groove)\b/.test(low)) return 'Dance';
   if (/\b(jump|hop|leap)\b/.test(low)) return 'Jump';
-  if (/\b(hug|embrace|cuddle)\b/.test(low)) return 'Hug';
+  if (/\b(hug|embrace|cuddle|kiss|smooch|romance|love|affection)\b/.test(low)) return 'Hug';
   if (/\b(push|shove)\b/.test(low)) return 'Push';
   if (/\b(clap|applaud|cheer)\b/.test(low)) return 'Clap';
   if (/\b(cry|weep|sob)\b/.test(low)) return 'Cry';
@@ -236,7 +237,7 @@ function detectStepTagsInClause(clause: string): StoryStepTag[] {
     },
     {
       tag: 'hug',
-      re: /\b(hugs?|hugging|hugged|embrac(?:e|es)|cuddles?|forgive|friendly)\b|জড়িয়ে|জড়িয়ে|কোলাকুলি|গলা মিলিয়ে|মিল/,
+      re: /\b(hugs?|hugging|hugged|kiss(?:es|ing|ed)?|smooch(?:es|ing|ed)?|embrac(?:e|es|ing|ed)|cudd(?:le|les|ling|led)|love|loves|loving|romance|romantic|affection|sweetheart|valentine|forgive|friendly)\b|চুমু|চুম্বন|ভালোবাসা|ভালবাসা|আদর|জড়িয়ে|জড়িয়ে|কোলাকুলি|গলা মিলিয়ে|মিল/,
     },
     {
       tag: 'clap',
@@ -334,7 +335,8 @@ function detectStepTagsInClause(clause: string): StoryStepTag[] {
   return hits.map((h) => h.tag);
 }
 
-function parseSequentialStorySteps(prompt: string): ParsedStoryStep[] {
+function parseSequentialStorySteps(rawPrompt: string): ParsedStoryStep[] {
+  const prompt = fuzzyNormalizePromptForCompiler(rawPrompt);
   const rawClauses = prompt
     .split(
       /(?:\b(?:and\s+then|and\s+after\s+that|after\s+that|and\s+after|afterwards|then|later|next|finally|make\s+them|let\s+them|so\s+they|and|as|when|while)\b|তারপরে|তারপর|এরপর|পরে|এসে|গিয়ে|গিয়ে|করে|দিয়ে|দিয়ে|এবং|আর|[,;।!?])/gi
@@ -491,7 +493,9 @@ function detectEffectsFromPrompt(
   if (/\b(ice|frost|freeze)\b|শীতল/.test(s)) out.push('ice');
   if (/\b(smoke|fog|mist)\b|ধোঁয়া|কুয়াশা/.test(s)) out.push('smoke');
   if (
-    /\b(love|heart|romantic)\b|ভালোবাসা|ভালবাসা|হৃদয়/.test(s) ||
+    /\b(love|heart|romantic|romance|kiss(?:es|ing|ed)?|hug(?:s|ging|ged)?|sweetheart|valentine)\b|ভালোবাসা|ভালবাসা|চুমু|চুম্বন|হৃদয়/.test(
+      s
+    ) ||
     steps.some((st) => st.tag === 'hug')
   ) {
     out.push('love');
@@ -559,8 +563,9 @@ function detectDuplicateRoleCount(prompt: string): Character2DKind[] {
 }
 
 function resolveExplicitPromptRoleHits(
-  prompt: string
+  rawPrompt: string
 ): Array<{ kind: Character2DKind; idx: number }> {
+  const prompt = fuzzyNormalizePromptForCompiler(rawPrompt);
   const dupes = detectDuplicateRoleCount(prompt);
   if (dupes.length > 0) {
     return dupes.map((kind, i) => ({ kind, idx: i }));
@@ -622,18 +627,19 @@ function resolveExplicitPromptRoleHits(
   return hits;
 }
 
-function resolveCastKindsFromPrompt(prompt: string): Character2DKind[] {
+function resolveCastKindsFromPrompt(rawPrompt: string): Character2DKind[] {
+  const prompt = fuzzyNormalizePromptForCompiler(rawPrompt);
   const hits = resolveExplicitPromptRoleHits(prompt);
   const picked = hits.map((h) => h.kind);
   const s = prompt.toLowerCase();
 
   const impliesTwo =
-    /\b(both|each other|one another|they|friends|fight|attack|battle|clash|hug|rescue|push|chase|approach|meet)\b|দুজন|দুটি|একে অপর|তারা|মারামারি|লড়াই|লড়াই|আক্রমণ|জড়িয়ে|জড়িয়ে|কাছাকাছি|দুজনে/.test(
+    /\b(both|each other|one another|they|friends|couple|fight|attack|battle|clash|hug|kiss|romance|love|rescue|push|chase|approach|meet)\b|দুজন|দুটি|একে অপর|তারা|মারামারি|লড়াই|লড়াই|আক্রমণ|জড়িয়ে|জড়িয়ে|চুমু|ভালোবাসা|কাছাকাছি|দুজনে/.test(
       s
     );
 
   if (picked.length === 0) {
-    return impliesTwo ? ['villagerMan', 'villagerWoman'] : ['boy'];
+    return impliesTwo ? ['boy', 'girl'] : ['boy'];
   }
   if (picked.length === 1 && impliesTwo) {
     if (/\bgirls\b|\bboys\b|\bkids\b|\bboth\b|\bwomen\b|\bmen\b|\blions\b|\btigers\b|দুজন|দুটি/.test(s)) {
@@ -854,6 +860,13 @@ function resolveCastMembers(
   );
 }
 
+function promptExplicitlyRequestsSpeech(prompt: string): boolean {
+  const s = prompt.toLowerCase();
+  return /\b(talk|talking|speak|speaking|say|saying|tell|telling|ask|asking|chat|chatting|dialogue|conversation|speak\s+to|sing|singing)\b|কথা|বলা|বলে|গল্প|জিজ্ঞাসা|সংলাপ/.test(
+    s
+  );
+}
+
 function getStepDialogue(
   tag: StoryStepTag,
   nextTag: StoryStepTag | undefined,
@@ -866,6 +879,28 @@ function getStepDialogue(
   const v = variationSeed % 3;
   // Silent Walk rule: when walking, stay silent unless prompt explicitly talks while walking
   if (tag === 'walk' && !allowWalkTalk) {
+    return '';
+  }
+
+  // Non-verbal actions stay completely silent unless the user explicitly requested dialogue/speech
+  const silentUnlessSpeechRequested = new Set<StoryStepTag>([
+    'hug',
+    'dance',
+    'jump',
+    'swim',
+    'sleep',
+    'fly',
+    'exercise',
+    'clap',
+    'eat',
+    'drink',
+    'laugh',
+    'cry',
+  ]);
+  if (
+    silentUnlessSpeechRequested.has(tag) &&
+    !promptExplicitlyRequestsSpeech(promptContext)
+  ) {
     return '';
   }
 
@@ -1164,8 +1199,8 @@ function getStepDialogue(
       ['I will sit right beside you!', 'Feels good to rest!'],
     ],
     talk: [
-      ['Look closely at what is happening here!', 'Tell me what happens next!'],
-      ['I am listening — go right ahead!', 'Let us take a closer look!'],
+      ['Let us start our adventure right here!', 'So happy to see you right now!'],
+      ['That sounds like a wonderful plan!', 'Everything is set and ready!'],
     ],
   };
   const [e0, e1] = enMap[tag];
@@ -1529,7 +1564,8 @@ function getCombatBattleCry(
 export function generateLocalSmartStoryScene(
   req: DirectSceneRequest
 ): Record<string, unknown> {
-  const prompt = req.prompt.trim();
+  const rawPrompt = req.prompt.trim();
+  const prompt = fuzzyNormalizePromptForCompiler(rawPrompt);
   const isBangla = /[\u0980-\u09FF]/.test(prompt);
   const allowWalkTalk =
     /\b(talk while walking|speak while walking|chatting while walking)\b|হাঁটতে হাঁটতে কথা|হাটতে হাটতে কথা/i.test(
@@ -1553,9 +1589,150 @@ export function generateLocalSmartStoryScene(
   const wantsCloseup = /\b(close-?up|zoom|focus)\b|কাছ থেকে|ক্লোজ/.test(pLow);
 
   // ------------------------------------------------------------------
-  // Deterministic Combat / Attack Choreography Compiler (10s+ minimum)
+  // Deterministic Affection / Romance (Kiss, Hug, Love) Compiler (9s+)
   // ------------------------------------------------------------------
   const combat = analyzeCombatPrompt(prompt, castMembers);
+  const isRomanceScene =
+    !combat.isCombat &&
+    (parsedSteps.some((st) => st.tag === 'hug') ||
+      /\b(kiss(?:es|ing|ed)?|hug(?:s|ging|ged)?|cudd(?:le|les|ling)|embrac(?:e|es|ing)|romance|romantic|sweetheart|love\s+each\s+other)\b|চুমু|ভালোবাসা|জড়িয়ে|জড়িয়ে/.test(
+        pLow
+      ));
+
+  if (isRomanceScene) {
+    const requestedExplicit = req.targetDuration ?? explicitSeconds;
+    const totalDur =
+      requestedExplicit !== null && requestedExplicit !== undefined
+        ? clampSceneDuration(requestedExplicit)
+        : lengthHint === 'epic'
+          ? 20
+          : lengthHint === 'long'
+            ? 14
+            : 9;
+    const approachEnd = Number(Math.min(2.2, Math.max(1.8, totalDur * 0.22)).toFixed(2));
+    const romanceEffects: Effect2DId[] = effects.includes('love')
+      ? effects
+      : [...effects, 'love'];
+    const wantsSpeech = promptExplicitlyRequestsSpeech(prompt);
+
+    const actors = castMembers.map((member, actorIdx) => {
+      const existingActor = member.sourceActor;
+      const isLeft = swapSides ? actorIdx % 2 === 1 : actorIdx % 2 === 0;
+      const sideSign = isLeft ? -1 : 1;
+      const spread = castMembers.length > 2 ? 0.04 * Math.floor(actorIdx / 2) : 0;
+      const startX = clamp(0.5 + sideSign * (0.26 + spread), 0.14, 0.86);
+      const centerX = clamp(0.5 + sideSign * (0.045 + spread * 0.4), 0.2, 0.8);
+      const faceCenter = !isLeft;
+
+      const steps: ActorStep2D[] = [
+        {
+          startTime: 0,
+          endTime: approachEnd,
+          fromX: Number(startX.toFixed(3)),
+          fromY: groundY,
+          toX: Number(centerX.toFixed(3)),
+          toY: groundY,
+          flipX: centerX < startX,
+          activity: 'Walk',
+          expression: 'Love Eyes',
+          handItem: actorIdx === 0 ? detectedHandItem : existingActor?.handItem ?? null,
+          dialogue: '',
+        },
+        {
+          startTime: approachEnd,
+          endTime: totalDur,
+          fromX: Number(centerX.toFixed(3)),
+          fromY: groundY,
+          toX: Number(centerX.toFixed(3)),
+          toY: groundY,
+          flipX: faceCenter,
+          activity: 'Hug',
+          expression: 'Love Eyes',
+          handItem: actorIdx === 0 ? detectedHandItem : existingActor?.handItem ?? null,
+          dialogue: wantsSpeech
+            ? isBangla
+              ? actorIdx % 2 === 0
+                ? 'তোমায় অনেক ভালোবাসি!'
+                : 'আমিও তোমায় খুব ভালোবাসি!'
+              : actorIdx % 2 === 0
+                ? 'So happy right here with you!'
+                : 'Love you forever!'
+            : '',
+        },
+      ];
+
+      return {
+        id: existingActor?.id,
+        actorType: member.actorType,
+        kind: member.propKind ?? member.kind,
+        name: member.name,
+        customImageUrl: existingActor?.customImageUrl,
+        appearance: existingActor?.appearance,
+        accentColor:
+          existingActor?.accentColor ||
+          (member.actorType === 'prop' && member.propKind
+            ? PROP_2D_META[member.propKind]?.defaultColor
+            : CHARACTER_2D_META[member.kind]?.defaultColor),
+        scale: existingActor?.scale ?? 1,
+        x: steps[0].fromX,
+        y: steps[0].fromY,
+        flipX: Boolean(steps[0].flipX),
+        activity: steps[0].activity,
+        expression: 'Love Eyes',
+        speed: existingActor?.speed ?? 1,
+        dialogue: '',
+        speechTiming: 'standingStill',
+        hasMotionPath: true,
+        moveToX: steps[0].toX,
+        moveToY: steps[0].toY,
+        handItem: steps[0].handItem ?? null,
+        startTime: 0,
+        endTime: totalDur,
+        steps,
+      };
+    });
+
+    const cleanTitle =
+      rawPrompt.length > 26 ? `${rawPrompt.slice(0, 24).trim()}…` : rawPrompt;
+
+    return {
+      title: cleanTitle || (isBangla ? 'ভালোবাসার মুহূর্ত' : 'Romantic Moment'),
+      backgroundId: bg,
+      duration: totalDur,
+      effects: romanceEffects,
+      effectIntensity: 0.95,
+      camera: {
+        preset: 'closeup',
+        zoom: 1.38,
+        focusX: 0.5,
+        focusY: 0.54,
+        autoFocusSpeaker: false,
+      },
+      cameraShots: [
+        {
+          startTime: 0,
+          endTime: approachEnd,
+          preset: 'wide',
+          zoom: 1,
+          focusX: 0.5,
+          focusY: 0.54,
+        },
+        {
+          startTime: approachEnd,
+          endTime: totalDur,
+          preset: 'closeup',
+          zoom: 1.38,
+          focusX: 0.5,
+          focusY: 0.54,
+        },
+      ],
+      actors,
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // Deterministic Combat / Attack Choreography Compiler (10s+ minimum)
+  // ------------------------------------------------------------------
   if (combat.isCombat) {
     const followUpTags = parsedSteps.filter(
       (st) => st.tag !== 'walk' && st.tag !== 'chase' && st.tag !== 'fight'
@@ -2035,23 +2212,37 @@ export function verifyAiSceneMatchesPrompt(
   aiScene: Record<string, unknown>,
   req: DirectSceneRequest
 ): Record<string, unknown> {
+  const normalizedReq: DirectSceneRequest = {
+    ...req,
+    prompt: fuzzyNormalizePromptForCompiler(req.prompt),
+  };
+
   const rawActors = Array.isArray(aiScene.actors)
     ? (aiScene.actors as Array<Record<string, unknown>>)
     : [];
   if (rawActors.length === 0) {
-    return generateLocalSmartStoryScene(req);
+    return generateLocalSmartStoryScene(normalizedReq);
   }
 
-  // Normalize activity names so aliases like "Attack" -> "Fight / Punch" work seamlessly
+  // Strip any legacy generic filler lines & normalize activity names
+  const bannedFillerRe = /let us take a closer look|tell me what happens next|glad we met up/i;
   const normalizedActors: Array<Record<string, unknown>> = rawActors.map((a) => {
     const topAct = normalizeAiActivity(a.activity, 'Idle');
+    const topDial =
+      typeof a.dialogue === 'string' && bannedFillerRe.test(a.dialogue)
+        ? ''
+        : a.dialogue;
     const steps = Array.isArray(a.steps)
       ? (a.steps as Array<Record<string, unknown>>).map((s) => ({
           ...s,
           activity: normalizeAiActivity(s.activity, topAct),
+          dialogue:
+            typeof s.dialogue === 'string' && bannedFillerRe.test(s.dialogue)
+              ? ''
+              : s.dialogue,
         }))
       : a.steps;
-    return { ...a, activity: topAct, steps };
+    return { ...a, activity: topAct, dialogue: topDial, steps };
   });
 
   const allActivities = new Set<Animation2DState>();
@@ -2064,7 +2255,7 @@ export function verifyAiSceneMatchesPrompt(
     }
   }
 
-  const promptSteps = parseSequentialStorySteps(req.prompt);
+  const promptSteps = parseSequentialStorySteps(normalizedReq.prompt);
   const needsFight = promptSteps.some((st) => st.tag === 'fight');
   const needsDance = promptSteps.some((st) => st.tag === 'dance');
   const needsSwim = promptSteps.some((st) => st.tag === 'swim');
@@ -2078,37 +2269,65 @@ export function verifyAiSceneMatchesPrompt(
       ? aiScene.duration
       : 0;
 
-  // Reject any Gemini result that omitted the core prompt action or capped attack/fight under 10s
-  if (needsFight && (!allActivities.has('Fight / Punch') || (req.targetDuration == null && rawDur < 9.5))) {
-    return generateLocalSmartStoryScene(req);
-  }
-  if (needsDance && !allActivities.has('Dance')) {
-    return generateLocalSmartStoryScene(req);
-  }
-  if (needsSwim && !allActivities.has('Swim')) {
-    return generateLocalSmartStoryScene(req);
+  // Reject any Gemini result that omitted core prompt action, shortchanged duration, or fell back to Talk
+  if (
+    needsFight &&
+    (!allActivities.has('Fight / Punch') ||
+      (normalizedReq.targetDuration == null && rawDur < 9.5))
+  ) {
+    return generateLocalSmartStoryScene(normalizedReq);
   }
   if (needsHug && !allActivities.has('Hug')) {
-    return generateLocalSmartStoryScene(req);
+    return generateLocalSmartStoryScene(normalizedReq);
+  }
+  if (
+    needsHug &&
+    normalizedReq.targetDuration == null &&
+    rawDur < 8.5
+  ) {
+    return generateLocalSmartStoryScene(normalizedReq);
+  }
+  if (needsDance && !allActivities.has('Dance')) {
+    return generateLocalSmartStoryScene(normalizedReq);
+  }
+  if (needsSwim && !allActivities.has('Swim')) {
+    return generateLocalSmartStoryScene(normalizedReq);
   }
   if (needsCry && !allActivities.has('Cry')) {
-    return generateLocalSmartStoryScene(req);
+    return generateLocalSmartStoryScene(normalizedReq);
   }
   if (needsLaugh && !allActivities.has('Laugh')) {
-    return generateLocalSmartStoryScene(req);
+    return generateLocalSmartStoryScene(normalizedReq);
   }
   if (needsJump && !allActivities.has('Jump')) {
-    return generateLocalSmartStoryScene(req);
+    return generateLocalSmartStoryScene(normalizedReq);
   }
 
   // Ensure explicit prompt roles (e.g. "lion and boy") were not replaced by stale cast
-  const explicitRoles = resolveExplicitPromptRoleHits(req.prompt).map((h) => h.kind);
+  const explicitRoles = resolveExplicitPromptRoleHits(normalizedReq.prompt).map(
+    (h) => h.kind
+  );
   if (explicitRoles.length > 0) {
     const aiKinds = new Set(normalizedActors.map((a) => String(a.kind || '')));
     const missingRole = explicitRoles.some((rk) => !aiKinds.has(rk));
     if (missingRole) {
-      return generateLocalSmartStoryScene(req);
+      return generateLocalSmartStoryScene(normalizedReq);
     }
+  }
+
+  // Ensure romance scenes carry 'love' particles & Love Eyes
+  if (needsHug) {
+    const curEffects = Array.isArray(aiScene.effects)
+      ? (aiScene.effects as string[])
+      : [];
+    const mergedEffects = curEffects.includes('love')
+      ? curEffects
+      : [...curEffects, 'love'];
+    return {
+      ...aiScene,
+      effects: mergedEffects,
+      actors: normalizedActors,
+    };
   }
 
   return { ...aiScene, actors: normalizedActors };
@@ -2121,15 +2340,21 @@ export function verifyAiSceneMatchesPrompt(
 export async function requestAiDirectedScene(
   req: DirectSceneRequest
 ): Promise<Record<string, unknown>> {
+  const normalizedPrompt = fuzzyNormalizePromptForCompiler(req.prompt);
+  const normalizedReq: DirectSceneRequest = {
+    ...req,
+    prompt: normalizedPrompt,
+  };
+
   const preserveCast = shouldPreserveStageCastForPrompt(
-    req.prompt,
-    req.existingStageActors,
-    req.selectedCharacterIds
+    normalizedReq.prompt,
+    normalizedReq.existingStageActors,
+    normalizedReq.selectedCharacterIds
   );
 
   // Only forward existingStageActors / auto-mirrored selectedCharacterIds to server when cast should be preserved
   const existingCastPayload = preserveCast
-    ? (req.existingStageActors || []).map((a) => ({
+    ? (normalizedReq.existingStageActors || []).map((a) => ({
         name: a.name,
         actorType: a.actorType,
         kind: a.kind,
@@ -2140,19 +2365,19 @@ export async function requestAiDirectedScene(
     : [];
 
   const forwardedSelectedIds = preserveCast
-    ? req.selectedCharacterIds
+    ? normalizedReq.selectedCharacterIds
     : (() => {
-        const stageKinds = (req.existingStageActors || [])
+        const stageKinds = (normalizedReq.existingStageActors || [])
           .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
           .map((a) => String(a.kind));
         const sameAsStage =
-          req.selectedCharacterIds.length === stageKinds.length &&
-          req.selectedCharacterIds.every((k, i) => k === stageKinds[i]);
-        return sameAsStage ? [] : req.selectedCharacterIds;
+          normalizedReq.selectedCharacterIds.length === stageKinds.length &&
+          normalizedReq.selectedCharacterIds.every((k, i) => k === stageKinds[i]);
+        return sameAsStage ? [] : normalizedReq.selectedCharacterIds;
       })();
 
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 12000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 8000);
 
   try {
     const res = await fetch('/api/ai/direct-scene', {
@@ -2160,12 +2385,12 @@ export async function requestAiDirectedScene(
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
       body: JSON.stringify({
-        prompt: req.prompt,
+        prompt: normalizedReq.prompt,
         selectedCharacterIds: forwardedSelectedIds,
         existingCast: existingCastPayload,
-        variationSeed: req.variationSeed,
-        targetDuration: req.targetDuration,
-        previousSummary: req.previousSummary,
+        variationSeed: normalizedReq.variationSeed,
+        targetDuration: normalizedReq.targetDuration,
+        previousSummary: normalizedReq.previousSummary,
       }),
     });
 
@@ -2178,7 +2403,7 @@ export async function requestAiDirectedScene(
         Array.isArray(data.scene.actors) &&
         data.scene.actors.length > 0
       ) {
-        return verifyAiSceneMatchesPrompt(data.scene, req);
+        return verifyAiSceneMatchesPrompt(data.scene, normalizedReq);
       }
     }
   } catch {
@@ -2187,7 +2412,7 @@ export async function requestAiDirectedScene(
     window.clearTimeout(timeoutId);
   }
 
-  return generateLocalSmartStoryScene(req);
+  return generateLocalSmartStoryScene(normalizedReq);
 }
 
 function normalizeStepsArray(

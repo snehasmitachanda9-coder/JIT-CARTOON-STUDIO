@@ -26,6 +26,7 @@ import {
   recalculateDialogueTurnTimings,
   VOICE_PERSONAS,
 } from '../utils/dialogueScript';
+import { SpellCheckField } from './SpellCheckField';
 
 interface ConversationBuilderProps {
   scene: Scene2D;
@@ -331,30 +332,32 @@ export function ConversationBuilder({
                   </div>
                 </div>
 
-                {/* Row 2: Dialogue Input Box (Auto-detects Bengali/Devanagari script) */}
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={turn.text}
-                    onFocus={() => {
-                      if (speaker) onSelectActor(speaker.id);
-                    }}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const detectedLang = detectScriptLanguage(val, turn.language);
-                      handleUpdateTurn(
-                        turn.id,
-                        {
-                          text: val,
-                          language: detectedLang,
-                        },
-                        true
-                      );
-                    }}
-                    placeholder={`Type ${speaker?.name || 'character'} dialogue in বাংলা, English, or हिन्दी...`}
-                    maxLength={400}
-                    className="flex-1 min-h-[38px] px-3 rounded-lg bg-[#05080F] border border-white/15 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-400"
-                  />
+                {/* Row 2: Dialogue Input Box (Auto-detects Bengali/Devanagari script + Live Spell-Check) */}
+                <div className="flex items-start gap-2">
+                  <div className="flex-1 min-w-0">
+                    <SpellCheckField
+                      value={turn.text}
+                      onFocus={() => {
+                        if (speaker) onSelectActor(speaker.id);
+                      }}
+                      onChange={(val) => {
+                        const detectedLang = detectScriptLanguage(val, turn.language);
+                        handleUpdateTurn(
+                          turn.id,
+                          {
+                            text: val,
+                            language: detectedLang,
+                          },
+                          true
+                        );
+                      }}
+                      surfaceClassName="bg-[#05080F]"
+                      placeholder={`Type ${speaker?.name || 'character'} dialogue in বাংলা, English, or हिन्दी...`}
+                      maxLength={400}
+                      ariaLabel={`Dialogue for Turn ${idx + 1}`}
+                      className="rounded-lg border border-white/15 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-400"
+                    />
+                  </div>
                   {turn.audioUrl && (
                     <span
                       title="HD Neural Voice cached for Export"
