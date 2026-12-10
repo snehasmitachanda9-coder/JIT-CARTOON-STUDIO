@@ -169,7 +169,8 @@ const ACTIVITY_EMOJI: Record<Animation2DState, string> = {
 const ACTIVITY_SHORT_LABEL: Partial<Record<Animation2DState, string>> = {
   'Talk (Lip-Sync)': 'Talk',
   'Scared / Shiver': 'Shiver',
-  'Fight / Punch': 'Punch',
+  'Fight / Punch': 'Attack / Hit',
+  'Fall Down': 'Fall Down (Lying)',
   'Pray / Namaste': 'Namaste',
   Hug: 'Hug / Kiss',
 };

@@ -913,6 +913,102 @@ export function renderSceneAtTime(
     }
   }
 
+  // 3d. Impact Dust Puffs & "THUD!" Burst on Fall Down + Push Shockwave Arcs
+  for (const item of resolved) {
+    if (item.actor.actorType === 'prop' || !item.state.inActiveWindow) continue;
+    if (item.state.activity === 'Fall Down') {
+      const elapsed = localTime - item.state.activeStepStart;
+      if (elapsed >= 0 && elapsed <= 1.25) {
+        const progress = elapsed / 1.25;
+        const fade = Math.max(0, 1 - progress);
+        const spread = width * (0.02 + progress * 0.07);
+        const dustBaseR = Math.max(10, width * 0.022) * (0.85 + progress * 0.65);
+
+        ctx.save();
+        ctx.globalAlpha = fade * 0.78;
+        for (let d = 0; d < 6; d++) {
+          const side = d % 2 === 0 ? -1 : 1;
+          const dx = item.cx + side * (spread + (d * 7) % 18);
+          const dy = item.cy - progress * height * 0.035 - (d % 3) * 4;
+          const r = dustBaseR * (0.65 + (d % 3) * 0.22);
+          ctx.fillStyle = d % 2 === 0 ? '#E2E8F0' : '#CBD5E1';
+          ctx.beginPath();
+          ctx.arc(dx, dy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Ground shockwave ellipse
+        ctx.strokeStyle = 'rgba(241, 245, 249, 0.85)';
+        ctx.lineWidth = Math.max(1.8, width * 0.0024);
+        ctx.beginPath();
+        ctx.ellipse(
+          item.cx,
+          item.cy,
+          spread * 1.45,
+          Math.max(5, height * 0.024) * (0.8 + progress * 0.5),
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.stroke();
+
+        // Comic "THUD!" burst during initial landing
+        if (elapsed <= 0.85) {
+          const popScale = Math.min(1, elapsed / 0.14);
+          const bx = item.cx;
+          const by = item.cy - height * (0.09 + progress * 0.04);
+          const br = Math.max(15, width * 0.028) * popScale;
+          ctx.translate(bx, by);
+          ctx.fillStyle = '#FDE047';
+          ctx.strokeStyle = '#DC2626';
+          ctx.lineWidth = Math.max(1.8, width * 0.0022);
+          ctx.beginPath();
+          const pts = 8;
+          for (let k = 0; k < pts * 2; k++) {
+            const ang = (k * Math.PI) / pts;
+            const rad = k % 2 === 0 ? br : br * 0.54;
+            const px = Math.cos(ang) * rad;
+            const py = Math.sin(ang) * rad * 0.72;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#991B1B';
+          ctx.font = `900 ${Math.max(9, Math.round(br * 0.36))}px "Outfit", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('THUD!', 0, 1);
+        }
+        ctx.restore();
+      }
+    } else if (item.state.activity === 'Push') {
+      const elapsed = localTime - item.state.activeStepStart;
+      if (elapsed >= 0 && elapsed <= 0.9) {
+        const shovePulse = Math.max(0, Math.sin(localTime * 6.5));
+        if (shovePulse > 0.25) {
+          const dir = item.state.flipX ? -1 : 1;
+          const px = item.cx + dir * width * 0.042;
+          const py = item.cy - height * 0.14;
+          ctx.save();
+          ctx.globalAlpha = 0.82 * (1 - elapsed / 0.9);
+          ctx.strokeStyle = '#FDE047';
+          ctx.lineWidth = Math.max(2, width * 0.0028);
+          ctx.lineCap = 'round';
+          for (let l = -1; l <= 1; l++) {
+            ctx.beginPath();
+            ctx.moveTo(px, py + l * height * 0.025);
+            ctx.lineTo(px + dir * width * 0.032, py + l * height * 0.035);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+    }
+  }
+
   // 4. Scene Atmospheric & Particle Effects (live 60fps in stage + deterministic in 1080p export)
   if (scene.effects && scene.effects.length > 0) {
     drawSceneEffects2D(

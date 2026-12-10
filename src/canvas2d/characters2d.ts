@@ -409,13 +409,15 @@ function computeHumanPose(
       break;
     }
     case 'Fall Down': {
-      pose.wholeBodyRot = Math.PI * 0.44;
-      pose.hipY = 0.16;
-      pose.leftShoulder = -2.0;
-      pose.rightShoulder = 0.4;
-      pose.leftHip = -0.3;
-      pose.rightHip = 0.2;
-      pose.headTilt = -0.2;
+      pose.wholeBodyRot = Math.PI * 0.49;
+      pose.hipY = 0.2;
+      pose.leftShoulder = -2.15;
+      pose.leftElbow = -0.35;
+      pose.rightShoulder = 0.38;
+      pose.rightElbow = -0.25;
+      pose.leftHip = -0.25;
+      pose.rightHip = 0.18;
+      pose.headTilt = -0.18;
       break;
     }
     case 'Pray / Namaste': {
@@ -2091,9 +2093,22 @@ function drawHuman2D(
   // Ground Shadow
   const jumpScale = Math.max(0.55, 1 + pose.hipY * 1.5);
   const lungeOffsetX = (pose.hipX || 0) * H;
+  const isLyingFlat = Math.abs(pose.wholeBodyRot) > 1.2;
   ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
   ctx.beginPath();
-  ctx.ellipse(lungeOffsetX * 0.7, 0, torsoW * 0.85 * jumpScale, H * 0.042 * jumpScale, 0, 0, Math.PI * 2);
+  if (isLyingFlat) {
+    ctx.ellipse(
+      torsoW * 0.65,
+      H * 0.01,
+      torsoW * 1.95,
+      H * 0.055,
+      0,
+      0,
+      Math.PI * 2
+    );
+  } else {
+    ctx.ellipse(lungeOffsetX * 0.7, 0, torsoW * 0.85 * jumpScale, H * 0.042 * jumpScale, 0, 0, Math.PI * 2);
+  }
   ctx.fill();
 
   ctx.save();
@@ -2101,9 +2116,10 @@ function drawHuman2D(
     ctx.translate(lungeOffsetX, 0);
   }
   if (pose.wholeBodyRot !== 0) {
-    ctx.translate(0, -H * 0.22);
+    const pivotY = isLyingFlat ? H * 0.12 : H * 0.22;
+    ctx.translate(0, -pivotY);
     ctx.rotate(pose.wholeBodyRot);
-    ctx.translate(0, H * 0.22);
+    ctx.translate(0, pivotY);
   }
 
   const hipY = -hipHeight + pose.hipY * H;

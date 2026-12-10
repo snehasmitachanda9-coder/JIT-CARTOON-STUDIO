@@ -23,6 +23,7 @@ import {
   SceneActor2D,
   SceneCamera2D,
 } from '../types/studio2d';
+import { compileCausalStoryScene, inspectCausalGraph } from './actionGraphCompiler';
 import { estimateTurnDurationSec } from './dialogueScript';
 import {
   clampSceneDuration,
@@ -825,17 +826,18 @@ function assignNumberedNames(members: ResolvedCastMember[]): ResolvedCastMember[
 
 function resolveCastMembers(
   prompt: string,
-  selectedCharacterIds: string[],
+  selectedCharacterIds: string[] = [],
   existingStageActors?: SceneActor2D[]
 ): ResolvedCastMember[] {
-  const validSelected = selectedCharacterIds.filter((id) =>
+  const safeSelected = Array.isArray(selectedCharacterIds) ? selectedCharacterIds : [];
+  const validSelected = safeSelected.filter((id) =>
     VALID_CHARS.has(id)
   ) as Character2DKind[];
 
   const preserveStage = shouldPreserveStageCastForPrompt(
     prompt,
     existingStageActors,
-    selectedCharacterIds
+    safeSelected
   );
 
   // 1. Strict preservation of existing stage actors when prompt uses stage cast or generic pronouns
@@ -1673,15 +1675,73 @@ export function generateLocalSmartStoryScene(
   const wantsCloseup = /\b(close-?up|zoom|focus)\b|কাছ থেকে|ক্লোজ/.test(pLow);
 
   // ------------------------------------------------------------------
-  // Deterministic Affection / Romance (Kiss, Hug, Love) Compiler (9s+)
+  // Deterministic Affection / Romance & Cause-and-Effect Story Engine
   // ------------------------------------------------------------------
   const combat = analyzeCombatPrompt(prompt, castMembers);
+  const causalGraph = inspectCausalGraph(prompt, castMembers);
   const isRomanceScene =
     !combat.isCombat &&
     (parsedSteps.some((st) => st.tag === 'hug') ||
       /\b(kiss(?:es|ing|ed)?|hug(?:s|ging|ged)?|cudd(?:le|les|ling)|embrac(?:e|es|ing)|romance|romantic|sweetheart|love\s+each\s+other)\b|চুমু|ভালোবাসা|জড়িয়ে|জড়িয়ে/.test(
         pLow
       ));
+
+  const hasCausalContactVerb = causalGraph.clauses.some((c) =>
+    [
+      'push',
+      'slap',
+      'hit',
+      'kick',
+      'trip',
+      'give',
+      'help_up',
+      'comfort',
+      'apologize',
+      'praise',
+      'chase',
+      'flee',
+      'rescue',
+      'fall',
+    ].includes(c.verb)
+  );
+  const hasSpatialRule = causalGraph.clauses.some(
+    (c) =>
+      c.spatial === 'from_behind' ||
+      c.spatial === 'away' ||
+      c.spatial === 'face_to_face'
+  );
+  const isOneSidedAttack =
+    combat.isCombat && combat.mode === 'one-sided' && castMembers.length >= 2;
+  const isSyncedJokeOrCelebrate = causalGraph.clauses.some(
+    (c) => c.verb === 'joke' || c.verb === 'celebrate'
+  );
+  const hasMultiClauseCausal =
+    causalGraph.clauses.length >= 2 &&
+    (hasCausalContactVerb || hasSpatialRule || causalGraph.hasAsymmetricCauseAndEffect);
+
+  if (
+    hasMultiClauseCausal ||
+    hasCausalContactVerb ||
+    hasSpatialRule ||
+    isOneSidedAttack ||
+    (causalGraph.hasAsymmetricCauseAndEffect && !isRomanceScene) ||
+    isSyncedJokeOrCelebrate
+  ) {
+    return compileCausalStoryScene({
+      prompt,
+      cast: castMembers,
+      backgroundId: bg,
+      keepCurrentBackground: req.keepCurrentBackground,
+      existingBackgroundId: req.existingBackgroundId,
+      variationSeed: req.variationSeed,
+      targetDuration: req.targetDuration,
+      handItemFallback: detectedHandItem,
+      detectBackgroundFn: (p) =>
+        detectBackgroundFromPrompt(p, parsedSteps, req.variationSeed),
+      detectExplicitLocationFn: detectExplicitLocationFromPrompt,
+      detectEffectsFn: (p) => detectEffectsFromPrompt(p, parsedSteps),
+    });
+  }
 
   if (isRomanceScene) {
     const requestedExplicit = req.targetDuration ?? explicitSeconds;
@@ -2308,10 +2368,24 @@ export function verifyAiSceneMatchesPrompt(
     return generateLocalSmartStoryScene(normalizedReq);
   }
 
-  // Strip any legacy generic filler lines & normalize activity names
+  // Strip any legacy generic filler lines & normalize pose/activity and spatial keyframe fields
   const bannedFillerRe = /let us take a closer look|tell me what happens next|glad we met up/i;
+  const resolveFacingFlip = (
+    rawFlip: unknown,
+    rawFacing: unknown
+  ): boolean | undefined => {
+    if (typeof rawFlip === 'boolean') return rawFlip;
+    if (typeof rawFacing === 'string') {
+      const f = rawFacing.trim().toLowerCase();
+      if (f === 'left' || f === 'l') return true;
+      if (f === 'right' || f === 'r') return false;
+    }
+    return undefined;
+  };
+
   const normalizedActors: Array<Record<string, unknown>> = rawActors.map((a) => {
-    const topAct = normalizeAiActivity(a.activity, 'Idle');
+    const topAct = normalizeAiActivity(a.pose ?? a.activity, 'Idle');
+    const topFlip = resolveFacingFlip(a.flipX, a.facing);
     const topDial =
       typeof a.dialogue === 'string' && bannedFillerRe.test(a.dialogue)
         ? ''
@@ -2319,14 +2393,25 @@ export function verifyAiSceneMatchesPrompt(
     const steps = Array.isArray(a.steps)
       ? (a.steps as Array<Record<string, unknown>>).map((s) => ({
           ...s,
-          activity: normalizeAiActivity(s.activity, topAct),
+          fromX: s.startX ?? s.fromX,
+          fromY: s.startY ?? s.fromY,
+          toX: s.endX ?? s.toX,
+          toY: s.endY ?? s.toY,
+          flipX: resolveFacingFlip(s.flipX, s.facing),
+          activity: normalizeAiActivity(s.pose ?? s.activity, topAct),
           dialogue:
             typeof s.dialogue === 'string' && bannedFillerRe.test(s.dialogue)
               ? ''
               : s.dialogue,
         }))
       : a.steps;
-    return { ...a, activity: topAct, dialogue: topDial, steps };
+    return {
+      ...a,
+      flipX: topFlip ?? a.flipX,
+      activity: topAct,
+      dialogue: topDial,
+      steps,
+    };
   });
 
   const allActivities = new Set<Animation2DState>();
@@ -2385,6 +2470,64 @@ export function verifyAiSceneMatchesPrompt(
   }
   if (needsJump && !allActivities.has('Jump')) {
     return generateLocalSmartStoryScene(normalizedReq);
+  }
+
+  // Enforce Cause-and-Effect physics, role asymmetry, and directional rules
+  const expectedCast = resolveCastMembers(
+    normalizedReq.prompt,
+    normalizedReq.selectedCharacterIds,
+    normalizedReq.existingStageActors
+  );
+  const causalCheck = inspectCausalGraph(normalizedReq.prompt, expectedCast);
+
+  if (causalCheck.needsFallConsequence && !allActivities.has('Fall Down')) {
+    return generateLocalSmartStoryScene(normalizedReq);
+  }
+  if (causalCheck.needsChaseFlee && !allActivities.has('Run')) {
+    return generateLocalSmartStoryScene(normalizedReq);
+  }
+  if (causalCheck.needsHelpStandUp) {
+    const hasRecoveryIdle =
+      allActivities.has('Idle') || allActivities.has('Wave') || allActivities.has('Pray / Namaste');
+    if (!hasRecoveryIdle) {
+      return generateLocalSmartStoryScene(normalizedReq);
+    }
+  }
+
+  // Reject symmetric copy-paste tracks on asymmetric Actor -> Target prompts (e.g. both pushing or both falling)
+  if (causalCheck.hasAsymmetricCauseAndEffect && normalizedActors.length >= 2) {
+    const signatures = normalizedActors.map((a) => {
+      const steps = Array.isArray(a.steps)
+        ? (a.steps as Array<Record<string, unknown>>)
+        : [];
+      return steps.length > 0
+        ? steps.map((s) => String(s.activity || '')).join('|')
+        : String(a.activity || '');
+    });
+    if (
+      signatures.every((sig) => sig === signatures[0]) &&
+      !causalCheck.needsChaseFlee
+    ) {
+      return generateLocalSmartStoryScene(normalizedReq);
+    }
+  }
+
+  // Enforce "from behind" spatial facing: Target's back must be turned during approach
+  if (causalCheck.needsFromBehind && normalizedActors.length >= 2) {
+    const clause = causalCheck.clauses.find((c) => c.spatial === 'from_behind');
+    const aIdx = clause?.actorIndices[0] ?? 0;
+    const tIdx = clause?.targetIndices[0] ?? 1;
+    const actorObj = normalizedActors[aIdx];
+    const targetObj = normalizedActors[tIdx];
+    if (actorObj && targetObj) {
+      const ax = typeof actorObj.x === 'number' ? actorObj.x : 0.2;
+      const tx = typeof targetObj.x === 'number' ? targetObj.x : 0.6;
+      const tFlip = Boolean(targetObj.flipX);
+      const targetFacesActor = ax < tx ? tFlip : !tFlip;
+      if (targetFacesActor) {
+        return generateLocalSmartStoryScene(normalizedReq);
+      }
+    }
   }
 
   // Ensure explicit prompt roles (e.g. "lion and boy") were not replaced by stale cast
@@ -2540,32 +2683,40 @@ function normalizeStepsArray(
           )
         : duration;
 
-    // Support both new steps schema (fromX, fromY, toX, toY) and legacy cues (x, y, moveToX, moveToY)
+    // Support upgraded keyframe schema (startX, endX, startY, endY, facing, pose), steps schema (fromX, toX), and legacy cues (x, y, moveToX, moveToY)
     const fromXRaw =
-      typeof c.fromX === 'number' && Number.isFinite(c.fromX)
-        ? c.fromX
-        : typeof c.x === 'number' && Number.isFinite(c.x)
-          ? c.x
-          : prevX;
+      typeof c.startX === 'number' && Number.isFinite(c.startX)
+        ? c.startX
+        : typeof c.fromX === 'number' && Number.isFinite(c.fromX)
+          ? c.fromX
+          : typeof c.x === 'number' && Number.isFinite(c.x)
+            ? c.x
+            : prevX;
     const fromYRaw =
-      typeof c.fromY === 'number' && Number.isFinite(c.fromY)
-        ? c.fromY
-        : typeof c.y === 'number' && Number.isFinite(c.y)
-          ? c.y
-          : prevY;
+      typeof c.startY === 'number' && Number.isFinite(c.startY)
+        ? c.startY
+        : typeof c.fromY === 'number' && Number.isFinite(c.fromY)
+          ? c.fromY
+          : typeof c.y === 'number' && Number.isFinite(c.y)
+            ? c.y
+            : prevY;
 
     const toXRaw =
-      typeof c.toX === 'number' && Number.isFinite(c.toX)
-        ? c.toX
-        : typeof c.moveToX === 'number' && Number.isFinite(c.moveToX)
-          ? c.moveToX
-          : fromXRaw;
+      typeof c.endX === 'number' && Number.isFinite(c.endX)
+        ? c.endX
+        : typeof c.toX === 'number' && Number.isFinite(c.toX)
+          ? c.toX
+          : typeof c.moveToX === 'number' && Number.isFinite(c.moveToX)
+            ? c.moveToX
+            : fromXRaw;
     const toYRaw =
-      typeof c.toY === 'number' && Number.isFinite(c.toY)
-        ? c.toY
-        : typeof c.moveToY === 'number' && Number.isFinite(c.moveToY)
-          ? c.moveToY
-          : fromYRaw;
+      typeof c.endY === 'number' && Number.isFinite(c.endY)
+        ? c.endY
+        : typeof c.toY === 'number' && Number.isFinite(c.toY)
+          ? c.toY
+          : typeof c.moveToY === 'number' && Number.isFinite(c.moveToY)
+            ? c.moveToY
+            : fromYRaw;
 
     const fromX = clamp(Number(fromXRaw.toFixed(3)), 0.08, 0.92);
     const fromY = clamp(Number(fromYRaw.toFixed(3)), 0.22, 0.94);
@@ -2575,6 +2726,17 @@ function normalizeStepsArray(
     prevX = toX;
     prevY = toY;
 
+    const resolvedFlip =
+      typeof c.flipX === 'boolean'
+        ? c.flipX
+        : typeof c.facing === 'string'
+          ? c.facing.trim().toLowerCase() === 'left'
+            ? true
+            : c.facing.trim().toLowerCase() === 'right'
+              ? false
+              : undefined
+          : undefined;
+
     return {
       startTime,
       endTime,
@@ -2582,8 +2744,8 @@ function normalizeStepsArray(
       fromY,
       toX,
       toY,
-      flipX: typeof c.flipX === 'boolean' ? c.flipX : undefined,
-      activity: normalizeAiActivity(c.activity, fallbackActivity),
+      flipX: resolvedFlip,
+      activity: normalizeAiActivity(c.pose ?? c.activity, fallbackActivity),
       expression: VALID_EXPRESSIONS.has(String(c.expression))
         ? (String(c.expression) as Expression2D)
         : fallbackExpression,

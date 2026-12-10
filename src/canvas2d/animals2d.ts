@@ -58,6 +58,7 @@ export interface AnimalDrawOptions {
 export interface AnimalGaitPose {
   jumpY: number;
   lungeX: number;
+  wholeBodyRot: number;
   bodyTilt: number;
   headPitch: number;
   headYawRoll: number;
@@ -165,6 +166,7 @@ export function computeAnimalGait(
   const base: AnimalGaitPose = {
     jumpY: 0,
     lungeX: 0,
+    wholeBodyRot: 0,
     bodyTilt: Math.sin(t * 2.3) * 0.02,
     headPitch: Math.sin(t * 2.0) * 0.04,
     headYawRoll: Math.sin(t * 1.4) * 0.05,
@@ -217,12 +219,23 @@ export function computeAnimalGait(
       base.legBR = -0.82;
       break;
     }
-    case 'Sleep':
-    case 'Fall Down': {
+    case 'Sleep': {
       base.sitOffset = 0.19;
       base.bodyTilt = 0.14;
       base.headPitch = 0.34;
       base.tailWag = 0.06;
+      break;
+    }
+    case 'Fall Down': {
+      base.wholeBodyRot = Math.PI * 0.46;
+      base.sitOffset = 0.14;
+      base.bodyTilt = 0.16;
+      base.headPitch = 0.24;
+      base.legFL = -0.35;
+      base.legFR = 0.25;
+      base.legBL = -0.42;
+      base.legBR = 0.2;
+      base.tailWag = 0.04;
       break;
     }
     case 'Eat':
@@ -275,12 +288,21 @@ export function computeAnimalGait(
       base.tailWag = Math.sin(t * 18) * 0.72;
       break;
     }
+    case 'Push': {
+      const shove = (Math.sin(t * 6.5) + 1) * 0.5;
+      base.lungeX = shove * 0.14;
+      base.bodyTilt = 0.18 + shove * 0.12;
+      base.legFL = -0.58 - shove * 0.35;
+      base.legFR = -0.36 - shove * 0.3;
+      base.headPitch = 0.12;
+      base.tailWag = Math.sin(t * 10) * 0.45;
+      break;
+    }
     case 'Talk (Lip-Sync)':
     case 'Wave':
     case 'Point':
     case 'Clap':
-    case 'Hug':
-    case 'Push': {
+    case 'Hug': {
       base.headPitch = Math.sin(t * 5) * 0.09;
       base.legFR =
         activity === 'Wave' || activity === 'Hug'
@@ -468,8 +490,8 @@ export function drawDetailedAnimal2D(
 
     const baseLift =
       kind === 'peacock' ? -H * 0.36 : kind === 'duck' ? -H * 0.28 : -H * 0.34;
-    ctx.translate(0, baseLift + (pose.jumpY + pose.sitOffset * 0.6) * H);
-    ctx.rotate(pose.bodyTilt * 0.6);
+    ctx.translate(pose.lungeX * H, baseLift + (pose.jumpY + pose.sitOffset * 0.6) * H);
+    ctx.rotate(pose.bodyTilt * 0.6 + pose.wholeBodyRot * 0.9);
     ctx.strokeStyle = '#0F172A';
     ctx.lineWidth = outlineW;
 
@@ -952,8 +974,8 @@ export function drawDetailedAnimal2D(
     ctx.ellipse(0, 0, H * 0.72, H * 0.06, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.translate(0, (pose.jumpY + pose.sitOffset * 0.5) * H - H * 0.18);
-    ctx.rotate(pose.bodyTilt * 0.45);
+    ctx.translate(pose.lungeX * H, (pose.jumpY + pose.sitOffset * 0.5) * H - H * 0.18);
+    ctx.rotate(pose.bodyTilt * 0.45 + pose.wholeBodyRot * 0.85);
     ctx.strokeStyle = '#0F172A';
     ctx.lineWidth = outlineW;
 
@@ -1128,9 +1150,15 @@ export function drawDetailedAnimal2D(
   ctx.translate(-pose.lungeX * H * 0.3, -(pose.jumpY + pose.sitOffset) * H);
   ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
   ctx.beginPath();
-  ctx.ellipse(0, 0, bodyW * 0.56, H * 0.055, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, bodyW * (pose.wholeBodyRot > 0.5 ? 0.72 : 0.56), H * 0.055, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+
+  if (pose.wholeBodyRot !== 0) {
+    ctx.translate(0, -H * 0.16);
+    ctx.rotate(pose.wholeBodyRot);
+    ctx.translate(0, H * 0.16);
+  }
 
   // Back-side legs (slightly darker fur depth)
   const backLegFur = shadeHexColor(furMain, -0.14);

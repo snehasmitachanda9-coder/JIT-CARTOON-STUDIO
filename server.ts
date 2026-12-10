@@ -547,22 +547,28 @@ Strict allowed values:
 - optional handItem object (when character holds something): { id: one of "none"|"phone"|"umbrella"|"bag"|"book"|"teaCup"|"stick"|"flower"|"mic"|"money"|"gift"|"torch"|"batSword", label: string, scale: 1, rotationDeg: 0 }
 - optional camera object: { preset: "wide"|"closeup"|"panLeftToRight"|"panRightToLeft"|"zoomIn"|"zoomOut", zoom: 1.0..2.0, focusX: 0.1..0.9, focusY: 0.2..0.8, autoFocusSpeaker: boolean }
 - optional cameraShots array: [{ startTime, endTime, preset, zoom, focusX, focusY }] for cinematic multi-shot pacing (e.g. wide shot during walk, closer shot during conversation or climax).
-- Stage coordinate space: x in [0.12, 0.88], y in [0.68, 0.89] (ground level ~0.82-0.86; flying bird/parrot uses y ~0.34, swimming fish/duck uses y ~0.80), scale in [0.82, 1.25], flipX false = facing right, true = facing left.
-- CRITICAL ACTION, ROMANCE & ATTACK / FIGHT CHOREOGRAPHY RULES:
-  * NEVER downgrade an action/attack/romance prompt (e.g. "kissing", "hugging", "attack each other", "fight") into "Talk (Lip-Sync)"! NEVER invent generic filler lines like "Let us take a closer look!" or "Tell me what happens next!".
-  * ROMANCE / AFFECTION ("kiss", "hug", "love", "romance", "চুমু", "ভালোবাসা", "জড়িয়ে"): Characters start opposite sides (x=0.24 facing right, x=0.76 facing left), Step 1 (0.0s-2.0s) activity="Walk" toward center (toX=0.455 & 0.545, expression="Love Eyes", dialogue=""), Step 2 (2.0s-9.0s) activity="Hug" at center facing each other (expression="Love Eyes", dialogue=""), scene effects MUST include "love", camera closeup zoom ~1.38. Duration MUST be >= 9s! Leave dialogue empty ("") unless speech was explicitly requested!
-  * MUTUAL ATTACK ("attack each other", "fight", "battle", "মারামারি"): Both combatants start on opposite sides (x=0.18 facing right, x=0.82 facing left), Step 1 (0.0s-2.0s) activity="Run" toward center (toX=0.44 & 0.56, expression="Angry", dialogue=""), Step 2 (2.0s-10.0s) activity="Fight / Punch" at center (expression="Angry", battle roar like "ROAR! 🦁" or "Take this! 💥"). Duration MUST be >= 10s!
-  * ONE-SIDED ATTACK ("lion attack boy", "tiger chase deer"): Attacker runs from left (0.16->0.44, 0.0-1.8s, "Run", "Angry") then attacks (1.8-10.0s, "Fight / Punch", "Angry", "ROAR! 🦁"); Target reacts with "Scared / Shiver" (0.0-5.8s, "Help! বাঁচাও!") then "Fall Down" (5.8-10.0s). Duration MUST be >= 10s!
-- CRITICAL DIRECTION & ANIMAL GAIT RULES:
-  * If prompt says "from left" / "বাম দিক থেকে" / "বাম থেকে", start that actor near x=0.14 with flipX=false and move rightward toward center (toX ~ 0.44-0.55).
-  * If prompt says "from right" / "ডান দিক থেকে" / "ডান থেকে", start that actor near x=0.86 with flipX=true and move leftward toward center (toX ~ 0.45-0.56).
-  * Use species-authentic gaits: bird/parrot="Fly", fish/duck="Swim", lion/tiger attacking/fighting="Run" then "Fight / Punch".
-- CRITICAL SEQUENTIAL TIMELINE RULES ("steps" array on EVERY actor):
-  * ALWAYS populate "steps" as ordered chronological keyframes spanning [0, duration] with NO gaps and NO teleporting (step[i].fromX = step[i-1].toX)!
-  * Keep mouths closed and dialogue empty ("") during "Walk", "Run", "Dance", "Hug", and "Idle" unless the prompt explicitly asks characters to speak!`,
+- Stage coordinate space: x in [0.12, 0.88], y in [0.68, 0.89] (ground level ~0.82-0.86; flying bird/parrot uses y ~0.34, swimming fish/duck uses y ~0.80), scale in [0.82, 1.25], flipX false / facing="right" = facing right, flipX true / facing="left" = facing left.
+- CRITICAL CAUSE-AND-EFFECT STORY & PHYSICS CHOREOGRAPHY RULES:
+  * NEVER treat an asymmetric action prompt (like "boy pushes girl" or "lion chases deer") as symmetric! Always assign distinct roles: Subject (Actor who initiates) vs. Object (Target who receives and reacts).
+  * CONTACT-BEFORE-ACTION RULE: For ANY physical contact action (Push, Slap, Hit, Kick, Trip, Hug, Kiss, Give Item, Help Up), Actor MUST first have a "Walk" or "Run" keyframe closing distance to realistic contact proximity (~0.05 normalized horizontal gap from Target) BEFORE performing the contact pose!
+  * SPATIAL & FACING RULES:
+    - "from behind" / "পিছন থেকে": Target MUST start looking AWAY (facing="right" when to the right of Actor, back turned!) while Actor walks/runs up behind Target (startX~0.18 -> endX~0.56, facing="right") before pushing/hitting!
+    - "face to face" / "মুখোমুখি": Characters face opposite directions looking directly at one another.
+    - "chase" / "scared run away" / "পালিয়ে যায়": Target gets expression="Scared", turns AWAY into the SAME facing direction as the chaser, and runs ahead across stage (pose="Run") while Chaser runs behind with expression="Angry"!
+  * AUTOMATIC CAUSE-AND-EFFECT REACTIONS:
+    - Push / Slap / Hit / Kick / Trip: Actor executes Walk/Run -> Push or Fight / Punch -> Idle (standing!). Target gets knocked back (+0.08..0.12) and IMMEDIATELY enters pose="Fall Down" (lying flat on ground) with expression="Surprised" or "Scared" or "Cry"!
+    - Help Up / Comfort / Apologize: If Target was pushed/fallen, Actor walks to Target and performs "Wave" or "Pray / Namaste", causing Target to transition from pose="Fall Down" back up to pose="Idle" with expression="Happy"!
+    - Give Flower / Gift / Praise: Actor equips matching handItem, walks to contact distance, performs "Point"/"Wave", and Target celebrates with "Clap" and "Love Eyes"/"Happy"!
+    - Joke / Dance / Celebrate: Both actors perform synchronized "Laugh", "Dance", or "Clap"!
+  * ROMANCE / MUTUAL AFFECTION ("kiss each other", "hug each other", "চুমু"): Opposite sides -> Walk to center (0.455 & 0.545) -> Hug (expression="Love Eyes", dialogue=""), effects includes "love", duration >= 9s.
+  * MUTUAL ATTACK ("attack each other", "fight", "মারামারি"): Opposite sides -> Run to center -> Fight / Punch (expression="Angry"), duration >= 10s.
+  * NEVER invent generic filler lines like "Let us take a closer look!" or "Tell me what happens next!". Keep mouths closed and dialogue="" during Walk, Run, Dance, Hug, and Idle unless speech is requested.
+- CRITICAL SEQUENTIAL TIMELINE RULES ("steps" array of independent keyframes on EVERY actor):
+  * ALWAYS populate "steps" chronologically spanning [0, duration] with NO gaps and NO teleporting (step[i].startX == step[i-1].endX)!
+  * Each keyframe specifies { startTime, endTime, startX, endX, startY, endY, facing ("right"|"left"), pose, expression, dialogue }.`,
         config: {
           systemInstruction:
-            'You are the AI Cartoon Director for JIT 2D Cartoon Studio. Output crisp, deterministically sequenced 2D cartoon staging JSON matching the prompt 100%, with zero markdown.',
+            'You are the AI Cartoon Director for JIT 2D Cartoon Studio. Output crisp, deterministically sequenced 2D cartoon staging JSON obeying cause-and-effect physics, asymmetric Actor->Target choreography, contact-before-action timing, and exact spatial facing rules with zero markdown.',
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
           responseSchema: {
@@ -636,23 +642,22 @@ Strict allowed values:
                         properties: {
                           startTime: { type: Type.NUMBER },
                           endTime: { type: Type.NUMBER },
-                          fromX: { type: Type.NUMBER },
-                          fromY: { type: Type.NUMBER },
-                          toX: { type: Type.NUMBER },
-                          toY: { type: Type.NUMBER },
-                          flipX: { type: Type.BOOLEAN },
-                          activity: { type: Type.STRING },
+                          startX: { type: Type.NUMBER },
+                          endX: { type: Type.NUMBER },
+                          startY: { type: Type.NUMBER },
+                          endY: { type: Type.NUMBER },
+                          facing: { type: Type.STRING },
+                          pose: { type: Type.STRING },
                           expression: { type: Type.STRING },
                           dialogue: { type: Type.STRING },
                         },
                         required: [
                           'startTime',
                           'endTime',
-                          'fromX',
-                          'fromY',
-                          'toX',
-                          'toY',
-                          'activity',
+                          'startX',
+                          'endX',
+                          'facing',
+                          'pose',
                         ],
                       },
                     },
