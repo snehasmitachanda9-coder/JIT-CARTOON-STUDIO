@@ -81,6 +81,7 @@ export function computeActorRuntimeState(
   let activeStepStart = start;
   let activeStepEnd = end;
   let isMovingOnPath = false;
+  let activeSfx = '';
 
   if (actor.steps && actor.steps.length > 0) {
     const sorted = [...actor.steps].sort((a, b) => a.startTime - b.startTime);
@@ -135,6 +136,7 @@ export function computeActorRuntimeState(
     if (activeStep.expression) expression = activeStep.expression;
     if (typeof activeStep.dialogue === 'string') dialogue = activeStep.dialogue;
     if (activeStep.handItem !== undefined) handItem = activeStep.handItem;
+    if (typeof activeStep.sfx === 'string') activeSfx = activeStep.sfx.trim();
   } else if (
     actor.hasMotionPath &&
     typeof actor.moveToX === 'number' &&
@@ -243,6 +245,7 @@ export function computeActorRuntimeState(
     speechTiming,
     activeStepStart,
     activeStepEnd,
+    activeSfx,
   };
 }
 
@@ -719,18 +722,24 @@ export function renderSceneAtTime(
     let drawCx = item.cx;
     const drawCy = item.cy;
 
-    // Recoil jitter if actor is terrified/defending beside an active attacker
+    // Recoil jitter if actor is terrified/shocked/defending beside an active attacker
     if (
       !options.isEditing &&
       state.inActiveWindow &&
-      (state.activity === 'Scared / Shiver' || state.activity === 'Fight / Punch')
+      (state.activity === 'Scared / Shiver' ||
+        state.activity === 'Fight / Punch' ||
+        state.expression === 'Surprised' ||
+        state.expression === 'Cry')
     ) {
       const hasNearbyAttacker = activeFighters.some(
         (f) => f.actor.id !== actor.id && Math.hypot(f.cx - drawCx, f.cy - drawCy) < width * 0.36
       );
       if (hasNearbyAttacker) {
         const hitPulse = Math.max(0, Math.sin(localTime * 15.7));
-        if (hitPulse > 0.45 && state.activity === 'Scared / Shiver') {
+        if (
+          hitPulse > 0.45 &&
+          (state.activity === 'Scared / Shiver' || state.expression === 'Surprised')
+        ) {
           const pushDir = activeFighters[0].cx <= drawCx ? 1 : -1;
           drawCx += pushDir * hitPulse * width * 0.012;
         }
@@ -832,11 +841,12 @@ export function renderSceneAtTime(
         if (dist < width * 0.36) {
           const words = ['CLASH!', 'POW!', 'BAM!', 'CRACK!'];
           const wordIdx = Math.floor((localTime * 3.2 + i) % words.length);
+          const customSfx = a.state.activeSfx || b.state.activeSfx;
           clashPairs.push({
             mx: (a.cx + b.cx) * 0.5,
             my: (a.cy + b.cy) * 0.5 - height * 0.16,
-            label: words[wordIdx],
-            phase: localTime * 15.7 + i * 1.1,
+            label: customSfx || words[wordIdx],
+            phase: customSfx ? Math.PI * 0.5 : localTime * 15.7 + i * 1.1,
           });
         }
       }

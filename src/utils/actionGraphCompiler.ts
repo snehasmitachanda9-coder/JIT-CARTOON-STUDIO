@@ -24,6 +24,7 @@ export type CausalVerb =
   | 'hit'
   | 'kick'
   | 'trip'
+  | 'stop'
   | 'attack'
   | 'chase'
   | 'flee'
@@ -93,6 +94,8 @@ export interface CausalGraphInspection {
   hasAsymmetricCauseAndEffect: boolean;
   expectedTargetReactions: Animation2DState[];
   needsFallConsequence: boolean;
+  needsStopBlock: boolean;
+  needsSlapImpact: boolean;
   needsChaseFlee: boolean;
   needsHelpStandUp: boolean;
   needsFromBehind: boolean;
@@ -231,6 +234,11 @@ const VERB_RULES: Array<{ verb: CausalVerb; re: RegExp; priority: number }> = [
     priority: 92,
   },
   {
+    verb: 'stop',
+    re: /\b(stops?|stopping|stopped|blocks?|blocking|blocked|halts?|halting|halted|intercepts?|stands?\s+in\s+front\s+of)\b|থামায়|থামায়|থামিয়ে|থামিয়ে|আটকায়|আটকায়|পথ\s*রোধ/i,
+    priority: 91,
+  },
+  {
     verb: 'hit',
     re: /\b(hits?|hitting|punch(?:es|ing|ed)?|beats?|beating|strikes?|struck)\b|ঘুষি|মারে|আঘাত/i,
     priority: 90,
@@ -302,7 +310,7 @@ const VERB_RULES: Array<{ verb: CausalVerb; re: RegExp; priority: number }> = [
   },
   {
     verb: 'laugh',
-    re: /\b(laughs?|laughing|laughed|giggles?|smiles?|smiling)\b|হাসি|হাস|হাসে/i,
+    re: /\b(laughs?|laughing|laughed|giggles?|smil(?:e|es|ed|ing)|gladly|happily|becom(?:e|es|ing)\s+happy)\b|হাসি|হাস|হাসে|খুশি/i,
     priority: 72,
   },
   {
@@ -600,6 +608,7 @@ const OFFENSIVE_OR_DIRECTED_VERBS = new Set<CausalVerb>([
   'hit',
   'kick',
   'trip',
+  'stop',
   'attack',
   'chase',
   'help_up',
@@ -798,8 +807,18 @@ export function inspectCausalGraph(
   cast: CausalCastMember[]
 ): CausalGraphInspection {
   const clauses = parseCausalActionGraph(rawPrompt, cast);
+  const explicitFallCue =
+    /\b(falls?(?:\s+down)?|fell(?:\s+down)?|knock(?:s|ed)?\s+(?:him|her|them|[a-z]+)?\s*down|tumbles?|collaps(?:e|es|ed))\b|পড়ে\s*যায়|পড়ে\s*যায়|পড়ে\s*গেল|পড়ে\s*গেল/i.test(
+      rawPrompt
+    );
   const needsFallConsequence = clauses.some(
-    (c) => !c.isMutual && ['push', 'slap', 'hit', 'kick', 'trip'].includes(c.verb)
+    (c) =>
+      (!c.isMutual && ['push', 'kick', 'trip', 'fall'].includes(c.verb)) ||
+      (!c.isMutual && (c.verb === 'slap' || c.verb === 'hit') && explicitFallCue)
+  );
+  const needsStopBlock = clauses.some((c) => !c.isMutual && c.verb === 'stop');
+  const needsSlapImpact = clauses.some(
+    (c) => !c.isMutual && (c.verb === 'slap' || c.verb === 'hit')
   );
   const needsChaseFlee = clauses.some(
     (c) => !c.isMutual && (c.verb === 'chase' || c.verb === 'flee')
@@ -811,6 +830,7 @@ export function inspectCausalGraph(
 
   const expectedTargetReactions: Animation2DState[] = [];
   if (needsFallConsequence) expectedTargetReactions.push('Fall Down');
+  if (needsSlapImpact && !needsFallConsequence) expectedTargetReactions.push('Scared / Shiver');
   if (needsChaseFlee) expectedTargetReactions.push('Run');
 
   const hasAsymmetricCauseAndEffect =
@@ -819,7 +839,7 @@ export function inspectCausalGraph(
       (c) =>
         !c.isMutual &&
         c.targetIndices.length > 0 &&
-        ['push', 'slap', 'hit', 'kick', 'trip', 'attack', 'chase', 'help_up', 'comfort', 'apologize', 'give', 'praise', 'rescue'].includes(c.verb)
+        ['push', 'slap', 'hit', 'kick', 'trip', 'stop', 'attack', 'chase', 'help_up', 'comfort', 'apologize', 'give', 'praise', 'rescue'].includes(c.verb)
     );
 
   return {
@@ -827,6 +847,8 @@ export function inspectCausalGraph(
     hasAsymmetricCauseAndEffect,
     expectedTargetReactions,
     needsFallConsequence,
+    needsStopBlock,
+    needsSlapImpact,
     needsChaseFlee,
     needsHelpStandUp,
     needsFromBehind,
@@ -839,6 +861,7 @@ const CONTACT_REQUIRED_VERBS = new Set<CausalVerb>([
   'hit',
   'kick',
   'trip',
+  'stop',
   'attack',
   'hug',
   'kiss',
@@ -930,7 +953,15 @@ function buildContextualDialogue(
   wantsSpeech: boolean
 ): string {
   const isFierce = kind === 'lion' || kind === 'tiger' || kind === 'dog' || kind === 'monster';
-  if (verb === 'push' || verb === 'slap' || verb === 'hit' || verb === 'kick' || verb === 'trip') {
+  if (verb === 'stop') {
+    if (role === 'actor') return isBangla ? 'এই দাঁড়াও! থামো!' : 'Hey, stop right there!';
+    return isBangla ? 'কী হয়েছে?' : 'Whoa! What happened?';
+  }
+  if (verb === 'slap' || verb === 'hit') {
+    if (role === 'target') return isBangla ? 'উফ! খুব ব্যথা পেলাম!' : 'Ouch! That hurt!';
+    return wantsSpeech ? (isBangla ? 'এই নে!' : 'Take that!') : '';
+  }
+  if (verb === 'push' || verb === 'kick' || verb === 'trip') {
     if (role === 'target') {
       return isBangla ? 'উফ! ব্যথা পেলাম!' : 'Whoa! Ouch!';
     }
@@ -1330,10 +1361,89 @@ export function compileCausalStoryScene(options: {
     }
 
     // --------------------------------------------------------------
-    // 2. CAUSE-AND-EFFECT: PUSH / SLAP / HIT / KICK / TRIP -> FALL DOWN
+    // 1.5 STOP / BLOCK IN PATH ("A girl stops a boy on the road...")
+    // --------------------------------------------------------------
+    if (hasDistinctTarget && verb === 'stop') {
+      const a = sims[aIdx];
+      const t = sims[tIdx];
+
+      if (a.steps.length === 0 && t.steps.length === 0) {
+        // Both walk along the road toward an intercept point before Actor raises halting hand!
+        const tLeftOfA = t.x <= a.x;
+        const tMeetX = tLeftOfA ? 0.46 : 0.54;
+        const aMeetX = tLeftOfA ? 0.525 : 0.475;
+        const walkEnd = tCursor + 1.45;
+
+        pushStepClean(t, {
+          startTime: tCursor,
+          endTime: walkEnd,
+          fromX: t.x,
+          fromY: groundY,
+          toX: tMeetX,
+          toY: groundY,
+          flipX: tMeetX < t.x,
+          activity: 'Walk',
+          expression: 'Happy',
+          handItem: t.handItem,
+          dialogue: '',
+        });
+        pushStepClean(a, {
+          startTime: tCursor,
+          endTime: walkEnd,
+          fromX: a.x,
+          fromY: groundY,
+          toX: aMeetX,
+          toY: groundY,
+          flipX: aMeetX < a.x,
+          activity: 'Walk',
+          expression: 'Angry',
+          handItem: actorItem,
+          dialogue: '',
+        });
+        holdOtherActorsUntil(sims, new Set([aIdx, tIdx]), tCursor, walkEnd);
+        tCursor = walkEnd;
+      } else {
+        ensureActorContactsTarget(aIdx, tIdx, 'Walk', 'Angry', 'face_to_face', actorItem);
+      }
+
+      const actorFacesLeft = t.x < a.x;
+      const stopEnd = tCursor + 0.95;
+      pushStepClean(a, {
+        startTime: tCursor,
+        endTime: stopEnd,
+        fromX: a.x,
+        fromY: groundY,
+        toX: a.x,
+        toY: groundY,
+        flipX: actorFacesLeft,
+        activity: 'Stop / Hand-Raise',
+        expression: 'Angry',
+        handItem: actorItem,
+        dialogue: buildContextualDialogue(cast[aIdx].kind, 'actor', 'stop', isBangla, true),
+      });
+      pushStepClean(t, {
+        startTime: tCursor,
+        endTime: stopEnd,
+        fromX: t.x,
+        fromY: groundY,
+        toX: t.x,
+        toY: groundY,
+        flipX: !actorFacesLeft,
+        activity: 'Idle',
+        expression: 'Surprised',
+        handItem: t.handItem,
+        dialogue: buildContextualDialogue(cast[tIdx].kind, 'target', 'stop', isBangla, true),
+      });
+      holdOtherActorsUntil(sims, new Set([aIdx, tIdx]), tCursor, stopEnd);
+      tCursor = stopEnd;
+      continue;
+    }
+
+    // --------------------------------------------------------------
+    // 2. CAUSE-AND-EFFECT: SLAP / HIT (Shock Recoil + Cry) vs PUSH / KICK / TRIP (Fall Down)
     // --------------------------------------------------------------
     if (hasDistinctTarget && (verb === 'push' || verb === 'slap' || verb === 'hit' || verb === 'kick' || verb === 'trip')) {
-      const gait: 'Walk' | 'Run' = verb === 'kick' || verb === 'hit' ? 'Run' : 'Walk';
+      const gait: 'Walk' | 'Run' = verb === 'kick' ? 'Run' : 'Walk';
       ensureActorContactsTarget(aIdx, tIdx, gait, 'Angry', clause.spatial, actorItem);
 
       const a = sims[aIdx];
@@ -1341,6 +1451,93 @@ export function compileCausalStoryScene(options: {
       const actorFacesLeft = t.x < a.x;
       const awaySign = t.x >= a.x ? 1 : -1;
       const targetFacesTowardActor = clause.spatial === 'from_behind' ? actorFacesLeft : !actorFacesLeft;
+
+      const nextClause = clauses[cIdx + 1];
+      const explicitFallInPrompt =
+        /\b(falls?(?:\s+down)?|fell(?:\s+down)?|knock(?:s|ed)?\s+(?:him|her|them|[a-z]+)?\s*down|tumbles?|collaps(?:e|es|ed))\b|পড়ে\s*যায়|পড়ে\s*যায়|পড়ে\s*গেল|পড়ে\s*গেল/i.test(
+          prompt
+        );
+      const shouldKnockDown =
+        verb === 'push' ||
+        verb === 'kick' ||
+        verb === 'trip' ||
+        nextClause?.verb === 'fall' ||
+        explicitFallInPrompt;
+
+      if (!shouldKnockDown && (verb === 'slap' || verb === 'hit')) {
+        // SLAP / HIT WITHOUT FALL: Crisp strike + SLAP! comic burst + Target shocked recoil -> Cry!
+        const impactEnd = tCursor + 0.85;
+        const recoilX = clamp(t.x + awaySign * 0.055, 0.14, 0.88);
+        pushStepClean(a, {
+          startTime: tCursor,
+          endTime: impactEnd,
+          fromX: a.x,
+          fromY: groundY,
+          toX: a.x,
+          toY: groundY,
+          flipX: actorFacesLeft,
+          activity: 'Fight / Punch',
+          expression: 'Angry',
+          handItem: actorItem,
+          sfx: verb === 'slap' ? 'SLAP! 💥' : 'BAM! 💥',
+          dialogue: buildContextualDialogue(cast[aIdx].kind, 'actor', verb, isBangla, clause.wantsSpeech),
+        });
+        pushStepClean(t, {
+          startTime: tCursor,
+          endTime: impactEnd,
+          fromX: t.x,
+          fromY: groundY,
+          toX: recoilX,
+          toY: groundY,
+          flipX: targetFacesTowardActor,
+          activity: 'Scared / Shiver',
+          expression: 'Surprised',
+          handItem: t.handItem,
+          dialogue: buildContextualDialogue(cast[tIdx].kind, 'target', verb, isBangla, true),
+        });
+        holdOtherActorsUntil(sims, new Set([aIdx, tIdx]), tCursor, impactEnd);
+        tCursor = impactEnd;
+
+        // Hurt / Crying reaction hold (NEVER smiling Happy!)
+        const hurtEnd = tCursor + 1.8;
+        pushStepClean(a, {
+          startTime: tCursor,
+          endTime: hurtEnd,
+          fromX: a.x,
+          fromY: groundY,
+          toX: a.x,
+          toY: groundY,
+          flipX: actorFacesLeft,
+          activity: 'Idle',
+          expression: 'Angry',
+          handItem: actorItem,
+          dialogue: '',
+        });
+        pushStepClean(t, {
+          startTime: tCursor,
+          endTime: hurtEnd,
+          fromX: t.x,
+          fromY: groundY,
+          toX: t.x,
+          toY: groundY,
+          flipX: targetFacesTowardActor,
+          activity: 'Scared / Shiver',
+          expression: 'Cry',
+          handItem: t.handItem,
+          dialogue: isBangla ? 'কান্না পাচ্ছে... 😢' : 'Ow... why did you do that? 😢',
+        });
+        holdOtherActorsUntil(sims, new Set([aIdx, tIdx]), tCursor, hurtEnd);
+        cameraShots.push({
+          startTime: tCursor - 0.65,
+          endTime: hurtEnd,
+          preset: 'closeup',
+          zoom: 1.24,
+          focusX: clamp((a.x + recoilX) * 0.5, 0.15, 0.85),
+          focusY: 0.62,
+        });
+        tCursor = hurtEnd;
+        continue;
+      }
 
       // Phase A: Contact Strike / Shove at exact contact point (~0.75s)
       const impactEnd = tCursor + 0.75;
@@ -1355,6 +1552,7 @@ export function compileCausalStoryScene(options: {
         activity: verb === 'push' || verb === 'trip' ? 'Push' : 'Fight / Punch',
         expression: 'Angry',
         handItem: actorItem,
+        sfx: verb === 'slap' ? 'SLAP! 💥' : verb === 'push' || verb === 'trip' ? 'SHOVE!' : 'BAM! 💥',
         dialogue: buildContextualDialogue(cast[aIdx].kind, 'actor', verb, isBangla, clause.wantsSpeech),
       });
       pushStepClean(t, {
@@ -1376,9 +1574,8 @@ export function compileCausalStoryScene(options: {
       // Phase B: Knockback slide + Target immediately enters Fall Down (Lying on Ground 90°)!
       const fallEnd = tCursor + 2.2;
       const landX = clamp(t.x + awaySign * 0.11, 0.14, 0.88);
-      const nextClause = clauses[cIdx + 1];
       const fallExpr: Expression2D =
-        nextClause?.verb === 'cry' ? 'Cry' : verb === 'push' || verb === 'trip' ? 'Surprised' : 'Scared';
+        nextClause?.verb === 'cry' ? 'Cry' : verb === 'push' || verb === 'trip' ? 'Surprised' : 'Cry';
 
       pushStepClean(a, {
         startTime: tCursor,
@@ -1404,6 +1601,7 @@ export function compileCausalStoryScene(options: {
         activity: 'Fall Down',
         expression: fallExpr,
         handItem: t.handItem,
+        sfx: 'THUD!',
         dialogue: buildContextualDialogue(cast[tIdx].kind, 'target', verb, isBangla, true),
       });
       t.posture = 'fallen';
@@ -1497,15 +1695,21 @@ export function compileCausalStoryScene(options: {
     }
 
     // --------------------------------------------------------------
-    // 4. CHASE / SCARED RUN AWAY (Target faces AWAY & sprints ahead!)
+    // 4. CHASE / SCARED RUN AWAY (Target faces AWAY & sprints ahead, with Cry if requested!)
     // --------------------------------------------------------------
     if (hasDistinctTarget && (verb === 'chase' || verb === 'flee')) {
       const a = sims[aIdx];
       const t = sims[tIdx];
       const chaseRight = a.x <= t.x;
-      const fleeDest = chaseRight ? 0.86 : 0.14;
-      const chaserDest = clamp(fleeDest + (chaseRight ? -0.14 : 0.14), 0.12, 0.88);
-      const chaseDur = 2.8;
+      const nextClause = clauses[cIdx + 1];
+      const nextIsFleeOrCry = nextClause?.verb === 'flee' || nextClause?.verb === 'cry';
+      const wantsCryHere =
+        /\b(cr(?:y|ies|ying|ied)|weeps?|sobs?|sobbing|tears?)\b|কান্না|কাঁদ|কাঁদে/i.test(
+          clause.rawClause + ' ' + (nextClause?.rawClause ?? '')
+        );
+      const fleeDest = nextIsFleeOrCry ? (chaseRight ? 0.68 : 0.32) : chaseRight ? 0.86 : 0.14;
+      const chaserDest = clamp(fleeDest + (chaseRight ? -0.15 : 0.15), 0.12, 0.88);
+      const chaseDur = nextIsFleeOrCry ? 1.8 : 2.8;
       const chaseEnd = tCursor + chaseDur;
 
       pushStepClean(a, {
@@ -1530,13 +1734,74 @@ export function compileCausalStoryScene(options: {
         toY: groundY,
         flipX: !chaseRight, // Target faces AWAY in flee direction!
         activity: 'Run',
-        expression: 'Scared',
+        expression: wantsCryHere ? 'Cry' : 'Scared',
         handItem: t.handItem,
         dialogue: buildContextualDialogue(cast[tIdx].kind, 'target', 'chase', isBangla, true),
       });
       t.posture = 'standing';
       holdOtherActorsUntil(sims, new Set([aIdx, tIdx]), tCursor, chaseEnd);
       tCursor = chaseEnd;
+      continue;
+    }
+
+    if (!hasDistinctTarget && verb === 'flee') {
+      const runner = sims[aIdx];
+      const prevClause = cIdx > 0 ? clauses[cIdx - 1] : null;
+      const chaserIdx =
+        prevClause && (prevClause.verb === 'chase' || prevClause.verb === 'attack')
+          ? prevClause.actorIndices[0]
+          : null;
+      const wantsCryInFlee =
+        /\b(cr(?:y|ies|ying|ied)|weeps?|sobs?|sobbing|tears?)\b|কান্না|কাঁদ|কাঁদে/i.test(
+          clause.rawClause
+        );
+      const runRight =
+        chaserIdx !== null && chaserIdx !== aIdx
+          ? sims[chaserIdx].x <= runner.x
+          : !runner.flipX;
+      const fleeDest = runRight ? 0.88 : 0.12;
+      const fleeEnd = tCursor + 2.0;
+
+      pushStepClean(runner, {
+        startTime: tCursor,
+        endTime: fleeEnd,
+        fromX: runner.x,
+        fromY: groundY,
+        toX: fleeDest,
+        toY: groundY,
+        flipX: !runRight,
+        activity: 'Run',
+        expression: wantsCryInFlee ? 'Cry' : 'Scared',
+        handItem: actorItem,
+        dialogue: wantsCryInFlee
+          ? isBangla
+            ? 'বাঁচাও! 😭'
+            : 'Help! Waaah! 😭'
+          : buildContextualDialogue(cast[aIdx].kind, 'target', 'flee', isBangla, true),
+      });
+      runner.posture = 'standing';
+
+      if (chaserIdx !== null && chaserIdx !== aIdx) {
+        const chaser = sims[chaserIdx];
+        const chaserDest = clamp(fleeDest + (runRight ? -0.14 : 0.14), 0.12, 0.88);
+        pushStepClean(chaser, {
+          startTime: tCursor,
+          endTime: fleeEnd,
+          fromX: chaser.x,
+          fromY: groundY,
+          toX: chaserDest,
+          toY: groundY,
+          flipX: !runRight,
+          activity: 'Run',
+          expression: 'Angry',
+          handItem: chaser.handItem,
+          dialogue: '',
+        });
+        holdOtherActorsUntil(sims, new Set([aIdx, chaserIdx]), tCursor, fleeEnd);
+      } else {
+        holdOtherActorsUntil(sims, new Set([aIdx]), tCursor, fleeEnd);
+      }
+      tCursor = fleeEnd;
       continue;
     }
 
@@ -1821,6 +2086,8 @@ export function compileCausalStoryScene(options: {
     const simpleActMap: Partial<Record<CausalVerb, Animation2DState>> = {
       walk: 'Walk',
       run: 'Run',
+      flee: 'Run',
+      stop: 'Stop / Hand-Raise',
       jump: 'Jump',
       sit: 'Sit',
       cry: 'Cry',
@@ -1845,6 +2112,7 @@ export function compileCausalStoryScene(options: {
       cry: 'Cry',
       laugh: 'Laughing',
       scared: 'Scared',
+      flee: 'Scared',
       sleep: 'Sad',
     };
 

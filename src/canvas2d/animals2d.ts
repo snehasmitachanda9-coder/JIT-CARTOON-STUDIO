@@ -337,6 +337,12 @@ export function computeAnimalGait(
       base.roarOpen = 0;
       break;
     }
+    case 'Stop / Hand-Raise': {
+      base.headPitch = -0.14;
+      base.legFR = -1.15 + Math.sin(t * 5) * 0.08;
+      base.tailWag = Math.sin(t * 5) * 0.2;
+      break;
+    }
     default:
       break;
   }

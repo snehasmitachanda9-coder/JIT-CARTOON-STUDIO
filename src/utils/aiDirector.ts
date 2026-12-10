@@ -61,6 +61,9 @@ export function normalizeAiActivity(
     return 'Scared / Shiver';
   }
   if (/\b(fall|collapse|knocked|trip|slip)\b/.test(low)) return 'Fall Down';
+  if (/\b(stop|halt|block|hand[\s-]*raise|raise[\s-]*hand|intercept)\b/.test(low)) {
+    return 'Stop / Hand-Raise';
+  }
   if (/\b(pray|namaste|bow|greet)\b/.test(low)) return 'Pray / Namaste';
   if (/\b(read|book|study)\b/.test(low)) return 'Read Book';
   if (/\b(phone|call|mobile)\b/.test(low)) return 'Phone Call';
@@ -712,7 +715,7 @@ function resolveCastKindsFromPrompt(rawPrompt: string): Character2DKind[] {
   const s = prompt.toLowerCase();
 
   const impliesTwo =
-    /\b(both|each other|one another|they|friends|couple|fight|attack|battle|clash|hug|kiss|romance|love|rescue|push|chase|approach|meet)\b|দুজন|দুটি|একে অপর|তারা|মারামারি|লড়াই|লড়াই|আক্রমণ|জড়িয়ে|জড়িয়ে|চুমু|ভালোবাসা|কাছাকাছি|দুজনে/.test(
+    /\b(both|each other|one another|they|friends|couple|fight|attack|battle|clash|hug|kiss|romance|love|rescue|push|slap|hit|kick|stop|give|chase|approach|meet)\b|দুজন|দুটি|একে অপর|তারা|মারামারি|লড়াই|লড়াই|আক্রমণ|জড়িয়ে|জড়িয়ে|চুমু|ভালোবাসা|কাছাকাছি|দুজনে|ধাক্কা|থাপ্পড়|থাপ্পড়|থামায়|তাড়া|তাড়া/.test(
       s
     );
 
@@ -1693,6 +1696,7 @@ export function generateLocalSmartStoryScene(
       'hit',
       'kick',
       'trip',
+      'stop',
       'give',
       'help_up',
       'comfort',
@@ -2390,36 +2394,39 @@ export function verifyAiSceneMatchesPrompt(
       typeof a.dialogue === 'string' && bannedFillerRe.test(a.dialogue)
         ? ''
         : a.dialogue;
-    const steps = Array.isArray(a.steps)
-      ? (a.steps as Array<Record<string, unknown>>).map((s) => ({
-          ...s,
-          fromX: s.startX ?? s.fromX,
-          fromY: s.startY ?? s.fromY,
-          toX: s.endX ?? s.toX,
-          toY: s.endY ?? s.toY,
-          flipX: resolveFacingFlip(s.flipX, s.facing),
-          activity: normalizeAiActivity(s.pose ?? s.activity, topAct),
-          dialogue:
-            typeof s.dialogue === 'string' && bannedFillerRe.test(s.dialogue)
-              ? ''
-              : s.dialogue,
-        }))
-      : a.steps;
     return {
       ...a,
       flipX: topFlip ?? a.flipX,
       activity: topAct,
       dialogue: topDial,
-      steps,
+      steps: Array.isArray(a.steps)
+        ? (a.steps as Array<Record<string, unknown>>).map((s) => ({
+            ...s,
+            fromX: s.startX ?? s.fromX,
+            fromY: s.startY ?? s.fromY,
+            toX: s.endX ?? s.toX,
+            toY: s.endY ?? s.toY,
+            flipX: resolveFacingFlip(s.flipX, s.facing),
+            activity: normalizeAiActivity(s.pose ?? s.activity, topAct),
+            sfx: typeof s.sfx === 'string' && s.sfx.trim() ? s.sfx.trim().slice(0, 32) : undefined,
+            dialogue:
+              typeof s.dialogue === 'string' && bannedFillerRe.test(s.dialogue)
+                ? ''
+                : s.dialogue,
+          }))
+        : a.steps,
     };
   });
 
   const allActivities = new Set<Animation2DState>();
+  const allExpressions = new Set<string>();
   for (const a of normalizedActors) {
     allActivities.add(a.activity as Animation2DState);
+    if (a.expression) allExpressions.add(String(a.expression));
     if (Array.isArray(a.steps)) {
       for (const s of a.steps as Array<Record<string, unknown>>) {
         allActivities.add(s.activity as Animation2DState);
+        if (s.expression) allExpressions.add(String(s.expression));
       }
     }
   }
@@ -2432,6 +2439,26 @@ export function verifyAiSceneMatchesPrompt(
   const needsCry = promptSteps.some((st) => st.tag === 'cry');
   const needsLaugh = promptSteps.some((st) => st.tag === 'laugh');
   const needsJump = promptSteps.some((st) => st.tag === 'jump');
+
+  const expectedCast = resolveCastMembers(
+    normalizedReq.prompt,
+    normalizedReq.selectedCharacterIds,
+    normalizedReq.existingStageActors
+  );
+  const causalCheck = inspectCausalGraph(normalizedReq.prompt, expectedCast);
+
+  // Reject if Gemini dropped any character mentioned in prompt/cast (e.g. only Boy while ignoring Girl)
+  if (normalizedActors.length < expectedCast.length) {
+    return generateLocalSmartStoryScene(normalizedReq);
+  }
+
+  // Reject if every actor stayed completely frozen in Idle despite non-trivial prompt actions
+  const hasAnyNonIdleAction = Array.from(allActivities).some((act) => act !== 'Idle');
+  const promptHasActions =
+    promptSteps.length > 0 || causalCheck.clauses.some((c) => c.verb !== 'talk');
+  if (promptHasActions && !hasAnyNonIdleAction) {
+    return generateLocalSmartStoryScene(normalizedReq);
+  }
 
   const rawDur =
     typeof aiScene.duration === 'number' && Number.isFinite(aiScene.duration)
@@ -2462,10 +2489,10 @@ export function verifyAiSceneMatchesPrompt(
   if (needsSwim && !allActivities.has('Swim')) {
     return generateLocalSmartStoryScene(normalizedReq);
   }
-  if (needsCry && !allActivities.has('Cry')) {
+  if (needsCry && !(allActivities.has('Cry') || allExpressions.has('Cry'))) {
     return generateLocalSmartStoryScene(normalizedReq);
   }
-  if (needsLaugh && !allActivities.has('Laugh')) {
+  if (needsLaugh && !(allActivities.has('Laugh') || allExpressions.has('Laughing') || allActivities.has('Clap'))) {
     return generateLocalSmartStoryScene(normalizedReq);
   }
   if (needsJump && !allActivities.has('Jump')) {
@@ -2473,13 +2500,22 @@ export function verifyAiSceneMatchesPrompt(
   }
 
   // Enforce Cause-and-Effect physics, role asymmetry, and directional rules
-  const expectedCast = resolveCastMembers(
-    normalizedReq.prompt,
-    normalizedReq.selectedCharacterIds,
-    normalizedReq.existingStageActors
-  );
-  const causalCheck = inspectCausalGraph(normalizedReq.prompt, expectedCast);
-
+  if (causalCheck.needsStopBlock && !(allActivities.has('Stop / Hand-Raise') || allActivities.has('Wave'))) {
+    return generateLocalSmartStoryScene(normalizedReq);
+  }
+  if (causalCheck.needsSlapImpact) {
+    if (!allActivities.has('Fight / Punch') && !allActivities.has('Push')) {
+      return generateLocalSmartStoryScene(normalizedReq);
+    }
+    const targetHurtReaction =
+      allExpressions.has('Surprised') ||
+      allExpressions.has('Scared') ||
+      allExpressions.has('Cry') ||
+      allExpressions.has('Sad');
+    if (!targetHurtReaction) {
+      return generateLocalSmartStoryScene(normalizedReq);
+    }
+  }
   if (causalCheck.needsFallConsequence && !allActivities.has('Fall Down')) {
     return generateLocalSmartStoryScene(normalizedReq);
   }
@@ -2604,7 +2640,7 @@ export async function requestAiDirectedScene(
       })();
 
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 14000);
 
   try {
     const res = await fetch('/api/ai/direct-scene', {
@@ -2751,6 +2787,10 @@ function normalizeStepsArray(
         : fallbackExpression,
       handItem:
         c.handItem !== undefined ? parseAiHandItem(c.handItem) : fallbackHandItem,
+      sfx:
+        typeof c.sfx === 'string' && c.sfx.trim()
+          ? c.sfx.trim().slice(0, 32)
+          : undefined,
       dialogue:
         typeof c.dialogue === 'string' ? c.dialogue.trim().slice(0, 140) : '',
     };
@@ -3096,6 +3136,85 @@ export function buildScene2DFromAiResult(
     seenNames.set(act.name, idx);
     return { ...act, name: `${act.name} ${idx}` };
   });
+
+  // Enforce Mandatory Fresh Road Staging: never allow two non-prop ground characters
+  // to overlap (< 0.145 apart) or float awkwardly at t=0 across scene builds/rebuilds.
+  const groundCharIndices = finalActors
+    .map((act, idx) => ({ act, idx }))
+    .filter(
+      ({ act }) =>
+        act.actorType === 'character' &&
+        !(act.activity === 'Fly' && act.y < 0.58)
+    )
+    .map(({ idx }) => idx);
+
+  if (groundCharIndices.length >= 2) {
+    let hasOverlapOrClip = false;
+    for (let i = 0; i < groundCharIndices.length && !hasOverlapOrClip; i++) {
+      for (let j = i + 1; j < groundCharIndices.length; j++) {
+        const a = finalActors[groundCharIndices[i]];
+        const b = finalActors[groundCharIndices[j]];
+        const dist = Math.abs(a.x - b.x);
+        const bothContactAtZero =
+          (a.activity === 'Hug' || a.activity === 'Fight / Punch') &&
+          (b.activity === 'Hug' || b.activity === 'Fight / Punch') &&
+          dist >= 0.04;
+        if (dist < 0.04 || (!bothContactAtZero && dist < 0.145)) {
+          hasOverlapOrClip = true;
+          break;
+        }
+      }
+    }
+
+    if (hasOverlapOrClip) {
+      const lanesByCount: Record<number, number[]> = {
+        2: [0.22, 0.74],
+        3: [0.18, 0.5, 0.82],
+        4: [0.15, 0.38, 0.62, 0.85],
+      };
+      const n = groundCharIndices.length;
+      const lanes =
+        lanesByCount[n] ||
+        groundCharIndices.map((_, k) =>
+          Number(clamp(0.16 + (k / Math.max(1, n - 1)) * 0.68, 0.14, 0.86).toFixed(3))
+        );
+      groundCharIndices.forEach((actorIdx, slot) => {
+        const act = finalActors[actorIdx];
+        const freshX = lanes[slot] ?? Number(clamp(0.22 + slot * 0.24, 0.14, 0.86).toFixed(3));
+        const freshY = Number(groundY.toFixed(3));
+        const freshFlip = slot >= Math.ceil(n / 2);
+        const updatedSteps = (act.steps || []).map((st, sIdx) => {
+          if (sIdx > 0) return st;
+          const wasStationary = Math.abs(st.toX - st.fromX) <= 0.015;
+          const nextToX = wasStationary ? freshX : st.toX;
+          const nextToY = Math.abs(st.toY - st.fromY) <= 0.015 ? freshY : st.toY;
+          return {
+            ...st,
+            fromX: freshX,
+            fromY: freshY,
+            toX: nextToX,
+            toY: nextToY,
+            flipX: wasStationary ? freshFlip : nextToX < freshX,
+          };
+        });
+        const firstStep = updatedSteps[0];
+        const movesFirst = firstStep
+          ? Math.abs(firstStep.toX - firstStep.fromX) > 0.015 ||
+            Math.abs(firstStep.toY - firstStep.fromY) > 0.015
+          : false;
+        finalActors[actorIdx] = {
+          ...act,
+          x: freshX,
+          y: freshY,
+          flipX: firstStep?.flipX ?? freshFlip,
+          hasMotionPath: movesFirst,
+          moveToX: movesFirst ? firstStep?.toX : undefined,
+          moveToY: movesFirst ? firstStep?.toY : undefined,
+          steps: updatedSteps,
+        };
+      });
+    }
+  }
 
   // Also preserve any unused custom-uploaded sprites from existing stage
   const extraCustomSprites = stagePool.filter(

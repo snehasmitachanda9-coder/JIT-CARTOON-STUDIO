@@ -542,30 +542,32 @@ Strict allowed values:
 - effects (optional array from): day, night, rain, snow, smoke, wind, ice, love, balloons, lightning, fire, confetti, sparkles
 - character kinds (actorType="character"): boy, girl, studentBoy, studentGirl, teacher, teacherFemale, businessman, doctor, nurse, police, farmer, chef, shopkeeper, villagerMan, villagerWoman, kid, baby, grandfather, grandmother, superhero, princess, monster, lion, tiger, dog, cat, cow, horse, elephant, monkey, rabbit, goat, bear, deer, crocodile, snake, peacock, duck, parrot, bird, fish
 - prop kinds (actorType="prop"): table, diningTable, chair, sofa, bed, tv, car, bus, bicycle, motorcycle, boat, villageHut, cityBuilding, tree, flower, phone, laptop, schoolBoard, foodPlate, teaCup, moneyBag, giftBox, football, umbrella, fireCamp
-- activities: Idle, Walk, Run, Talk (Lip-Sync), Sit, Wave, Point, Dance, Jump, Eat, Drink, Sleep, Read Book, Write, Phone Call, Clap, Think, Scared / Shiver, Fight / Punch, Fall Down, Pray / Namaste, Drive, Exercise, Fly, Hug, Push, Swim, Cry, Laugh
+- activities: Idle, Walk, Run, Talk (Lip-Sync), Sit, Wave, Point, Stop / Hand-Raise, Dance, Jump, Eat, Drink, Sleep, Read Book, Write, Phone Call, Clap, Think, Scared / Shiver, Fight / Punch, Fall Down, Pray / Namaste, Drive, Exercise, Fly, Hug, Push, Swim, Cry, Laugh
 - expressions: Happy, Sad, Angry, Laughing, Cry, Surprised, Scared, Love Eyes
 - optional handItem object (when character holds something): { id: one of "none"|"phone"|"umbrella"|"bag"|"book"|"teaCup"|"stick"|"flower"|"mic"|"money"|"gift"|"torch"|"batSword", label: string, scale: 1, rotationDeg: 0 }
 - optional camera object: { preset: "wide"|"closeup"|"panLeftToRight"|"panRightToLeft"|"zoomIn"|"zoomOut", zoom: 1.0..2.0, focusX: 0.1..0.9, focusY: 0.2..0.8, autoFocusSpeaker: boolean }
 - optional cameraShots array: [{ startTime, endTime, preset, zoom, focusX, focusY }] for cinematic multi-shot pacing (e.g. wide shot during walk, closer shot during conversation or climax).
-- Stage coordinate space: x in [0.12, 0.88], y in [0.68, 0.89] (ground level ~0.82-0.86; flying bird/parrot uses y ~0.34, swimming fish/duck uses y ~0.80), scale in [0.82, 1.25], flipX false / facing="right" = facing right, flipX true / facing="left" = facing left.
+- Stage coordinate space & MANDATORY FRESH STAGING: x in [0.12, 0.88], y in [0.68, 0.89] (ground level ~0.82-0.86; flying bird/parrot uses y ~0.34, swimming fish/duck uses y ~0.80), scale in [0.82, 1.25], flipX false / facing="right" = facing right, flipX true / facing="left" = facing left. ALWAYS reset characters at t=0 onto the walkable road with generous horizontal separation (at least ~0.25-0.50 apart, e.g. character 1 at startX~0.20, character 2 at startX~0.76) — NEVER overlap two characters at t=0 and NEVER leave any character frozen in "Idle" when the prompt describes actions!
 - CRITICAL CAUSE-AND-EFFECT STORY & PHYSICS CHOREOGRAPHY RULES:
-  * NEVER treat an asymmetric action prompt (like "boy pushes girl" or "lion chases deer") as symmetric! Always assign distinct roles: Subject (Actor who initiates) vs. Object (Target who receives and reacts).
-  * CONTACT-BEFORE-ACTION RULE: For ANY physical contact action (Push, Slap, Hit, Kick, Trip, Hug, Kiss, Give Item, Help Up), Actor MUST first have a "Walk" or "Run" keyframe closing distance to realistic contact proximity (~0.05 normalized horizontal gap from Target) BEFORE performing the contact pose!
+  * NEVER treat an asymmetric action prompt (like "boy pushes girl" or "girl stops boy and slaps him") as symmetric! Always assign distinct roles: Subject (Actor who initiates) vs. Object (Target who receives and reacts), and populate explicit timeline "steps" for EVERY character mentioned in the prompt!
+  * CONTACT-BEFORE-ACTION RULE: For ANY physical contact action (Stop, Push, Slap, Hit, Kick, Trip, Hug, Kiss, Give Item, Help Up), Actor MUST first have a "Walk" or "Run" keyframe closing distance to realistic contact proximity (~0.05 normalized horizontal gap from Target) BEFORE performing the contact pose!
   * SPATIAL & FACING RULES:
+    - "stops" / "blocks" ("A girl stops a boy on the road"): Target walks along road ("Walk"), Actor steps into Target's path and performs pose="Stop / Hand-Raise" (expression="Angry" or "Sad"), Target halts ("Idle", expression="Surprised") facing Actor!
     - "from behind" / "পিছন থেকে": Target MUST start looking AWAY (facing="right" when to the right of Actor, back turned!) while Actor walks/runs up behind Target (startX~0.18 -> endX~0.56, facing="right") before pushing/hitting!
     - "face to face" / "মুখোমুখি": Characters face opposite directions looking directly at one another.
-    - "chase" / "scared run away" / "পালিয়ে যায়": Target gets expression="Scared", turns AWAY into the SAME facing direction as the chaser, and runs ahead across stage (pose="Run") while Chaser runs behind with expression="Angry"!
+    - "chase" / "scared run away" / "runs away crying": Chaser runs behind with pose="Run", expression="Angry". Runner turns AWAY into the SAME facing direction and sprints ahead with pose="Run" and expression="Cry" (if crying/weeping) or "Scared"!
   * AUTOMATIC CAUSE-AND-EFFECT REACTIONS:
-    - Push / Slap / Hit / Kick / Trip: Actor executes Walk/Run -> Push or Fight / Punch -> Idle (standing!). Target gets knocked back (+0.08..0.12) and IMMEDIATELY enters pose="Fall Down" (lying flat on ground) with expression="Surprised" or "Scared" or "Cry"!
+    - Slap / Hit (when prompt does NOT say falls down): Actor executes Walk -> Fight / Punch (expression="Angry", sfx="SLAP! 💥") -> Idle. Target recoils slightly (+0.055) with pose="Scared / Shiver" and expression="Surprised", then holds expression="Cry" (NEVER smiling "Happy"!). Do NOT make Target Fall Down unless falling down is requested.
+    - Push / Kick / Trip (or Slap + "falls down"): Actor executes Walk/Run -> Push or Fight / Punch -> Idle (standing!). Target gets knocked back (+0.09..0.12) and IMMEDIATELY enters pose="Fall Down" (lying flat 90° on ground) with expression="Surprised" or "Scared" or "Cry"!
     - Help Up / Comfort / Apologize: If Target was pushed/fallen, Actor walks to Target and performs "Wave" or "Pray / Namaste", causing Target to transition from pose="Fall Down" back up to pose="Idle" with expression="Happy"!
-    - Give Flower / Gift / Praise: Actor equips matching handItem, walks to contact distance, performs "Point"/"Wave", and Target celebrates with "Clap" and "Love Eyes"/"Happy"!
+    - Give Flower / Gift / Praise: Actor equips matching handItem, walks to contact distance, performs "Point"/"Wave", and Target smiles happily with "Clap" or "Laugh" and "Love Eyes"/"Laughing"!
     - Joke / Dance / Celebrate: Both actors perform synchronized "Laugh", "Dance", or "Clap"!
   * ROMANCE / MUTUAL AFFECTION ("kiss each other", "hug each other", "চুমু"): Opposite sides -> Walk to center (0.455 & 0.545) -> Hug (expression="Love Eyes", dialogue=""), effects includes "love", duration >= 9s.
   * MUTUAL ATTACK ("attack each other", "fight", "মারামারি"): Opposite sides -> Run to center -> Fight / Punch (expression="Angry"), duration >= 10s.
   * NEVER invent generic filler lines like "Let us take a closer look!" or "Tell me what happens next!". Keep mouths closed and dialogue="" during Walk, Run, Dance, Hug, and Idle unless speech is requested.
 - CRITICAL SEQUENTIAL TIMELINE RULES ("steps" array of independent keyframes on EVERY actor):
   * ALWAYS populate "steps" chronologically spanning [0, duration] with NO gaps and NO teleporting (step[i].startX == step[i-1].endX)!
-  * Each keyframe specifies { startTime, endTime, startX, endX, startY, endY, facing ("right"|"left"), pose, expression, dialogue }.`,
+  * Each keyframe specifies { startTime, endTime, startX, endX, startY, endY, facing ("right"|"left"), pose, expression, dialogue, sfx (optional short impact text like "SLAP! 💥" or "THUD!") }.`,
         config: {
           systemInstruction:
             'You are the AI Cartoon Director for JIT 2D Cartoon Studio. Output crisp, deterministically sequenced 2D cartoon staging JSON obeying cause-and-effect physics, asymmetric Actor->Target choreography, contact-before-action timing, and exact spatial facing rules with zero markdown.',
@@ -650,6 +652,7 @@ Strict allowed values:
                           pose: { type: Type.STRING },
                           expression: { type: Type.STRING },
                           dialogue: { type: Type.STRING },
+                          sfx: { type: Type.STRING },
                         },
                         required: [
                           'startTime',

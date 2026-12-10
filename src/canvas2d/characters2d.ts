@@ -529,6 +529,18 @@ function computeHumanPose(
       pose.rightElbow = -1.15;
       break;
     }
+    case 'Stop / Hand-Raise': {
+      const pulse = Math.sin(t * 4.5) * 0.04;
+      pose.torsoLean = -0.04;
+      pose.headTilt = -0.03;
+      pose.rightShoulder = -1.62 + pulse;
+      pose.rightElbow = -0.68;
+      pose.leftShoulder = 0.22;
+      pose.leftElbow = -0.28;
+      pose.leftHip = -0.09;
+      pose.rightHip = 0.14;
+      break;
+    }
     case 'Idle':
     default:
       break;

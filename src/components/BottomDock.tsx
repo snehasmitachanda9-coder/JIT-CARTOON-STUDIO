@@ -164,6 +164,7 @@ const ACTIVITY_EMOJI: Record<Animation2DState, string> = {
   Swim: '🏊',
   Cry: '😭',
   Laugh: '😂',
+  'Stop / Hand-Raise': '✋',
 };
 
 const ACTIVITY_SHORT_LABEL: Partial<Record<Animation2DState, string>> = {
@@ -173,6 +174,7 @@ const ACTIVITY_SHORT_LABEL: Partial<Record<Animation2DState, string>> = {
   'Fall Down': 'Fall Down (Lying)',
   'Pray / Namaste': 'Namaste',
   Hug: 'Hug / Kiss',
+  'Stop / Hand-Raise': 'Stop Hand',
 };
 
 const EXPRESSION_META: Record<Expression2D, { label: string; emoji: string }> = {

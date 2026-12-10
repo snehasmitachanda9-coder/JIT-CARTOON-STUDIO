@@ -118,7 +118,8 @@ export type Animation2DState =
   | 'Push'
   | 'Swim'
   | 'Cry'
-  | 'Laugh';
+  | 'Laugh'
+  | 'Stop / Hand-Raise';
 
 export type BuiltinHandItemId =
   | 'none'
@@ -433,6 +434,7 @@ export interface ActorStep2D {
   expression?: Expression2D;
   handItem?: ActorHandItem2D | null;
   dialogue?: string;
+  sfx?: string;
 }
 
 export type DialogueLanguage = 'bn' | 'en' | 'hi';
@@ -938,6 +940,7 @@ export const CHARACTER_ANIMATIONS_2D: Animation2DState[] = [
   'Drive',
   'Exercise',
   'Fly',
+  'Stop / Hand-Raise',
 ];
 
 export const PROP_ANIMATIONS_2D: Animation2DState[] = [
