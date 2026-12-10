@@ -747,13 +747,13 @@ Return structured 2D character rig parameters so the character renders cleanly a
   * genderStyle: male | female | neutral
   * ageGroup: baby | kid | teen | adult | elder
   * headShape: round | oval | square | soft
-  * skinColor: hex string (natural skin tone for human OR fur/feather color for animal)
+  * skinColor: hex string (natural skin tone for human OR fur/feather/scale color for animal/monster)
   * hairStyle: short | spiky | parted | curly | long | braids | bun | bob | elderWhite | bald
   * hairColor: hex string
   * facialHair: none | mustache | fullBeard | whiteBeard
-  * headwear: none | cap | policeCap | turban | chefHat | strawHat | nurseCap | crown | fedora
+  * headwear: none | cap | policeCap | turban | chefHat | strawHat | nurseCap | crown | fedora | hijab | helmet | horns | wizardHat
   * eyewear: none | glasses | sunglasses
-  * outfitStyle: casual | tshirtShorts | saree | panjabi | suit | trenchCoat | frock | uniform | doctorCoat | policeUniform | apron | farmer | royalGown | superhero
+  * outfitStyle: casual | tshirtShorts | saree | panjabi | suit | trenchCoat | frock | uniform | doctorCoat | policeUniform | apron | farmer | royalGown | superhero | sherwani | dhotiKurta | armor
   * primaryColor: hex string (main outfit color OR animal coat/feather color requested!)
   * secondaryColor: hex string (pants/undershirt/blouse color)
   * trimColor: hex string (saree border / belt / tie / accent color)
@@ -764,7 +764,11 @@ Return structured 2D character rig parameters so the character renders cleanly a
   * veilStyle: none | ghomta | dupatta (use ghomta for village bride / traditional saree veil)
   * neckwear: none | tie | bowtie | scarf | goldNecklace | stethoscope
   * wrinkles: boolean (true for elder/grandfather/grandmother characters)
-  * eyeShape: round | almond | wise`;
+  * eyeShape: round | almond | wise
+  * hasCape: boolean (true for king, royal, superhero, wizard, knight)
+  * capeColor: hex string (flowing cape color)
+  * hasWings: boolean (true for angel, fairy, dragon, winged monster)
+  * wingColor: hex string`;
 
       const contents = inlineImage
         ? [{ text: promptText }, { inlineData: inlineImage }]
@@ -774,7 +778,7 @@ Return structured 2D character rig parameters so the character renders cleanly a
         contents,
         config: {
           systemInstruction:
-            'You are a character designer for a 2D cartoon studio. Output strictly valid JSON matching the schema so every character looks distinct.',
+            'You are a character designer for a 2D cartoon studio. Output strictly valid JSON matching the schema so every character looks distinct and NEVER defaults to generic templates.',
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
           responseSchema: {
@@ -808,6 +812,10 @@ Return structured 2D character rig parameters so the character renders cleanly a
                   neckwear: { type: Type.STRING },
                   wrinkles: { type: Type.BOOLEAN },
                   eyeShape: { type: Type.STRING },
+                  hasCape: { type: Type.BOOLEAN },
+                  capeColor: { type: Type.STRING },
+                  hasWings: { type: Type.BOOLEAN },
+                  wingColor: { type: Type.STRING },
                 },
                 required: [
                   'genderStyle',
@@ -841,7 +849,7 @@ Return structured 2D character rig parameters so the character renders cleanly a
     }
   });
 
-  // 4b. AI Painted Sprite Generator (Full-body Pixar-style character sprite on clean white backdrop)
+  // 4b. AI 2D Cartoon Model & Prop Sprite Generator (clean 2D vector style on isolated chroma backdrop)
   app.post('/api/ai/create-character-sprite', async (req, res) => {
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
     const rawRefImage =
@@ -864,7 +872,7 @@ Return structured 2D character rig parameters so the character renders cleanly a
     }
 
     if ((!prompt && !inlineImage) || prompt.length > 400) {
-      res.status(400).json({ error: 'Please describe the character in 1 to 400 characters.' });
+      res.status(400).json({ error: 'Please describe the character or prop in 1 to 400 characters.' });
       return;
     }
 
@@ -878,13 +886,88 @@ Return structured 2D character rig parameters so the character renders cleanly a
     }
 
     try {
-      const spriteInstruction = `Create a single full-body 3D Pixar-style cartoon character sprite illustration matching this description${inlineImage ? ' and attached reference photo' : ''}:
-"${prompt || 'Match the character in the reference photo'}"
+      // Step 1: Enrich & translate (Bangla/English -> rich 2D cartoon art-direction + archetype + clean display name)
+      let visualBrief = prompt || 'Match the subject from the attached reference photo';
+      let archetype: 'human' | 'animal' | 'bird' | 'monster' | 'prop' = 'human';
+      let resolvedName = prompt ? prompt.slice(0, 24).trim() : 'AI Sprite';
+      let hasGreenSubject = /\b(green|emerald|lime|dragon|crocodile|frog|snake|tree|forest|parrot|alien|hulk)\b|সবুজ|গাছ|টিয়া|কুমির|সাপ|ড্রাগন/i.test(
+        prompt
+      );
 
-CRITICAL COMPOSITION RULES:
-- Show ONE complete standing full-body character (head to shoes/feet, nothing cropped out), facing slightly three-quarter front-right.
-- Place the character centered on a 100% pure solid flat #FFFFFF white studio background with ZERO scenery, ZERO floor shadow, ZERO text, ZERO borders, and ZERO extra characters.
-- Vibrant Pixar 2.5D shading, expressive face, glossy cartoon eyes, crisp silhouette, clean colors.`;
+      if (prompt) {
+        try {
+          const enrichRes = await withTimeout(
+            generateWithFallback(ai, {
+              contents: `Expand this 2D cartoon character/prop request (English or Bengali) into concrete visual art direction for a 2D vector cartoon illustrator:
+"${prompt}"`,
+              config: {
+                systemInstruction:
+                  'Classify whether the prompt describes a human, animal, bird, monster, or prop (vehicle/object/building), produce a concise display name (<=22 chars), and expand every outfit, crown, turban, hijab, saree, weapon, wings, fur, wheels, and colors into clear English visual details.',
+                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+                responseMimeType: 'application/json',
+                responseSchema: {
+                  type: Type.OBJECT,
+                  properties: {
+                    shortName: { type: Type.STRING },
+                    archetype: { type: Type.STRING },
+                    visualBrief: { type: Type.STRING },
+                    usesGreenColors: { type: Type.BOOLEAN },
+                  },
+                  required: ['shortName', 'archetype', 'visualBrief', 'usesGreenColors'],
+                },
+              },
+            }),
+            8000,
+            'enrich-sprite-prompt'
+          );
+          const meta = JSON.parse((enrichRes.text || '{}').trim()) as {
+            shortName?: string;
+            archetype?: string;
+            visualBrief?: string;
+            usesGreenColors?: boolean;
+          };
+          if (typeof meta.visualBrief === 'string' && meta.visualBrief.trim().length > 8) {
+            visualBrief = meta.visualBrief.trim();
+          }
+          if (typeof meta.shortName === 'string' && meta.shortName.trim()) {
+            resolvedName = meta.shortName.trim().slice(0, 24);
+          }
+          if (
+            meta.archetype === 'human' ||
+            meta.archetype === 'animal' ||
+            meta.archetype === 'bird' ||
+            meta.archetype === 'monster' ||
+            meta.archetype === 'prop'
+          ) {
+            archetype = meta.archetype;
+          }
+          if (typeof meta.usesGreenColors === 'boolean') {
+            hasGreenSubject = hasGreenSubject || meta.usesGreenColors;
+          }
+        } catch {
+          // Continue smoothly using original prompt as visualBrief
+        }
+      }
+
+      // Use #00FF00 chroma green unless subject itself is green (then use #FFFFFF pure white)
+      const backdropDesc = hasGreenSubject
+        ? '100% pure solid flat #FFFFFF pure white studio background'
+        : '100% pure solid flat #00FF00 bright chroma green screen studio background (do NOT use green anywhere on the subject)';
+
+      const poseGuide =
+        archetype === 'prop'
+          ? 'Show ONE complete side-three-quarter view object/vehicle cleanly uncropped from edge to edge.'
+          : archetype === 'animal' || archetype === 'bird'
+            ? 'Show ONE complete full-body cute 2D cartoon animal/bird standing side-three-quarter facing right, all paws/feet/wings completely visible.'
+            : 'Show ONE complete standing full-body 2D cartoon figure from top of head/crown/hat down to shoes/feet (nothing cropped out), facing slightly three-quarter front-right with clear arms, hands, torso, and legs slightly separated for 2D animation.';
+
+      const spriteInstruction = `Create a single clean 2D vector-style cartoon illustration matching:
+"${visualBrief}"${inlineImage ? ' (matching the attached reference photo)' : ''}
+
+ART STYLE & RIGGING COMPLIANCE:
+- Crisp dark ink outlines (#1E293B), smooth cel-shaded flat 2D cartoon colors (NOT photorealistic 3D), expressive cartoon eyes/face, clean silhouette matching a modern 2D animation studio.
+- ${poseGuide}
+- CRITICAL BACKGROUND RULE: Center the subject on a ${backdropDesc} with ZERO scenery, ZERO floor shadow, ZERO reflections, ZERO glow, ZERO gradient, ZERO text, ZERO watermarks, ZERO borders, and ZERO extra items.`;
 
       const contents = inlineImage
         ? { parts: [{ inlineData: inlineImage }, { text: spriteInstruction }] }
@@ -898,7 +981,7 @@ CRITICAL COMPOSITION RULES:
             imageConfig: { aspectRatio: '1:1' },
           },
         }),
-        25000,
+        28000,
         'gemini-2.5-flash-image'
       );
 
@@ -916,8 +999,12 @@ CRITICAL COMPOSITION RULES:
         return;
       }
 
-      const shortName = prompt ? prompt.slice(0, 22) : 'AI Sprite';
-      res.json({ imageDataUrl, name: shortName, source: 'gemini-image' });
+      res.json({
+        imageDataUrl,
+        name: resolvedName,
+        archetype,
+        source: 'gemini-image',
+      });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to paint character sprite';
       res.status(502).json({ error: msg });

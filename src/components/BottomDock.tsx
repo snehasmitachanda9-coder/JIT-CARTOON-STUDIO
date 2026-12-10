@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -59,7 +59,11 @@ import {
   TextStyle2D,
 } from '../types/studio2d';
 import { getBackgroundThumbnailDataUrl } from '../canvas2d/backgrounds2d';
-import { getActor2DThumbnailDataUrl, preloadCustomSpriteImage } from '../canvas2d/characters2d';
+import {
+  drawActorPreviewCanvas,
+  getActor2DThumbnailDataUrl,
+  preloadCustomSpriteImage,
+} from '../canvas2d/characters2d';
 import { computeWalkDurationSec } from '../utils/sceneDuration';
 import { MicRecordingSession, startMicRecording } from '../utils/audioManager';
 import {
@@ -340,11 +344,13 @@ export function BottomDock({
   );
   const [customSpriteName, setCustomSpriteName] = useState<string>('');
   const [aiCharPrompt, setAiCharPrompt] = useState<string>('');
-  const [aiCharMode, setAiCharMode] = useState<AiCharacterMode>('rig');
+  const [aiCharMode, setAiCharMode] = useState<AiCharacterMode>('sprite');
   const [aiRefImage, setAiRefImage] = useState<string | null>(null);
   const [isCreatingAiChar, setIsCreatingAiChar] = useState<boolean>(false);
   const [aiCharError, setAiCharError] = useState<string | null>(null);
+  const [pendingAiModel, setPendingAiModel] = useState<AiCreatedCharacterResult | null>(null);
   const [selectedStepIdx, setSelectedStepIdx] = useState<number>(0);
+  const aiPreviewCanvasRef = useRef<HTMLCanvasElement>(null);
   const bgFileRef = useRef<HTMLInputElement>(null);
   const customCharFileRef = useRef<HTMLInputElement>(null);
   const customPropFileRef = useRef<HTMLInputElement>(null);
@@ -527,24 +533,64 @@ export function BottomDock({
     setAiCharError(null);
   };
 
-  const handleGenerateAiCharacter = async () => {
+  const handleGenerateAiCharacter = async (preferInstantVectorRig = false) => {
     const clean = aiCharPrompt.trim();
     if ((!clean && !aiRefImage) || isCreatingAiChar) return;
     setAiCharError(null);
     setIsCreatingAiChar(true);
     try {
-      const created = await requestAiCreatedCharacter(clean, aiRefImage, aiCharMode);
-      onSpawnAiCharacter(created);
-      setAiCharPrompt('');
-      setAiRefImage(null);
+      const created = await requestAiCreatedCharacter(
+        clean,
+        aiRefImage,
+        aiCharMode,
+        preferInstantVectorRig
+      );
+      if (created.customImageUrl) {
+        preloadCustomSpriteImage(created.customImageUrl);
+      }
+      setPendingAiModel(created);
     } catch (err) {
       setAiCharError(
-        err instanceof Error ? err.message : 'Could not create AI character.'
+        err instanceof Error ? err.message : 'Could not create AI model.'
       );
     } finally {
       setIsCreatingAiChar(false);
     }
   };
+
+  const handleCommitPendingAiModel = () => {
+    if (!pendingAiModel) return;
+    onSpawnAiCharacter(pendingAiModel);
+    setPendingAiModel(null);
+    setAiCharPrompt('');
+    setAiRefImage(null);
+  };
+
+  useEffect(() => {
+    const canvas = aiPreviewCanvasRef.current;
+    if (!canvas || !pendingAiModel) return;
+    const renderPreview = () => {
+      drawActorPreviewCanvas(
+        canvas,
+        {
+          actorType: pendingAiModel.actorType,
+          kind: pendingAiModel.customImageUrl
+            ? 'customSprite'
+            : pendingAiModel.actorType === 'prop'
+              ? pendingAiModel.propKind || 'giftBox'
+              : pendingAiModel.kind,
+          name: pendingAiModel.name,
+          customImageUrl: pendingAiModel.customImageUrl,
+          spriteArchetype: pendingAiModel.spriteArchetype,
+          appearance: pendingAiModel.appearance,
+          accentColor: pendingAiModel.appearance.primaryColor,
+          handItem: pendingAiModel.handItem,
+        },
+        renderPreview
+      );
+    };
+    renderPreview();
+  }, [pendingAiModel]);
 
   const toggleSceneEffect = (effectId: Effect2DId) => {
     const current = scene.effects || [];
@@ -1030,10 +1076,10 @@ export function BottomDock({
                       <div>
                         <div className="text-xs font-bold text-violet-200 flex items-center gap-1.5">
                           <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                          <span>✨ Create Human or Animal Model with AI</span>
+                          <span>✨ Universal AI 2D Character, Animal &amp; Prop Generator</span>
                         </div>
                         <p className="text-[11px] text-slate-400 mt-0.5">
-                          Describe outfit, species (Lion, Elephant, Tiger, Peacock...), colors, OR attach a reference photo!
+                          Describe ANY human, king, bride, dragon, animal, or vehicle (English / Bangla) — generates a cutout 2D sprite or custom 2.5D rig with preview!
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1088,17 +1134,6 @@ export function BottomDock({
                       </span>
                       <button
                         type="button"
-                        onClick={() => setAiCharMode('rig')}
-                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
-                          aiCharMode === 'rig'
-                            ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm'
-                            : 'bg-[#0D1322] text-slate-300 border-white/15 hover:border-violet-400/45'
-                        }`}
-                      >
-                        🎭 Animated 2.5D Rig
-                      </button>
-                      <button
-                        type="button"
                         onClick={() => setAiCharMode('sprite')}
                         className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
                           aiCharMode === 'sprite'
@@ -1108,10 +1143,21 @@ export function BottomDock({
                       >
                         🎨 AI Painted Sprite
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiCharMode('rig')}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                          aiCharMode === 'rig'
+                            ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm'
+                            : 'bg-[#0D1322] text-slate-300 border-white/15 hover:border-violet-400/45'
+                        }`}
+                      >
+                        🎭 Animated 2.5D Rig
+                      </button>
                       <span className="text-[10px] text-slate-400 hidden sm:inline">
-                        {aiCharMode === 'rig'
-                          ? 'Full lip-sync, walk cycle & facial expressions'
-                          : 'Unique illustrated Pixar-style sprite cutout'}
+                        {aiCharMode === 'sprite'
+                          ? 'AI-painted transparent 2D sprite cutout + head-bob & lip-sync rig'
+                          : 'AI Sprite + 2.5D articulated rig (or instant parametric vector rig fallback)'}
                       </span>
                     </div>
 
@@ -1123,23 +1169,23 @@ export function BottomDock({
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault();
-                            void handleGenerateAiCharacter();
+                            void handleGenerateAiCharacter(false);
                           }
                         }}
-                        placeholder="e.g. লাল শাড়ি পরা গ্রাম্য বধূ, কালো স্যুট ও চশমা পরা গোয়েন্দা, or Royal Bengal Tiger..."
+                        placeholder="e.g. Indian King with golden crown and cape, Hijab girl, Green dragon, Red racing car..."
                         maxLength={220}
                         className="flex-1 min-h-[40px] px-3 rounded-xl bg-[#080B12] border border-violet-400/40 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
                       />
                       <button
                         type="button"
                         disabled={isCreatingAiChar || (!aiCharPrompt.trim() && !aiRefImage)}
-                        onClick={() => void handleGenerateAiCharacter()}
+                        onClick={() => void handleGenerateAiCharacter(false)}
                         className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shadow-md"
                       >
                         {isCreatingAiChar ? (
                           <>
                             <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>{aiCharMode === 'sprite' ? 'Painting...' : 'Creating...'}</span>
+                            <span>Generating 2D Model...</span>
                           </>
                         ) : (
                           <>
@@ -1154,6 +1200,78 @@ export function BottomDock({
                       </button>
                     </div>
 
+                    {pendingAiModel && (
+                      <div className="p-2.5 rounded-xl bg-[#0B111E] border border-emerald-400/45 flex flex-col sm:flex-row items-center gap-3 shadow-md">
+                        <canvas
+                          ref={aiPreviewCanvasRef}
+                          width={160}
+                          height={160}
+                          className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl border border-white/15 bg-[#101827] shrink-0"
+                        />
+                        <div className="flex-1 min-w-0 w-full space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="text"
+                              value={pendingAiModel.name}
+                              onChange={(e) =>
+                                setPendingAiModel((prev) =>
+                                  prev ? { ...prev, name: e.target.value } : prev
+                                )
+                              }
+                              maxLength={24}
+                              aria-label="Generated Model Name"
+                              className="h-8 px-2.5 rounded-lg bg-[#080B12] border border-white/15 text-xs font-bold text-amber-200 focus:outline-none focus:border-amber-400 w-44 sm:w-52"
+                            />
+                            <span className="px-2 py-0.5 rounded-md bg-violet-500/20 border border-violet-400/35 text-[10px] font-bold text-violet-200">
+                              {pendingAiModel.source === 'gemini-image'
+                                ? 'AI 2D Sprite + 2.5D Rig'
+                                : pendingAiModel.source === 'gemini'
+                                  ? 'Gemini 2.5D Rig'
+                                  : 'Parametric 2.5D Rig'}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleCommitPendingAiModel}
+                              className="min-h-[34px] px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>✓ Add to Scene</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isCreatingAiChar}
+                              onClick={() => void handleGenerateAiCharacter(false)}
+                              className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#1A2438] hover:bg-[#24324D] border border-white/15 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5 text-amber-300" />
+                              <span>↻ Regenerate</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isCreatingAiChar}
+                              onClick={() =>
+                                void handleGenerateAiCharacter(!pendingAiModel.customImageUrl ? false : true)
+                              }
+                              className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/40 text-violet-200 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              {pendingAiModel.customImageUrl
+                                ? '🎭 Try Vector Rig'
+                                : '🎨 Try AI Sprite'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPendingAiModel(null)}
+                              className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/35 text-rose-200 text-[11px] font-semibold cursor-pointer"
+                            >
+                              Discard
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     {aiCharError && (
                       <div className="text-[11px] text-rose-300 bg-rose-500/15 border border-rose-400/35 px-2.5 py-1.5 rounded-lg">
                         {aiCharError}
@@ -1165,11 +1283,12 @@ export function BottomDock({
                         Try:
                       </span>
                       {[
+                        'Indian King with golden crown and cape',
                         'লাল শাড়ি পরা গ্রাম্য বধূ',
                         'সাদা দাড়িওয়ালা দাদু লাঠি হাতে',
-                        'কালো স্যুট ও চশমা পরা গোয়েন্দা',
-                        'Royal Bengal Tiger',
-                        'বড় ধূসর হাতি',
+                        'Green flying dragon with horns',
+                        'Hijab girl in purple dress',
+                        'Red racing car',
                       ].map((sample) => (
                         <button
                           key={sample}

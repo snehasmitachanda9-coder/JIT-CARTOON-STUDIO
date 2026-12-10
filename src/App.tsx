@@ -1101,19 +1101,29 @@ export function App() {
       if (created.customImageUrl) {
         preloadCustomSpriteImage(created.customImageUrl);
       }
+      const actorType: 'character' | 'prop' = created.actorType || 'character';
+      const actorKind = created.customImageUrl
+        ? 'customSprite'
+        : actorType === 'prop'
+          ? created.propKind || 'giftBox'
+          : created.kind;
+
       const actor = makeActor(
-        'character',
-        created.customImageUrl ? 'customSprite' : created.kind,
+        actorType,
+        actorKind,
         x,
         y,
         activeScene.duration,
         {
           name: created.name,
+          spriteArchetype: created.spriteArchetype,
           ...(created.customImageUrl
             ? { customImageUrl: created.customImageUrl }
-            : { appearance: created.appearance }),
+            : actorType === 'character'
+              ? { appearance: created.appearance }
+              : {}),
           accentColor: created.appearance.primaryColor,
-          handItem: created.handItem,
+          handItem: actorType === 'character' ? created.handItem : null,
           activity: 'Idle',
         }
       );
@@ -1128,8 +1138,10 @@ export function App() {
       handleSetActiveTab('action');
       pushNotice(
         created.customImageUrl
-          ? `Created AI Sprite "${created.name}"`
-          : `Created AI Character "${created.name}"`
+          ? `Added AI 2D Sprite "${created.name}"`
+          : actorType === 'prop'
+            ? `Added AI Prop "${created.name}"`
+            : `Added AI Character "${created.name}"`
       );
     },
     [activeScene, commitScenes, handleSetActiveTab, pushNotice]

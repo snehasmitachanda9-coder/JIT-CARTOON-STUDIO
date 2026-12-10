@@ -19,6 +19,7 @@ import {
   RigVeilStyle,
   SceneActor2D,
   SPEECH_FONT_META,
+  SpriteArchetype2D,
   TextStyle2D,
 } from '../types/studio2d';
 import { drawDetailedAnimal2D, isAnimalKind } from './animals2d';
@@ -568,6 +569,9 @@ interface CharacterRigTraits {
   outfitStyle: RigOutfitStyle;
   shorts?: boolean;
   hasCape?: boolean;
+  capeColor?: string;
+  hasWings?: boolean;
+  wingColor?: string;
   bindi?: boolean;
   eyelashes?: boolean;
   bodyBuild?: RigBodyBuild;
@@ -1115,7 +1119,12 @@ function getCharacterTraits(
     wrinkles: appearance.wrinkles ?? (appearance.ageGroup === 'elder' ? true : base.wrinkles),
     eyeShape: appearance.eyeShape ?? base.eyeShape,
     shorts: appearance.outfitStyle === 'tshirtShorts' && appearance.ageGroup === 'kid',
-    hasCape: appearance.outfitStyle === 'superhero',
+    hasCape:
+      appearance.hasCape ??
+      (appearance.outfitStyle === 'superhero' || appearance.outfitStyle === 'royalGown'),
+    capeColor: appearance.capeColor || appearance.trimColor || base.trim,
+    hasWings: appearance.hasWings,
+    wingColor: appearance.wingColor || appearance.trimColor || '#F8FAFC',
   };
 }
 
@@ -1750,14 +1759,15 @@ function drawHairAndHeadgear2D(
     ctx.lineWidth = outlineW;
   }
 
-  // Monster horns preserved cleanly
-  if (kind === 'monster') {
-    ctx.fillStyle = makeSphereGrad(ctx, 0, -headR, headR * 0.5, '#FACC15');
+  // Monster / Demon Horns (from kind === 'monster' OR explicit headwear === 'horns')
+  if (kind === 'monster' || tr.headwear === 'horns') {
+    const hornHex = kind === 'monster' ? '#FACC15' : tr.trim || '#F59E0B';
+    ctx.fillStyle = makeSphereGrad(ctx, 0, -headR, headR * 0.55, hornHex);
     for (const sx of [-1, 1]) {
       ctx.beginPath();
       ctx.moveTo(sx * headR * 0.42, -headR * 0.78);
-      ctx.lineTo(sx * headR * 0.75, -headR * 1.42);
-      ctx.lineTo(sx * headR * 0.78, -headR * 0.68);
+      ctx.quadraticCurveTo(sx * headR * 0.92, -headR * 1.15, sx * headR * 0.72, -headR * 1.5);
+      ctx.quadraticCurveTo(sx * headR * 0.62, -headR * 1.0, sx * headR * 0.78, -headR * 0.68);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
@@ -1767,7 +1777,7 @@ function drawHairAndHeadgear2D(
   // Headwear Layer (2.5D shaded)
   const hw = tr.headwear;
   if (hw === 'policeCap') {
-    ctx.fillStyle = makeCylinderGrad(ctx, -headR, 0, headR, 0, '#1E3A8A');
+    ctx.fillStyle = makeCylinderGrad(ctx, -headR, 0, headR, 0, tr.shirt || '#1E3A8A');
     ctx.beginPath();
     ctx.roundRect(-headR * 1.02, -headR * 1.25, headR * 2.04, headR * 0.58, headR * 0.22);
     ctx.fill();
@@ -1777,7 +1787,7 @@ function drawHairAndHeadgear2D(
     ctx.ellipse(headR * 0.35, -headR * 0.68, headR * 0.92, headR * 0.16, 0.06, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#FACC15';
+    ctx.fillStyle = tr.trim || '#FACC15';
     ctx.beginPath();
     ctx.arc(headR * 0.15, -headR * 0.96, headR * 0.16, 0, Math.PI * 2);
     ctx.fill();
@@ -1795,16 +1805,87 @@ function drawHairAndHeadgear2D(
     ctx.fillStyle = tr.trim || '#F59E0B';
     ctx.fillRect(-headR * 0.73, -headR * 0.92, headR * 1.46, headR * 0.14);
   } else if (hw === 'turban') {
-    ctx.fillStyle = makeSphereGrad(ctx, 0, -headR * 0.9, headR * 0.9, tr.trim || '#F59E0B');
+    const turbHex = tr.trim || '#F59E0B';
+    ctx.fillStyle = makeSphereGrad(ctx, 0, -headR * 0.9, headR * 0.95, turbHex);
     ctx.beginPath();
-    ctx.arc(-headR * 0.25, -headR * 0.88, headR * 0.74, 0, Math.PI * 2);
-    ctx.arc(headR * 0.28, -headR * 0.88, headR * 0.72, 0, Math.PI * 2);
+    ctx.arc(-headR * 0.28, -headR * 0.88, headR * 0.78, 0, Math.PI * 2);
+    ctx.arc(headR * 0.3, -headR * 0.88, headR * 0.74, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = tr.shirt;
+    // Pleated diagonal fold lines + royal Kalgi crest jewel
+    ctx.strokeStyle = shadeHexColor(turbHex, -0.35);
+    ctx.lineWidth = Math.max(1.2, outlineW * 0.65);
     ctx.beginPath();
-    ctx.arc(headR * 0.12, -headR * 1.0, headR * 0.14, 0, Math.PI * 2);
+    ctx.arc(0, -headR * 0.95, headR * 0.7, Math.PI * 1.05, Math.PI * 1.9);
+    ctx.stroke();
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = outlineW;
+    ctx.fillStyle = '#FDE047';
+    ctx.beginPath();
+    ctx.ellipse(headR * 0.18, -headR * 1.32, headR * 0.11, headR * 0.26, 0.18, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#E11D48';
+    ctx.beginPath();
+    ctx.arc(headR * 0.14, -headR * 1.02, headR * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (hw === 'hijab') {
+    // Smooth draped head scarf framing face & neck cleanly
+    const hijabColor = tr.shirt || '#EC4899';
+    ctx.fillStyle = makeSphereGrad(ctx, -headR * 0.1, -headR * 0.2, headR * 1.25, hijabColor, 0.2, 0.22);
+    ctx.beginPath();
+    ctx.arc(0, -headR * 0.16, headR * 1.15, Math.PI * 0.84, Math.PI * 2.12);
+    ctx.quadraticCurveTo(headR * 0.76, -headR * 0.78, -headR * 0.56, -headR * 0.32);
+    ctx.quadraticCurveTo(-headR * 1.08, headR * 0.48, -headR * 1.1, headR * 1.18);
+    ctx.lineTo(headR * 0.42, headR * 1.18);
+    ctx.quadraticCurveTo(headR * 0.85, headR * 0.85, headR * 0.88, headR * 0.38);
+    ctx.quadraticCurveTo(headR * 0.18, headR * 0.85, -headR * 0.65, headR * 0.78);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Delicate golden border along forehead fold
+    ctx.strokeStyle = tr.trim || '#FDE047';
+    ctx.lineWidth = Math.max(1.6, headR * 0.075);
+    ctx.beginPath();
+    ctx.arc(0, -headR * 0.16, headR * 1.1, Math.PI * 1.06, Math.PI * 1.94);
+    ctx.stroke();
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = outlineW;
+  } else if (hw === 'helmet') {
+    const helmHex = tr.shirt && tr.shirt !== '#1E293B' ? tr.shirt : '#94A3B8';
+    ctx.fillStyle = makeCylinderGrad(ctx, -headR * 1.1, 0, headR * 1.1, 0, helmHex);
+    ctx.beginPath();
+    ctx.arc(0, -headR * 0.22, headR * 1.14, Math.PI * 0.9, Math.PI * 2.1);
+    ctx.lineTo(headR * 1.05, headR * 0.22);
+    ctx.lineTo(headR * 0.7, -headR * 0.16);
+    ctx.lineTo(-headR * 0.75, -headR * 0.16);
+    ctx.lineTo(-headR * 1.08, headR * 0.26);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Visor crest & shine
+    ctx.fillStyle = tr.trim || '#FACC15';
+    ctx.beginPath();
+    ctx.roundRect(-headR * 0.16, -headR * 1.44, headR * 0.32, headR * 0.38, 4);
+    ctx.fill();
+    ctx.stroke();
+  } else if (hw === 'wizardHat') {
+    const wizHex = tr.shirt || '#4C1D95';
+    ctx.fillStyle = makeSphereGrad(ctx, 0, -headR * 1.0, headR * 1.2, wizHex);
+    ctx.beginPath();
+    ctx.ellipse(0, -headR * 0.72, headR * 1.56, headR * 0.24, -0.05, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-headR * 0.82, -headR * 0.76);
+    ctx.quadraticCurveTo(-headR * 0.25, -headR * 1.85, headR * 0.28, -headR * 2.25);
+    ctx.quadraticCurveTo(headR * 0.45, -headR * 1.35, headR * 0.82, -headR * 0.76);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = tr.trim || '#FACC15';
+    ctx.fillRect(-headR * 0.82, -headR * 0.9, headR * 1.64, headR * 0.14);
   } else if (hw === 'chefHat') {
     ctx.fillStyle = makeSphereGrad(ctx, 0, -headR * 1.4, headR * 0.8, '#FFFFFF', 0.05, 0.14);
     ctx.beginPath();
@@ -1837,22 +1918,29 @@ function drawHairAndHeadgear2D(
     ctx.fillRect(-headR * 0.08, -headR * 1.28, headR * 0.16, headR * 0.34);
     ctx.fillRect(-headR * 0.17, -headR * 1.19, headR * 0.34, headR * 0.16);
   } else if (hw === 'crown') {
-    ctx.fillStyle = makeCylinderGrad(ctx, -headR * 0.5, 0, headR * 0.5, 0, '#FACC15', 0.32, 0.22);
+    ctx.fillStyle = makeCylinderGrad(ctx, -headR * 0.65, 0, headR * 0.65, 0, '#FACC15', 0.32, 0.22);
     ctx.beginPath();
-    ctx.moveTo(-headR * 0.48, -headR * 0.92);
-    ctx.lineTo(-headR * 0.32, -headR * 1.42);
-    ctx.lineTo(-headR * 0.08, -headR * 1.12);
-    ctx.lineTo(headR * 0.12, -headR * 1.5);
-    ctx.lineTo(headR * 0.3, -headR * 1.12);
-    ctx.lineTo(headR * 0.52, -headR * 1.38);
-    ctx.lineTo(headR * 0.48, -headR * 0.92);
+    ctx.moveTo(-headR * 0.62, -headR * 0.88);
+    ctx.lineTo(-headR * 0.52, -headR * 1.48);
+    ctx.lineTo(-headR * 0.2, -headR * 1.15);
+    ctx.lineTo(0, -headR * 1.62);
+    ctx.lineTo(headR * 0.2, -headR * 1.15);
+    ctx.lineTo(headR * 0.54, -headR * 1.48);
+    ctx.lineTo(headR * 0.62, -headR * 0.88);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#E11D48';
-    ctx.beginPath();
-    ctx.arc(headR * 0.1, -headR * 1.1, headR * 0.08, 0, Math.PI * 2);
-    ctx.fill();
+    // Three jeweled crown gems (Ruby, Sapphire, Emerald)
+    for (const [gx, gy, gColor] of [
+      [-headR * 0.26, -headR * 1.05, '#2563EB'],
+      [0, -headR * 1.12, '#E11D48'],
+      [headR * 0.28, -headR * 1.05, '#16A34A'],
+    ] as const) {
+      ctx.fillStyle = gColor;
+      ctx.beginPath();
+      ctx.arc(gx, gy, headR * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+    }
   } else if (hw === 'cap') {
     ctx.fillStyle = makeSphereGrad(ctx, 0, -headR * 0.6, headR, tr.shirt || '#22C55E');
     ctx.beginPath();
@@ -2176,13 +2264,38 @@ function drawHuman2D(
   );
   ctx.restore();
 
-  // Superhero Cape
+  // Optional Wings (Fairy / Angel / Dragon / Fantasy)
+  if (tr.hasWings) {
+    ctx.save();
+    ctx.translate(0, hipY - torsoH * 0.75);
+    ctx.rotate(pose.torsoLean);
+    const flap = Math.sin(options.poseTime * 7) * 0.24;
+    ctx.fillStyle = tr.wingColor || '#E0F2FE';
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = outlineW;
+    for (const sx of [-1, 1]) {
+      ctx.save();
+      ctx.scale(sx, 1);
+      ctx.rotate(flap);
+      ctx.beginPath();
+      ctx.moveTo(torsoW * 0.25, 0);
+      ctx.quadraticCurveTo(torsoW * 1.55, -torsoH * 0.75, torsoW * 1.3, torsoH * 0.12);
+      ctx.quadraticCurveTo(torsoW * 0.95, torsoH * 0.4, torsoW * 0.25, torsoH * 0.25);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // Royal / Superhero / Wizard Cape
   if (tr.hasCape) {
     ctx.save();
     ctx.translate(0, hipY);
     ctx.rotate(pose.torsoLean);
     const flutter = Math.sin(options.poseTime * 5) * torsoW * 0.14;
-    ctx.fillStyle = tr.trim || '#FACC15';
+    ctx.fillStyle = tr.capeColor || tr.trim || '#FACC15';
     ctx.strokeStyle = '#1E293B';
     ctx.lineWidth = outlineW;
     ctx.beginPath();
@@ -2402,6 +2515,72 @@ function drawHuman2D(
     ctx.arc(-torsoW * 0.24, -torsoH * 0.56, torsoW * 0.045, 0, Math.PI * 2);
     ctx.arc(torsoW * 0.24, -torsoH * 0.56, torsoW * 0.045, 0, Math.PI * 2);
     ctx.fill();
+  } else if (tr.outfitStyle === 'sherwani') {
+    // Royal embroidered Sherwani coat + golden buttons + royal sash
+    ctx.fillStyle = makeCylinderGrad(ctx, -torsoW * 0.54, 0, torsoW * 0.54, 0, tr.shirt);
+    ctx.beginPath();
+    ctx.moveTo(-torsoW * 0.5, -torsoH * 0.22);
+    ctx.lineTo(-torsoW * 0.62, torsoH * 0.62);
+    ctx.lineTo(torsoW * 0.62, torsoH * 0.62);
+    ctx.lineTo(torsoW * 0.5, -torsoH * 0.22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // High Mandarin collar & golden placket
+    ctx.fillStyle = tr.trim || '#FACC15';
+    ctx.fillRect(-torsoW * 0.24, -torsoH * 1.0, torsoW * 0.48, torsoH * 0.1);
+    ctx.fillRect(torsoW * 0.01, -torsoH * 0.9, torsoW * 0.08, torsoH * 1.48);
+    for (const by of [-torsoH * 0.78, -torsoH * 0.6, -torsoH * 0.42, -torsoH * 0.24]) {
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      ctx.arc(torsoW * 0.05, by, torsoW * 0.05, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Royal diagonal stole sash
+    ctx.fillStyle = tr.trim || '#FACC15';
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(-torsoW * 0.48, -torsoH * 0.94);
+    ctx.lineTo(torsoW * 0.48, torsoH * 0.08);
+    ctx.lineTo(torsoW * 0.48, torsoH * 0.24);
+    ctx.lineTo(-torsoW * 0.48, -torsoH * 0.74);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  } else if (tr.outfitStyle === 'dhotiKurta') {
+    // Traditional Kurta top + pleated draped Dhoti lower wrap
+    ctx.fillStyle = makeCylinderGrad(ctx, -torsoW * 0.5, 0, torsoW * 0.5, 0, tr.shirt);
+    ctx.beginPath();
+    ctx.roundRect(-torsoW * 0.5, -torsoH * 0.2, torsoW, torsoH * 0.45, torsoW * 0.14);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = makeCylinderGrad(ctx, -torsoW * 0.58, 0, torsoW * 0.58, 0, tr.pants || '#F8FAFC');
+    ctx.beginPath();
+    ctx.moveTo(-torsoW * 0.46, torsoH * 0.06);
+    ctx.lineTo(-torsoW * 0.62, torsoH * 0.72);
+    ctx.lineTo(torsoW * 0.62, torsoH * 0.72);
+    ctx.lineTo(torsoW * 0.46, torsoH * 0.06);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = tr.trim || '#D97706';
+    ctx.fillRect(-torsoW * 0.58, torsoH * 0.6, torsoW * 1.16, torsoH * 0.09);
+  } else if (tr.outfitStyle === 'armor') {
+    // Knight / Soldier metallic chestplate & shoulder pauldrons
+    ctx.fillStyle = makeCylinderGrad(ctx, -torsoW * 0.55, 0, torsoW * 0.55, 0, tr.shirt || '#94A3B8');
+    ctx.beginPath();
+    ctx.roundRect(-torsoW * 0.52, -torsoH * 0.92, torsoW * 1.04, torsoH * 0.85, 8);
+    ctx.fill();
+    ctx.stroke();
+    for (const sx of [-1, 1]) {
+      ctx.fillStyle = tr.trim || '#FACC15';
+      ctx.beginPath();
+      ctx.arc(sx * torsoW * 0.46, -torsoH * 0.84, torsoW * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = tr.trim || '#FACC15';
+    ctx.fillRect(-torsoW * 0.48, -torsoH * 0.16, torsoW * 0.96, torsoH * 0.12);
   }
 
   // Optional Neckwear Accessories (Gold Necklace / Bowtie / Scarf)
@@ -2703,65 +2882,164 @@ function drawCustomSprite2D(
   H: number,
   activity: Animation2DState,
   t: number,
-  onReady?: () => void
+  options?: {
+    lipOpen?: number;
+    expression?: Expression2D;
+    spriteArchetype?: SpriteArchetype2D;
+    onReady?: () => void;
+  }
 ): { w: number; h: number } {
+  const lipOpen = options?.lipOpen ?? 0;
+  const archetype = options?.spriteArchetype;
   let dx = 0;
   let dy = 0;
   let rot = 0;
   let scaleY = 1;
   let scaleX = 1;
+  let headBobY = 0;
+  let headTilt = 0;
 
   if (activity === 'Walk') {
-    dy = -Math.abs(Math.sin(t * 6)) * H * 0.05;
-    rot = Math.sin(t * 6) * 0.05;
+    dy = -Math.abs(Math.sin(t * 6.5)) * H * 0.055;
+    rot = Math.sin(t * 6.5) * 0.048;
+    headBobY = -Math.abs(Math.cos(t * 6.5)) * H * 0.015;
+    headTilt = -Math.sin(t * 6.5) * 0.035;
   } else if (activity === 'Run') {
-    dy = -Math.abs(Math.sin(t * 10)) * H * 0.09;
-    rot = 0.1 + Math.sin(t * 10) * 0.08;
+    dy = -Math.abs(Math.sin(t * 10.5)) * H * 0.095;
+    rot = 0.09 + Math.sin(t * 10.5) * 0.075;
+    headBobY = -Math.abs(Math.cos(t * 10.5)) * H * 0.022;
   } else if (activity === 'Fight / Punch') {
     const strike = Math.max(0, Math.sin(t * 15.7));
-    dx = strike * H * 0.09;
-    dy = -strike * H * 0.05;
+    dx = strike * H * 0.095;
+    dy = -strike * H * 0.055;
     rot = 0.14 * strike;
+    headTilt = -0.06 * strike;
   } else if (activity === 'Jump') {
     dy = -Math.sin(((t * 2.2) % 1) * Math.PI) * H * 0.25;
   } else if (activity === 'Dance' || activity === 'Exercise' || activity === 'Clap') {
     dy = -Math.abs(Math.sin(t * 6.5)) * H * 0.08;
     rot = Math.sin(t * 6.5) * 0.1;
-  } else if (activity === 'Talk (Lip-Sync)') {
-    scaleY = 1 + Math.sin(t * 14) * 0.04;
-    scaleX = 1 - Math.sin(t * 14) * 0.03;
+    headTilt = Math.sin(t * 6.5) * 0.08;
+  } else if (activity === 'Talk (Lip-Sync)' || lipOpen > 0.1) {
+    headBobY = -Math.abs(Math.sin(t * 8.5)) * H * 0.012;
+    headTilt = Math.sin(t * 4.2) * 0.045;
+    scaleY = 1 + Math.sin(t * 14) * 0.025;
+    scaleX = 1 - Math.sin(t * 14) * 0.018;
   } else if (activity === 'Fly' || activity === 'Swim') {
     dy = -H * 0.15 + Math.sin(t * 4) * H * 0.06;
     rot = activity === 'Swim' ? Math.PI * 0.35 : 0.12;
-  } else if (activity === 'Hug' || activity === 'Push') {
-    rot = 0.16 + Math.sin(t * 5) * 0.05;
+  } else if (activity === 'Hug' || activity === 'Push' || activity === 'Stop / Hand-Raise') {
+    rot = activity === 'Stop / Hand-Raise' ? -0.04 : 0.14 + Math.sin(t * 5) * 0.04;
+    headTilt = 0.03;
   } else if (activity === 'Sleep' || activity === 'Fall Down') {
-    rot = Math.PI * 0.45;
+    rot = Math.PI * 0.47;
+    dy = H * 0.02;
   } else if (activity === 'Scared / Shiver' || activity === 'Cry') {
     rot = Math.sin(t * 28) * 0.05;
+    headTilt = 0.08;
   } else if (activity === 'Laugh') {
     dy = -Math.abs(Math.sin(t * 9)) * H * 0.06;
     rot = -0.05;
+    headTilt = -0.07;
   } else {
-    scaleY = 1 + Math.sin(t * 2.4) * 0.018;
+    scaleY = 1 + Math.sin(t * 2.4) * 0.015;
+    headBobY = Math.sin(t * 2.4) * H * 0.008;
   }
 
-  const img = preloadCustomSpriteImage(url, onReady);
+  const img = preloadCustomSpriteImage(url, options?.onReady);
   ctx.save();
   ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
   ctx.beginPath();
-  ctx.ellipse(dx * 0.7, 0, H * 0.36, H * 0.045, 0, 0, Math.PI * 2);
+  if (activity === 'Fall Down' || activity === 'Sleep') {
+    ctx.ellipse(H * 0.36, 0, H * 0.44, H * 0.06, 0, 0, Math.PI * 2);
+  } else {
+    ctx.ellipse(dx * 0.7, 0, H * 0.36, H * 0.045, 0, 0, Math.PI * 2);
+  }
   ctx.fill();
 
   ctx.translate(dx, dy);
-  ctx.rotate(rot);
+  if (activity === 'Fall Down' || activity === 'Sleep') {
+    ctx.translate(0, -H * 0.1);
+    ctx.rotate(rot);
+    ctx.translate(0, H * 0.1);
+  } else {
+    ctx.rotate(rot);
+  }
   ctx.scale(scaleX, scaleY);
 
   if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
     const aspect = img.naturalWidth / img.naturalHeight;
     const drawH = H * 0.96;
     const drawW = Math.min(H * 1.4, drawH * aspect);
-    ctx.drawImage(img, -drawW / 2, -drawH, drawW, drawH);
+
+    // Humanoid sprites get articulated 2-bone upper-head / lower-body pivot + strict lip-sync mouth overlay!
+    const isHumanoidSprite =
+      archetype === 'human' ||
+      archetype === 'monster' ||
+      (archetype === undefined && aspect <= 1.05);
+
+    if (isHumanoidSprite && activity !== 'Fall Down' && activity !== 'Sleep') {
+      const splitRatio = 0.34;
+      const srcSplitY = img.naturalHeight * splitRatio;
+      const dstSplitY = -drawH * (1 - splitRatio);
+
+      // Lower Body / Torso / Legs pivot
+      ctx.drawImage(
+        img,
+        0,
+        srcSplitY,
+        img.naturalWidth,
+        img.naturalHeight * (1 - splitRatio),
+        -drawW / 2,
+        dstSplitY,
+        drawW,
+        drawH * (1 - splitRatio)
+      );
+
+      // Articulated Head Pivot with headBobY + headTilt
+      ctx.save();
+      ctx.translate(0, dstSplitY + headBobY);
+      ctx.rotate(headTilt);
+      ctx.drawImage(
+        img,
+        0,
+        0,
+        img.naturalWidth,
+        srcSplitY * 1.08,
+        -drawW / 2,
+        -drawH * splitRatio,
+        drawW,
+        drawH * splitRatio * 1.08
+      );
+
+      // Dynamic Lip-Sync Mouth Overlay strictly ONLY when speaking (lipOpen > 0.12)
+      const mouthAmt = Math.max(0, Math.min(1, lipOpen));
+      if (mouthAmt > 0.12) {
+        const mx = drawW * 0.04;
+        const my = -drawH * 0.11;
+        const mw = Math.max(3, drawW * (0.048 + mouthAmt * 0.025));
+        const mh = Math.max(2, drawH * (0.012 + mouthAmt * 0.026));
+        ctx.fillStyle = '#7F1D1D';
+        ctx.strokeStyle = '#1E293B';
+        ctx.lineWidth = Math.max(1.2, drawH * 0.008);
+        ctx.beginPath();
+        ctx.ellipse(mx, my, mw, mh, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FB7185';
+        ctx.beginPath();
+        ctx.ellipse(mx, my + mh * 0.42, mw * 0.6, mh * 0.35, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else {
+      // Unified bounce/tilt rig for quadruped animals, birds, and custom props/vehicles
+      ctx.save();
+      ctx.translate(0, headBobY * 0.7);
+      ctx.drawImage(img, -drawW / 2, -drawH, drawW, drawH);
+      ctx.restore();
+    }
+
     ctx.restore();
     return { w: drawW, h: drawH };
   }
@@ -3518,7 +3796,12 @@ export function drawActor2D(
       unitH,
       options.activity,
       options.poseTime,
-      options.onCustomImageReady
+      {
+        lipOpen: options.lipOpen,
+        expression: options.expression,
+        spriteArchetype: actor.spriteArchetype ?? actor.appearance?.spriteArchetype,
+        onReady: options.onCustomImageReady,
+      }
     );
     visualWidth = dim.w;
     visualHeight = dim.h;
@@ -3688,4 +3971,65 @@ export function getActor2DThumbnailDataUrl(
   const url = canvas.toDataURL('image/png');
   actorThumbCache.set(key, url);
   return url;
+}
+
+export function drawActorPreviewCanvas(
+  canvas: HTMLCanvasElement,
+  actor: Pick<
+    SceneActor2D,
+    'actorType' | 'kind' | 'name' | 'customImageUrl' | 'spriteArchetype' | 'appearance' | 'accentColor' | 'handItem'
+  >,
+  onCustomImageReady?: () => void
+): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle transparency checkerboard background
+  const sq = 12;
+  for (let y = 0; y < h; y += sq) {
+    for (let x = 0; x < w; x += sq) {
+      ctx.fillStyle = ((x / sq + y / sq) & 1) === 0 ? '#182235' : '#101827';
+      ctx.fillRect(x, y, sq, sq);
+    }
+  }
+
+  const stub: SceneActor2D = {
+    id: 'preview',
+    actorType: actor.actorType,
+    kind: actor.kind,
+    name: actor.name,
+    customImageUrl: actor.customImageUrl,
+    spriteArchetype: actor.spriteArchetype,
+    appearance: actor.appearance,
+    x: 0.5,
+    y: 0.88,
+    scale:
+      actor.actorType === 'character' && isAnimalKind(actor.kind as Character2DKind)
+        ? 0.96
+        : 1.12,
+    flipX: false,
+    expression: 'Happy',
+    activity: actor.actorType === 'character' ? 'Wave' : 'Idle',
+    speed: 1,
+    handItem: actor.handItem ?? null,
+    dialogue: '',
+    accentColor: actor.accentColor,
+    startTime: 0,
+    endTime: 6,
+  };
+
+  drawActor2D(ctx, stub, w * 0.5, h * 0.88, w * 1.45, h * 1.45, false, {
+    activity: stub.activity,
+    expression: 'Happy',
+    poseTime: 0.35,
+    blinkClosed: false,
+    lipOpen: 0,
+    showBubble: false,
+    dialogueText: '',
+    handItem: actor.handItem ?? null,
+    onCustomImageReady,
+  });
 }
