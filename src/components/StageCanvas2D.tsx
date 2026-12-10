@@ -21,6 +21,8 @@ import {
 } from '../canvas2d/stageRenderer';
 import { preloadCustomBackgroundImage } from '../canvas2d/backgrounds2d';
 import { preloadCustomSpriteImage } from '../canvas2d/characters2d';
+import { StudioAudioManager } from '../utils/audioManager';
+import { startMp4ProjectExport } from '../utils/mp4Exporter';
 
 export type WalkPathStep = 'start' | 'end' | null;
 
@@ -31,13 +33,7 @@ export interface StageCanvas2DHandle {
     totalDuration: number;
     aspectRatio: AspectRatioMode;
     projectName: string;
-    audioStream: MediaStream | null;
-    onStoryAudioCue: (sceneIndex: number, scene: Scene2D) => void;
-    onStoryTimeTick?: (
-      sceneIndex: number,
-      scene: Scene2D,
-      sceneLocalTime: number
-    ) => string | null;
+    audioManager?: StudioAudioManager | null;
     onProgress: (p: ExportProgress) => void;
   }) => { cancel: () => void };
 }
@@ -76,12 +72,6 @@ function getRatioCssAspect(ratio: AspectRatioMode): number {
   if (ratio === '9:16') return 9 / 16;
   if (ratio === '1:1') return 1;
   return 16 / 9;
-}
-
-function getExportDimensions(ratio: AspectRatioMode): { w: number; h: number } {
-  if (ratio === '9:16') return { w: 1080, h: 1920 };
-  if (ratio === '1:1') return { w: 1440, h: 1440 };
-  return { w: 1920, h: 1080 };
 }
 
 export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>(
@@ -701,151 +691,20 @@ export const StageCanvas2D = forwardRef<StageCanvas2DHandle, StageCanvas2DProps>
           totalDuration,
           aspectRatio: ratio,
           projectName,
-          audioStream,
-          onStoryAudioCue,
-          onStoryTimeTick,
+          audioManager,
           onProgress,
         }) => {
-          const { w, h } = getExportDimensions(ratio);
-          const offscreen = document.createElement('canvas');
-          offscreen.width = w;
-          offscreen.height = h;
-          const ctx = offscreen.getContext('2d');
-
-          const slug =
-            (projectName || 'jit-cartoon')
-              .trim()
-              .toLowerCase()
-              .replace(/[^a-z0-9]+/g, '-')
-              .replace(/^-|-$/g, '') || 'jit-cartoon';
-          const fileName = `${slug}-1080p.webm`;
-
-          if (!ctx) {
-            onProgress({
-              active: false,
-              progress: 0,
-              statusText: 'Canvas context unavailable for video export.',
-              downloadUrl: null,
-              fileName,
-            });
-            return { cancel: () => {} };
-          }
-
-          const stream = offscreen.captureStream(60);
-          if (audioStream) {
-            audioStream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
-          }
-
-          const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
-            ? 'video/webm;codecs=vp9,opus'
-            : MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
-              ? 'video/webm;codecs=vp8,opus'
-              : 'video/webm';
-
-          const recorder = new MediaRecorder(stream, {
-            mimeType: mime,
-            videoBitsPerSecond: 12_000_000,
+          return startMp4ProjectExport({
+            scenes,
+            totalDuration,
+            aspectRatio: ratio,
+            projectName,
+            audioManager,
+            onProgress,
           });
-          const chunks: BlobPart[] = [];
-          let cancelled = false;
-          let rafId = 0;
-
-          recorder.ondataavailable = (ev) => {
-            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-          };
-
-          recorder.onstop = () => {
-            if (cancelled) return;
-            const blob = new Blob(chunks, { type: mime });
-            const url = URL.createObjectURL(blob);
-            onProgress({
-              active: false,
-              progress: 1,
-              statusText: '1080p HD Cartoon ready to download!',
-              downloadUrl: url,
-              fileName,
-            });
-          };
-
-          recorder.start(250);
-          const startedAt = performance.now();
-          let lastSceneIndex = -1;
-
-          const stepExport = () => {
-            if (cancelled) return;
-            const elapsed = (performance.now() - startedAt) / 1000;
-            const clamped = Math.min(totalDuration, elapsed);
-
-            let acc = 0;
-            let sceneIdx = scenes.length - 1;
-            let sceneLocalTime = 0;
-            for (let i = 0; i < scenes.length; i++) {
-              const dur = scenes[i].duration;
-              if (clamped <= acc + dur || i === scenes.length - 1) {
-                sceneIdx = i;
-                sceneLocalTime = Math.max(0, clamped - acc);
-                break;
-              }
-              acc += dur;
-            }
-
-            if (sceneIdx !== lastSceneIndex) {
-              lastSceneIndex = sceneIdx;
-              onStoryAudioCue(sceneIdx, scenes[sceneIdx]);
-            }
-
-            const speakingActorId = onStoryTimeTick
-              ? onStoryTimeTick(sceneIdx, scenes[sceneIdx], sceneLocalTime)
-              : null;
-
-            renderSceneAtTime(ctx, w, h, scenes[sceneIdx], sceneLocalTime, {
-              isEditing: false,
-              selectedActorId: null,
-              lipSyncAmplitude: getLipSyncAmplitude(),
-              isTtsSpeakingActorId: speakingActorId,
-            });
-
-            const pct = Math.min(0.99, clamped / Math.max(0.1, totalDuration));
-            onProgress({
-              active: true,
-              progress: pct,
-              statusText: `Recording Scene ${sceneIdx + 1} of ${scenes.length} (${w}×${h})...`,
-              downloadUrl: null,
-              fileName,
-            });
-
-            if (elapsed >= totalDuration) {
-              try {
-                recorder.stop();
-              } catch {
-                // ignore
-              }
-              return;
-            }
-            rafId = window.requestAnimationFrame(stepExport);
-          };
-
-          rafId = window.requestAnimationFrame(stepExport);
-
-          return {
-            cancel: () => {
-              cancelled = true;
-              window.cancelAnimationFrame(rafId);
-              if (recorder.state !== 'inactive') {
-                recorder.stop();
-              }
-              onProgress({
-                active: false,
-                progress: 0,
-                statusText: '',
-                downloadUrl: null,
-                fileName,
-              });
-            },
-          };
         },
       }),
-      [getLipSyncAmplitude]
+      []
     );
 
     return (

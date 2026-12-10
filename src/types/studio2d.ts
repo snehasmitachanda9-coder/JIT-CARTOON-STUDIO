@@ -513,6 +513,11 @@ export interface ExportProgress {
   statusText: string;
   downloadUrl: string | null;
   fileName: string;
+  frameCurrent?: number;
+  frameTotal?: number;
+  formatLabel?: string;
+  fileSizeBytes?: number;
+  errorMessage?: string | null;
 }
 
 export interface SavedProjectRecord2D {

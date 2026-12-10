@@ -177,8 +177,8 @@ export function TopHeader({
             type="button"
             onClick={onExportVideo}
             disabled={isExporting}
-            title="Export 1080p HD Video"
-            aria-label="Export HD Video"
+            title="Export HD MP4 Video (H.264 + AAC)"
+            aria-label="Export HD MP4 Video"
             className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-not-allowed text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowUpFromLine className="w-3.5 h-3.5" />

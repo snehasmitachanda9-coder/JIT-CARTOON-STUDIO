@@ -159,6 +159,8 @@ export interface DirectSceneRequest {
   targetDuration?: number;
   previousSummary?: string;
   existingStageActors?: SceneActor2D[];
+  keepCurrentBackground?: boolean;
+  existingBackgroundId?: BackgroundId;
 }
 
 export function summarizeSceneForRebuild(scene: Scene2D): string {
@@ -474,6 +476,81 @@ function detectBackgroundFromPrompt(
   }
   const defaults: BackgroundId[] = ['village', 'park', 'city'];
   return defaults[variationSeed % defaults.length];
+}
+
+export function detectExplicitLocationFromPrompt(
+  rawPrompt: string
+): BackgroundId | null {
+  const s = fuzzyNormalizePromptForCompiler(rawPrompt).toLowerCase();
+  if (
+    /\b(on the beach|at the beach|beach|river|ocean|sea|seaside|lake|pond|riverbank)\b|নদী|সাগর|সমুদ্র|পুকুর/.test(
+      s
+    )
+  ) {
+    return 'beach';
+  }
+  if (
+    /\b(in the market|at the market|market|bazaar|bazar|supermarket|grocery)\b|বাজার/.test(
+      s
+    )
+  ) {
+    return 'market';
+  }
+  if (
+    /\b(city park)\b/.test(s)
+  ) {
+    return 'park';
+  }
+  if (
+    /\b(in the city|in a city|city|downtown|street|avenue|metro|skyline)\b|শহর|রাস্তা/.test(
+      s
+    )
+  ) {
+    return 'city';
+  }
+  if (
+    /\b(in the village|in a village|village|countryside|paddy field|rural|farm)\b|গ্রাম|গ্রামের/.test(
+      s
+    )
+  ) {
+    return 'village';
+  }
+  if (
+    /\b(in a classroom|in the classroom|classroom|at school|school)\b|স্কুল|ক্লাসরুম|ক্লাস|বিদ্যালয়|বিদ্যালয়/.test(
+      s
+    )
+  ) {
+    return 'classroom';
+  }
+  if (/\b(in an office|in the office|at the office|office)\b|অফিস/.test(s)) {
+    return 'office';
+  }
+  if (
+    /\b(in a hospital|in the hospital|at the hospital|hospital|clinic)\b|হাসপাতাল/.test(
+      s
+    )
+  ) {
+    return 'hospital';
+  }
+  if (/\b(in a forest|in the forest|forest|jungle|woods)\b|বন|জঙ্গল/.test(s)) {
+    return 'forest';
+  }
+  if (
+    /\b(on stage|on the stage|concert stage|theater|stage)\b|মঞ্চ|স্টেজ/.test(s)
+  ) {
+    return 'stage';
+  }
+  if (
+    /\b(at home|in the house|in a house|living room|bedroom|kitchen|indoors)\b|বাড়ি|বাড়ি|ঘরের ভেতর/.test(
+      s
+    )
+  ) {
+    return 'livingRoom';
+  }
+  if (/\b(in the park|in a park|park|garden|playground)\b|পার্ক|বাগান/.test(s)) {
+    return 'park';
+  }
+  return null;
 }
 
 function detectEffectsFromPrompt(
@@ -1572,7 +1649,14 @@ export function generateLocalSmartStoryScene(
       prompt
     );
   const parsedSteps = parseSequentialStorySteps(prompt);
-  const bg = detectBackgroundFromPrompt(prompt, parsedSteps, req.variationSeed);
+  const explicitLocationBg = detectExplicitLocationFromPrompt(prompt);
+  const bg: BackgroundId =
+    req.keepCurrentBackground && req.existingBackgroundId
+      ? req.existingBackgroundId
+      : req.existingBackgroundId
+        ? explicitLocationBg || req.existingBackgroundId
+        : explicitLocationBg ||
+          detectBackgroundFromPrompt(prompt, parsedSteps, req.variationSeed);
   const effects = detectEffectsFromPrompt(prompt, parsedSteps);
   const castMembers = resolveCastMembers(
     prompt,
@@ -2519,16 +2603,40 @@ export function buildScene2DFromAiResult(
     variationCount: number;
     existingScene?: Scene2D | null;
     preserveStageActors?: SceneActor2D[];
+    keepCurrentBackground?: boolean;
+    fallbackBackgroundScene?: Scene2D | null;
   }
 ): Scene2D {
   const existing = options.existingScene ?? null;
   const stagePool =
     options.preserveStageActors ?? existing?.actors ?? [];
 
+  const lockCurrentBackground = Boolean(options.keepCurrentBackground);
+  const preservedBgSource = existing ?? options.fallbackBackgroundScene ?? null;
+  const explicitLocationBg = detectExplicitLocationFromPrompt(
+    options.promptText || ''
+  );
+
   const rawBg = typeof raw.backgroundId === 'string' ? raw.backgroundId : '';
-  const backgroundId: BackgroundId = VALID_BGS.has(rawBg)
-    ? (rawBg as BackgroundId)
-    : existing?.backgroundId || 'village';
+  const backgroundId: BackgroundId =
+    lockCurrentBackground && preservedBgSource
+      ? preservedBgSource.backgroundId
+      : existing
+        ? explicitLocationBg
+          ? explicitLocationBg
+          : VALID_BGS.has(rawBg)
+            ? (rawBg as BackgroundId)
+            : existing.backgroundId
+        : explicitLocationBg
+          ? explicitLocationBg
+          : VALID_BGS.has(rawBg)
+            ? (rawBg as BackgroundId)
+            : 'village';
+
+  const shouldPreserveCustomBg =
+    Boolean(preservedBgSource) &&
+    (lockCurrentBackground ||
+      (existing !== null && backgroundId === existing.backgroundId));
 
   const { explicitSeconds, lengthHint } = parsePromptDurationSeconds(
     options.promptText || ''
@@ -2907,8 +3015,12 @@ export function buildScene2DFromAiResult(
     id: existing ? existing.id : uid('sc'),
     title,
     backgroundId,
-    customBackground: existing?.customBackground ?? null,
-    backgroundTransform: existing?.backgroundTransform,
+    customBackground: shouldPreserveCustomBg
+      ? preservedBgSource?.customBackground ?? null
+      : null,
+    backgroundTransform: shouldPreserveCustomBg
+      ? preservedBgSource?.backgroundTransform
+      : undefined,
     camera,
     cameraShots,
     duration,

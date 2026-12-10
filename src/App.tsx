@@ -365,6 +365,7 @@ export function App() {
   const [aiTargetSceneId, setAiTargetSceneId] = useState<string | null>(null);
   const [aiPromptDraft, setAiPromptDraft] = useState<string>('');
   const [aiSelectedCharIds, setAiSelectedCharIds] = useState<string[]>([]);
+  const [aiKeepBackground, setAiKeepBackground] = useState<boolean>(true);
   const [rebuildingSceneId, setRebuildingSceneId] = useState<string | null>(null);
   const [isAiGenerating, setIsAiGenerating] = useState<boolean>(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -396,7 +397,8 @@ export function App() {
     progress: 0,
     statusText: '',
     downloadUrl: null,
-    fileName: 'jit-2d-cartoon-1080p.webm',
+    fileName: 'jit-2d-cartoon.mp4',
+    errorMessage: null,
   });
   const exportCancelRef = useRef<(() => void) | null>(null);
 
@@ -1775,7 +1777,25 @@ export function App() {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '') || 'jit-cartoon';
-    const fileName = `${slug}-1080p.webm`;
+    const fileName = `${slug}.mp4`;
+
+    setExportState((prev) => {
+      if (prev.downloadUrl) {
+        try {
+          URL.revokeObjectURL(prev.downloadUrl);
+        } catch {
+          // ignore
+        }
+      }
+      return {
+        active: true,
+        progress: 0.02,
+        statusText: 'Preparing HD MP4 export...',
+        downloadUrl: null,
+        fileName,
+        errorMessage: null,
+      };
+    });
 
     let exportCancelled = false;
     exportCancelRef.current = () => {
@@ -1884,41 +1904,13 @@ export function App() {
       (acc, s) => acc + Math.max(1, s.duration),
       0
     );
-    const cuedExportTurns = new Set<string>();
-    const audioStream = audioManagerRef.current?.getExportAudioStream() ?? null;
 
     const ctrl = stageRef.current.startVideoCapture({
       scenes: preparedScenes,
       totalDuration: exportTotalDur,
       aspectRatio,
       projectName,
-      audioStream,
-      onStoryAudioCue: (_idx, sc) => {
-        if (sc.bgm?.url) {
-          audioManagerRef.current?.playSceneBgm(sc.bgm.url, sc.bgmVolume ?? 0.35);
-        } else {
-          audioManagerRef.current?.stopBgm();
-        }
-        if (sc.audio?.url) {
-          audioManagerRef.current?.playSceneAudio(sc.audio.url, 0);
-        }
-      },
-      onStoryTimeTick: (_idx, sc, scLocalT) => {
-        const turns = sc.dialogueTurns || [];
-        if (turns.length === 0) return null;
-        const activeTurn = findActiveDialogueTurn(turns, scLocalT);
-        if (!activeTurn || !activeTurn.text.trim()) return null;
-        const key = `${sc.id}:${activeTurn.id}`;
-        if (!cuedExportTurns.has(key)) {
-          cuedExportTurns.add(key);
-          if (activeTurn.audioUrl) {
-            void audioManagerRef.current?.playVoiceBuffer(activeTurn.audioUrl, {
-              startOffsetSec: Math.max(0, scLocalT - activeTurn.startTime),
-            });
-          }
-        }
-        return activeTurn.actorId;
-      },
+      audioManager: audioManagerRef.current,
       onProgress: (p) => {
         setExportState(p);
         if (!p.active) {
@@ -2009,6 +2001,7 @@ export function App() {
       selectedCharacterIds: string[];
       variationSeed: number;
       previousSummary?: string;
+      keepCurrentBackground?: boolean;
     }) => {
       const cleanPrompt = opts.promptText.trim();
       if (!cleanPrompt) {
@@ -2019,6 +2012,11 @@ export function App() {
       const existing = opts.targetSceneId
         ? scenes.find((s) => s.id === opts.targetSceneId) || null
         : null;
+      const keepBg =
+        opts.keepCurrentBackground !== undefined
+          ? opts.keepCurrentBackground
+          : Boolean(existing);
+      const preservedScene = existing ?? (keepBg ? activeScene : null);
 
       setIsAiGenerating(true);
       setRebuildingSceneId(existing ? existing.id : '__new__');
@@ -2035,6 +2033,8 @@ export function App() {
           targetDuration: explicitSeconds ?? undefined,
           previousSummary: opts.previousSummary,
           existingStageActors: existing?.actors,
+          keepCurrentBackground: keepBg,
+          existingBackgroundId: preservedScene?.backgroundId,
         });
 
         const nextScene = buildScene2DFromAiResult(raw, {
@@ -2043,6 +2043,8 @@ export function App() {
           variationCount: opts.variationSeed,
           existingScene: existing,
           preserveStageActors: existing?.actors,
+          keepCurrentBackground: keepBg,
+          fallbackBackgroundScene: preservedScene,
         });
 
         let targetStartTime = totalDuration;
@@ -2111,6 +2113,7 @@ export function App() {
     },
     [
       scenes,
+      activeScene,
       totalDuration,
       projectId,
       projectName,
@@ -2148,6 +2151,7 @@ export function App() {
       setAiTargetSceneId(activeScene.id);
       setAiSelectedCharIds([]);
     }
+    setAiKeepBackground(true);
     handleSetActiveTab('aiDirector');
   }, [activeTab, activeScene, handleSetActiveTab]);
 
@@ -2166,6 +2170,7 @@ export function App() {
       .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
       .map((a) => a.kind);
     setAiTargetSceneId(activeScene.id);
+    setAiKeepBackground(true);
     setAiSelectedCharIds(stageCharKinds);
     pushNotice(`Using ${activeScene.actors.length} stage actor(s) for AI Director`);
   }, [activeScene, pushNotice]);
@@ -2185,8 +2190,16 @@ export function App() {
       selectedCharacterIds: aiSelectedCharIds,
       variationSeed: nextVar,
       previousSummary: existing ? summarizeSceneForRebuild(existing) : undefined,
+      keepCurrentBackground: aiKeepBackground,
     });
-  }, [aiTargetSceneId, aiPromptDraft, aiSelectedCharIds, scenes, runAiDirector]);
+  }, [
+    aiTargetSceneId,
+    aiPromptDraft,
+    aiSelectedCharIds,
+    aiKeepBackground,
+    scenes,
+    runAiDirector,
+  ]);
 
   const handleRebuildSceneSame = useCallback(
     (sceneId: string) => {
@@ -2206,6 +2219,7 @@ export function App() {
         selectedCharacterIds: charIds,
         variationSeed: nextVar,
         previousSummary: summarizeSceneForRebuild(target),
+        keepCurrentBackground: true,
       });
     },
     [scenes, isAiGenerating, runAiDirector]
@@ -2220,6 +2234,7 @@ export function App() {
       setWalkPathStep(null);
       setAiError(null);
       setAiTargetSceneId(target.id);
+      setAiKeepBackground(true);
       setAiPromptDraft(target.aiPromptText || '');
       const fallbackChars = target.actors
         .filter((a) => a.actorType === 'character' && a.kind !== 'customSprite')
@@ -2535,6 +2550,7 @@ export function App() {
         aiTargetScene={aiTargetScene}
         aiPromptDraft={aiPromptDraft}
         aiSelectedCharIds={aiSelectedCharIds}
+        aiKeepBackground={aiKeepBackground}
         isAiGenerating={isAiGenerating}
         aiError={aiError}
         onChangeAiPrompt={setAiPromptDraft}
@@ -2542,7 +2558,11 @@ export function App() {
         onRemoveAiCharAt={handleRemoveAiCharAt}
         onUseStageCast={handleUseStageCast}
         onClearAiCast={handleClearAiCast}
-        onSetAiTargetSceneId={setAiTargetSceneId}
+        onToggleAiKeepBackground={() => setAiKeepBackground((v) => !v)}
+        onSetAiTargetSceneId={(nextId) => {
+          setAiTargetSceneId(nextId);
+          setAiKeepBackground(nextId !== null);
+        }}
         onSubmitAiDirector={handleSubmitAiDirector}
         onSetActiveTab={handleSetActiveTab}
         onToggleDragBgMode={() => setDragBgMode((v) => !v)}
@@ -2601,7 +2621,7 @@ export function App() {
         onClose={() => setShowNewProjectModal(false)}
       />
 
-      {/* 1080p HD Video Export Progress & Download Modal */}
+      {/* Standard H.264 + AAC MP4 Video Export Progress & Preview Modal */}
       <ExportModal
         exportState={exportState}
         onCancel={() => {
@@ -2609,11 +2629,21 @@ export function App() {
           audioManagerRef.current?.stop();
         }}
         onClose={() =>
-          setExportState((prev) => ({
-            ...prev,
-            active: false,
-            downloadUrl: null,
-          }))
+          setExportState((prev) => {
+            if (prev.downloadUrl) {
+              try {
+                URL.revokeObjectURL(prev.downloadUrl);
+              } catch {
+                // ignore
+              }
+            }
+            return {
+              ...prev,
+              active: false,
+              downloadUrl: null,
+              errorMessage: null,
+            };
+          })
         }
       />
     </div>

@@ -94,6 +94,7 @@ interface BottomDockProps {
   aiTargetScene: Scene2D | null;
   aiPromptDraft: string;
   aiSelectedCharIds: string[];
+  aiKeepBackground: boolean;
   isAiGenerating: boolean;
   aiError: string | null;
   onChangeAiPrompt: (text: string) => void;
@@ -101,6 +102,7 @@ interface BottomDockProps {
   onRemoveAiCharAt: (index: number) => void;
   onUseStageCast: () => void;
   onClearAiCast: () => void;
+  onToggleAiKeepBackground: () => void;
   onSetAiTargetSceneId: (sceneId: string | null) => void;
   onSubmitAiDirector: () => void;
   onSetActiveTab: (tab: DockTab) => void;
@@ -280,6 +282,7 @@ export function BottomDock({
   aiTargetScene,
   aiPromptDraft,
   aiSelectedCharIds,
+  aiKeepBackground,
   isAiGenerating,
   aiError,
   onChangeAiPrompt,
@@ -287,6 +290,7 @@ export function BottomDock({
   onRemoveAiCharAt,
   onUseStageCast,
   onClearAiCast,
+  onToggleAiKeepBackground,
   onSetAiTargetSceneId,
   onSubmitAiDirector,
   onSetActiveTab,
@@ -2763,7 +2767,26 @@ export function BottomDock({
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       Cast ({aiSelectedCharIds.length === 0 ? 'Auto-detect from prompt' : `${aiSelectedCharIds.length} selected — tap again to add duplicate`})
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={onToggleAiKeepBackground}
+                        aria-pressed={aiKeepBackground}
+                        title={
+                          aiKeepBackground
+                            ? 'Locked: Keeps current scene background intact when rebuilding. Click to enable Auto-Change Background.'
+                            : 'Auto-Change Background ON: Picks a background from your prompt location. Click to lock current background.'
+                        }
+                        className={`h-6 px-2 rounded-md border text-[10px] font-semibold cursor-pointer transition-colors ${
+                          aiKeepBackground
+                            ? 'bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-400/50 text-emerald-200'
+                            : 'bg-amber-500/20 hover:bg-amber-500/35 border-amber-400/50 text-amber-200'
+                        }`}
+                      >
+                        {aiKeepBackground
+                          ? '🔒 Keep Current Background'
+                          : 'Auto-Change Background'}
+                      </button>
                       {scene.actors.length > 0 && (
                         <button
                           type="button"
